@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIELD, SIDE_CANNON, clamp, createRandom, mix } from './field';
+import { CANNON_MOUNTS, FIELD, cannonPitch, clamp, createRandom, mix, rigHeight } from './field';
 import type { Point } from './field';
 import type { Effect, GameFrame } from './simulation';
 
@@ -238,15 +238,17 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		fuselage.add(engine);
 		engines.push(engine);
 	}
-	const sideGuns = new Map(SIDE_CANNON.sides.map((side) => {
+	const guns = new Map(CANNON_MOUNTS.map(function (layout) {
 		const turret = new THREE.Group();
-		turret.position.set(side * SIDE_CANNON.offset, SIDE_CANNON.height, 0);
+		const barrel = new THREE.Group();
+		turret.position.set(layout.x, layout.height, 0);
+		turret.add(barrel);
 		rig.add(turret);
-		block(fuselage, gunMetal, side * 4.04, 0.68, 0, 1.38, 0.72, 1.34);
-		block(turret, steel, 0, -0.06, 0, 1.22, 0.58, 1.1);
-		block(turret, gunMetal, 0, 0, 0.72, 0.48, 0.34, 1.64);
-		block(turret, teal, 0, 0.16, 1.35, 0.52, 0.13, 0.34);
-		return [side, turret] as const;
+		if (layout.auxiliary) block(fuselage, gunMetal, Math.sign(layout.x) * 4.04, 0.68, 0, 1.38, 0.72, 1.34);
+		block(turret, steel, 0, -0.16, 0, layout.auxiliary ? 1.22 : 0.8, 0.42, 0.93);
+		block(barrel, gunMetal, 0, 0, layout.barrel / 2, 0.48, 0.34, layout.barrel);
+		block(barrel, layout.auxiliary ? teal : orange, 0, 0.16, layout.barrel - 0.24, 0.52, 0.13, 0.34);
+		return [layout, { turret, barrel }] as const;
 	}));
 
 	const reticle = new THREE.Group();
@@ -392,14 +394,13 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const fraction = clamp(age / effect.life, 0, 1);
 			if (effect.kind === 'cannon') {
 				if (traces < MAX_TRACERS) {
-					const height = FIELD.height + Math.sin(effect.born * 5) * 0.29 + (effect.auxiliary ? SIDE_CANNON.height : 0);
 					const stop = Math.min(1, 0.52 + fraction * 1.35);
 					const start = Math.max(0, stop - 0.5 + fraction * 0.39);
 					const brightness = 1 - fraction * 0.66;
 					const at = traces++ * 6;
 					tracerPosition.set([
-						mix(effect.fromX, effect.x, start), mix(height, 0.25, start), mix(effect.fromZ, effect.z, start),
-						mix(effect.fromX, effect.x, stop), mix(height, 0.25, stop), mix(effect.fromZ, effect.z, stop),
+						mix(effect.fromX, effect.x, start), mix(effect.fromY, effect.y, start), mix(effect.fromZ, effect.z, start),
+						mix(effect.fromX, effect.x, stop), mix(effect.fromY, effect.y, stop), mix(effect.fromZ, effect.z, stop),
 					], at);
 					tracerColor.set(effect.auxiliary
 						? [brightness * 0.17, brightness * 0.65, brightness * 0.58, brightness * 0.45, brightness, brightness * 0.86]
@@ -458,18 +459,20 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			rebuildGate(gap);
 			const { elapsed, rig: state, outcome } = frame.session;
 			const flying = state.passEnd > elapsed;
-			rig.position.set(state.x, FIELD.height + Math.sin(elapsed * 5) * 0.29, state.z);
+			rig.position.set(state.x, rigHeight(elapsed), state.z);
 			rig.rotation.y = state.yaw;
 			for (const mount of state.mounts) {
-				const turret = sideGuns.get(mount.side);
-				if (turret) turret.rotation.y = mount.yaw - state.yaw;
+				const gun = guns.get(mount.layout);
+				if (!gun) continue;
+				gun.turret.rotation.y = mount.yaw - state.yaw;
+				gun.barrel.rotation.x = cannonPitch(rig.position.y + mount.layout.height, mount.range);
 			}
 			fuselage.rotation.set(flying ? 0.14 : 0.035 + state.vz * 0.0038, 0, state.bank);
 			shadow.position.x = state.x + 0.9;
 			shadow.position.z = state.z - 1.4;
 			for (const engine of engines) engine.scale.y = flying ? 1.68 : 0.88 + Math.sin(elapsed * 19) * 0.22;
 			reticle.position.set(aim.x, 0.06, aim.z);
-			reticle.scale.setScalar(state.rocketReady <= elapsed ? 1 : 0.92);
+			reticle.scale.setScalar(state.bombReady <= elapsed ? 1 : 0.92);
 			reticle.visible = play;
 			waypoint.visible = play && !!moveTo;
 			if (moveTo) waypoint.position.set(moveTo.x, 0, moveTo.z);

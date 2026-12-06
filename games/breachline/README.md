@@ -7,14 +7,14 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Action | Mouse and keyboard | Controller | Touch |
 | --- | --- | --- | --- |
 | Fly | WASD / arrows, or right-click a waypoint | Left stick | Left pad |
-| Aim rockets and a stationary bomb run | Mouse | Right stick | Tap the field or drag the right pad |
-| Focus the side cannons on the nearest enemy | Hold left click | Hold right trigger | Hold right pad, even without dragging |
-| Rockets | Q, or click the button and then the field | Right bumper | Rockets button |
+| Aim a stationary bomb run | Mouse | Last flight direction | Tap the field |
+| Focus the side cannons on the nearest enemy | Hold left click | Hold right stick in any direction, click and hold it, or hold right trigger | Hold FIRE |
+| Rockets | Q or Rockets button | Right bumper | Rockets button |
 | Bomb run | Space, or click the button and then the field | Left bumper | Bomb run button |
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
 
-The main cannon and both side mounts automatically cover the breach when enemies are in the gap. When the gap is clear, they fire at the live enemy closest to the breach. With no enemies left, they cover the gap again. Hold focus to swivel both side mounts toward the live enemy closest to your rig. The main cannon keeps its automatic targeting either way.
+Both cannon pairs automatically target the breach when enemies are in the gap. When the gap is clear, they target the live enemy closest to the breach. With no enemies left, they cover the gap again. Hold focus to swing the teal side guns toward the live enemy closest to your rig while the amber guns keep covering the breach. Rockets strike the teal guns' selected target at launch, whether they're covering the breach or focusing on an enemy. A quarter turn takes about one second. The four barrels fire in sequence, and each shot leaves within 5° of its barrel's current aim. Shots that don't reach the ground within range miss.
 
 A bombing pass follows the rig's movement or, if stationary, the aim. Steer during the pass to change where the drops land. Cycle gap width and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause.
 

@@ -25,19 +25,29 @@ export const CLOCK = {
 } as const;
 
 export const ARSENAL = {
-	cannon: { cadence: 0.058, radius: 2.15, spread: 2.7 },
+	cannon: {
+		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
+		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180,
+	},
 	rocket: { cooldown: 4.5, radius: 5.1 },
 	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7 },
 } as const;
 
 export const BREACH_TARGET: Point = { x: 0, z: 0 };
-export const SIDE_CANNON = {
-	sides: [-1, 1],
-	offset: 4.47,
-	height: 1.16,
-	barrel: 1.6,
-	turnSpeed: 4.2,
-} as const;
+export const CANNON_MOUNTS = [
+	{ x: -1.52, height: 1.45, barrel: 1.3, auxiliary: false },
+	{ x: 1.52, height: 1.45, barrel: 1.3, auxiliary: false },
+	{ x: -4.47, height: 1.16, barrel: 1.6, auxiliary: true },
+	{ x: 4.47, height: 1.16, barrel: 1.6, auxiliary: true },
+] as const;
+
+export const rigHeight = function (elapsed: number): number {
+	return FIELD.height + Math.sin(elapsed * 5) * 0.29;
+};
+
+export const cannonPitch = function (pivotHeight: number, groundRange: number): number {
+	return Math.atan2(pivotHeight - ARSENAL.cannon.impactHeight, groundRange);
+};
 
 export const GAP_OPTIONS = [
 	{ label: 'Tight', width: 10 },

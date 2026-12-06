@@ -16,13 +16,12 @@ interface MenuActions {
 interface InputElements {
 	canvas: HTMLCanvasElement;
 	movePad: HTMLElement;
-	aimPad: HTMLElement;
+	fireButton: HTMLButtonElement;
 }
 
 interface GamepadSample {
 	index: number;
 	move: Point;
-	aim: Point;
 	fire: boolean;
 	keys: readonly boolean[];
 }
@@ -55,8 +54,7 @@ const readPad = function (pad: Gamepad): GamepadSample {
 	return {
 		index: pad.index,
 		move: analog(axis(pad, 0), axis(pad, 1), 0.18),
-		aim: analog(axis(pad, 2), axis(pad, 3), 0.18),
-		fire: down(pad, 7),
+		fire: Math.hypot(axis(pad, 2), axis(pad, 3)) > 0.28 || down(pad, 11) || down(pad, 7),
 		keys: [down(pad, 0), down(pad, 9), down(pad, 3), down(pad, 14), down(pad, 15), down(pad, 5), down(pad, 4)],
 	};
 };
@@ -67,7 +65,6 @@ const intent = function (current: GamepadSample, previous: GamepadSample | undef
 	};
 	return (current.fire && !previous?.fire)
 		|| current.keys.some((held, index) => held && !previous?.keys[index])
-		|| moved(current.aim, previous?.aim)
 		|| moved(current.move, previous?.move);
 };
 
@@ -112,7 +109,31 @@ const bindStick = function (element: HTMLElement, signal: AbortSignal, onTouch: 
 			if (event.pointerId === pointer) clear();
 		}, { signal });
 	}
-	return { read: () => value, held: () => pointer !== undefined, clear };
+	return { read: () => value, clear };
+};
+
+const bindFireButton = function (element: HTMLButtonElement, signal: AbortSignal, onPress: () => void) {
+	let pointer: number | undefined;
+	const clear = function () {
+		const id = pointer;
+		pointer = undefined;
+		element.classList.remove('engaged');
+		if (id !== undefined && element.hasPointerCapture(id)) element.releasePointerCapture(id);
+	};
+	element.addEventListener('pointerdown', (event) => {
+		if (element.disabled || pointer !== undefined || event.button !== 0) return;
+		event.preventDefault();
+		onPress();
+		pointer = event.pointerId;
+		element.setPointerCapture(event.pointerId);
+		element.classList.add('engaged');
+	}, { signal });
+	for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+		element.addEventListener(name, (event) => {
+			if (event.pointerId === pointer) clear();
+		}, { signal });
+	}
+	return { held: () => pointer !== undefined, clear };
 };
 
 export const createInput = function (
@@ -120,6 +141,8 @@ export const createInput = function (
 ) {
 	let mode: InputMode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
 	let aim = START_AIM;
+	const forward: Point = { x: 0, z: -1 };
+	let controllerHeading = forward;
 	let mousePoint: { x: number; y: number } | undefined;
 	let aimedClick: { x: number; y: number } | undefined;
 	let waypoint: Point | undefined;
@@ -129,7 +152,7 @@ export const createInput = function (
 	let triggerNeedsRelease = false;
 	let rocket = false;
 	let bomb = false;
-	let armed: WeaponPress | undefined;
+	let bombArmed = false;
 	let menu = emptyMenu();
 	let padIndex: number | undefined;
 	let lastPads = new Map<number, GamepadSample>();
@@ -139,7 +162,7 @@ export const createInput = function (
 		if (mode === next) return;
 		mode = next;
 		if (next !== 'mouse') {
-			armed = undefined;
+			bombArmed = false;
 			aimedClick = undefined;
 			mousePoint = undefined;
 			waypoint = undefined;
@@ -151,7 +174,7 @@ export const createInput = function (
 	};
 	const touch = function () { setMode('touch'); };
 	const moveStick = bindStick(elements.movePad, signal, touch);
-	const aimStick = bindStick(elements.aimPad, signal, touch);
+	const fireButton = bindFireButton(elements.fireButton, signal, touch);
 	onMode(mode);
 
 	const releaseMouse = function () {
@@ -164,12 +187,12 @@ export const createInput = function (
 		keys.clear();
 		releaseMouse();
 		moveStick.clear();
-		aimStick.clear();
+		fireButton.clear();
 		waypoint = undefined;
 		waypointButton = false;
 		rocket = false;
 		bomb = false;
-		armed = undefined;
+		bombArmed = false;
 		aimedClick = undefined;
 		menu = emptyMenu();
 		triggerNeedsRelease = true;
@@ -186,7 +209,7 @@ export const createInput = function (
 		if (movementKeys.has(event.code)) waypoint = undefined;
 		if (event.repeat) return;
 		if (event.code === 'KeyQ' || event.code === 'Space') {
-			armed = undefined;
+			bombArmed = false;
 			if (event.code === 'KeyQ') rocket = true;
 			else bomb = true;
 		}
@@ -221,11 +244,10 @@ export const createInput = function (
 		}
 		if (event.button !== 0) return;
 		event.preventDefault();
-		if (armed) {
-			if (armed === 'rocket') rocket = true;
-			else bomb = true;
+		if (bombArmed) {
+			bomb = true;
 			aimedClick = mousePoint;
-			armed = undefined;
+			bombArmed = false;
 			return;
 		}
 		mouseFire = true;
@@ -278,7 +300,7 @@ export const createInput = function (
 			menu.pressure ||= !!justPressed(4);
 			rocket ||= !!justPressed(5);
 			bomb ||= !!justPressed(6);
-			// Ignore a trigger carried through a phase change, but accept a fresh press
+			// Ignore a fire input carried through a phase change, but accept a fresh press
 			// even if that press also switches input from mouse or touch to this controller.
 			if (!pad.fire || !previous?.fire) triggerNeedsRelease = false;
 		}
@@ -288,8 +310,8 @@ export const createInput = function (
 
 	return {
 		sample: function (
-			dt: number, rig: Point, project: (x: number, y: number) => Point | undefined,
-		): { flight: FlightActions; menu: MenuActions; waypoint: Point | undefined; armed: WeaponPress | undefined } {
+			rig: Point, project: (x: number, y: number) => Point | undefined,
+		): { flight: FlightActions; menu: MenuActions; waypoint: Point | undefined; bombArmed: boolean } {
 			const controller = pollPad();
 			const clientPoint = aimedClick ?? mousePoint;
 			const point = clientPoint === undefined ? undefined : project(clientPoint.x, clientPoint.y);
@@ -314,33 +336,34 @@ export const createInput = function (
 					else move = unitVector(dx / 2.6, dz / 2.6);
 				}
 				focusFire = mouseFire;
-			} else {
-				const steer = mode === 'touch' ? moveStick.read() : controller?.move ?? ZERO;
-				const aimInput = mode === 'touch' ? aimStick.read() : controller?.aim ?? ZERO;
-				const magnitude = Math.hypot(aimInput.x, aimInput.z);
-				const scale = 75 * dt * Math.pow(magnitude, 0.45);
-				if (mode === 'touch' && point) {
+			} else if (mode === 'touch') {
+				if (point) {
 					aim = safeAim(point);
 					mousePoint = undefined;
 				}
-				aim = safeAim({ x: aim.x + aimInput.x * scale, z: aim.z + aimInput.z * scale });
-				move = steer;
-				focusFire = mode === 'touch' ? aimStick.held() : !!controller?.fire && !triggerNeedsRelease;
+				move = moveStick.read();
+				focusFire = fireButton.held();
+			} else {
+				move = controller?.move ?? ZERO;
+				const strength = Math.hypot(move.x, move.z);
+				if (strength > 0.18) controllerHeading = { x: move.x / strength, z: move.z / strength };
+				focusFire = !!controller?.fire && !triggerNeedsRelease;
 			}
 			waypointButton = false;
-			const flight = { move, aim, focusFire, rocket, bomb };
+			const flightAim = mode === 'gamepad' ? { x: rig.x + controllerHeading.x * 30, z: rig.z + controllerHeading.z * 30 } : aim;
+			const flight = { move, aim: flightAim, focusFire, rocket, bomb };
 			rocket = false;
 			bomb = false;
 			const pressed = menu;
 			menu = emptyMenu();
-			return { flight, menu: pressed, waypoint, armed };
+			return { flight, menu: pressed, waypoint, bombArmed };
 		},
 		fire: function (kind: WeaponPress, pointer: string) {
 			if (pointer === 'touch' || pointer === 'pen') touch();
 			else if (pointer === 'mouse') {
 				setMode('mouse');
-				armed = armed === kind ? undefined : kind;
-				return;
+				bombArmed = kind === 'bomb' && !bombArmed;
+				if (kind === 'bomb') return;
 			}
 			if (kind === 'rocket') rocket = true;
 			else bomb = true;
@@ -348,6 +371,7 @@ export const createInput = function (
 		reset: function () {
 			clear();
 			aim = START_AIM;
+			controllerHeading = forward;
 			mousePoint = undefined;
 		},
 		clear,

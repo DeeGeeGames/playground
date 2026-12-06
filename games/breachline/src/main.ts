@@ -28,6 +28,7 @@ const elements = {
 	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
 	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
 	rocket: button('rocket'), bomb: button('bomb'), rocketKey: html('rocket-key'), bombKey: html('bomb-key'),
+	fireButton: button('focus-fire'),
 	rocketState: html('rocket-state'), bombState: html('bomb-state'),
 	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
 	legend: html('legend'), callout: html('combat-callout'),
@@ -48,6 +49,7 @@ const noView = function (message: string) {
 	elements.pause.disabled = true;
 	elements.rocket.disabled = true;
 	elements.bomb.disabled = true;
+	elements.fireButton.disabled = true;
 	elements.callout.hidden = true;
 	setText(elements.menuKicker, 'UNABLE TO DEPLOY');
 	setText(elements.menuTitle, 'Field unavailable');
@@ -112,6 +114,7 @@ const run = async function (): Promise<StopGame> {
 			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
 			elements.rocket.disabled = phase !== 'active';
 			elements.bomb.disabled = phase !== 'active';
+			elements.fireButton.disabled = phase !== 'active';
 			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
 			setText(elements.gapValue, `${selectedSetup.gap.label} / ${selectedSetup.gap.width} m`);
 			setText(elements.crowdValue, selectedSetup.pressure.label);
@@ -138,16 +141,16 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the breach');
-				setText(elements.menuCopy, 'Cannons cover the breach or fire at the enemy closest to the gap when it’s clear. Hold focus fire to aim the side guns at the enemy nearest your rig. Keep the evac lift intact until departure.');
+				setText(elements.menuCopy, 'Cannons track the breach and sweep as they turn. Hold focus fire to swing the teal guns toward the nearest enemy. Rockets strike the teal guns’ target. Keep the evac lift intact until departure.');
 				setText(elements.play, 'Deploy');
-				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD RIGHT PAD TO FOCUS');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD FIRE TO FOCUS');
 			}
 		};
 
 		const renderLegend = function () {
 			const bindings = inputMode === 'gamepad'
-				? [['L STICK', 'fly'], ['R STICK', 'aim specials'], ['RT', 'hold to focus'], ['START', 'pause']]
-				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim specials'], ['LMB', 'hold to focus'], ['ESC', 'pause']];
+				? [['L STICK', 'fly'], ['R STICK / RT', 'hold to focus'], ['START', 'pause']]
+				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim bomb run'], ['LMB', 'hold to focus'], ['ESC', 'pause']];
 			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
 			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
@@ -168,7 +171,7 @@ const run = async function (): Promise<StopGame> {
 			setMenu();
 		};
 
-		const input = createInput({ canvas, movePad: html('move-pad'), aimPad: html('aim-pad') }, signal, modeChanged);
+		const input = createInput({ canvas, movePad: html('move-pad'), fireButton: elements.fireButton }, signal, modeChanged);
 		clearInput = input.clear;
 		coarse.addEventListener('change', () => modeChanged(inputMode), { signal });
 
@@ -217,7 +220,7 @@ const run = async function (): Promise<StopGame> {
 				sound.reset();
 				input.reset();
 				pauseReason = '';
-				updateHud(undefined);
+				updateHud(false);
 				if (contextLost || document.hidden) {
 					pauseReason = contextLost ? 'Graphics paused. Resume once your browser restores the view.' : 'The field paused while the browser was away.';
 					setPhase('paused');
@@ -302,7 +305,7 @@ const run = async function (): Promise<StopGame> {
 			setText(label, busy ? 'PASS ACTIVE' : armed ? 'ARMED' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
 			meter.style.transform = `scaleX(${clamp(1 - remaining / cooldown, 0, 1)})`;
 		};
-		const updateHud = function (armed: WeaponPress | undefined) {
+		const updateHud = function (bombArmed: boolean) {
 			const { session, enemies } = frame;
 			const { elapsed, hull } = session;
 			setText(elements.time, clockLabel(CLOCK.duration - elapsed));
@@ -313,13 +316,13 @@ const run = async function (): Promise<StopGame> {
 			setText(elements.stage, elapsed < 5 ? 'APPROACH' : elapsed < 46 ? 'FIRST CONTACT' : elapsed < 113 ? 'SURGE' : 'LAST LIFT');
 			setText(elements.contacts, String(enemies.length));
 			const pass = session.rig.passEnd > elapsed;
-			elements.callout.hidden = (!pass && !armed) || phase !== 'active';
+			elements.callout.hidden = (!pass && !bombArmed) || phase !== 'active';
 			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
-			else if (armed) setText(elements.callout, armed === 'rocket' ? 'AIM + CLICK TO FIRE' : 'AIM + CLICK TO START PASS');
+			else if (bombArmed) setText(elements.callout, 'AIM + CLICK TO START PASS');
 			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter,
-				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false, armed === 'rocket');
+				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false, false);
 			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter,
-				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass, armed === 'bomb');
+				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass, bombArmed);
 		};
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {
@@ -340,7 +343,7 @@ const run = async function (): Promise<StopGame> {
 			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
 			lastTime = now;
 			if (dirty && !contextLost) view.resize();
-			const controls = input.sample(dt, frame.session.rig, view.pointAt);
+			const controls = input.sample(frame.session.rig, view.pointAt);
 			const action = controls.menu;
 			const live = phase === 'active' && !contextLost;
 			if (action.disconnected && live) pause('Controller disconnected. Reconnect, or resume with mouse and keyboard or touch.');
@@ -369,7 +372,7 @@ const run = async function (): Promise<StopGame> {
 					view.draw(frame, aim, controls.waypoint, gap, phase === 'active', liftTime);
 					if (dirty) labels();
 				}
-				updateHud(phase === 'active' ? controls.armed : undefined);
+			updateHud(phase === 'active' && controls.bombArmed);
 				dirty = false;
 			}
 			loopId = requestAnimationFrame(tick);
