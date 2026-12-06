@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIELD, clamp, createRandom, mix } from './field';
+import { FIELD, SIDE_CANNON, clamp, createRandom, mix } from './field';
 import type { Point } from './field';
 import type { Effect, GameFrame } from './simulation';
 
@@ -238,6 +238,16 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		fuselage.add(engine);
 		engines.push(engine);
 	}
+	const sideGuns = new Map(SIDE_CANNON.sides.map((side) => {
+		const turret = new THREE.Group();
+		turret.position.set(side * SIDE_CANNON.offset, SIDE_CANNON.height, 0);
+		rig.add(turret);
+		block(fuselage, gunMetal, side * 4.04, 0.68, 0, 1.38, 0.72, 1.34);
+		block(turret, steel, 0, -0.06, 0, 1.22, 0.58, 1.1);
+		block(turret, gunMetal, 0, 0, 0.72, 0.48, 0.34, 1.64);
+		block(turret, teal, 0, 0.16, 1.35, 0.52, 0.13, 0.34);
+		return [side, turret] as const;
+	}));
 
 	const reticle = new THREE.Group();
 	scene.add(reticle);
@@ -382,16 +392,18 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const fraction = clamp(age / effect.life, 0, 1);
 			if (effect.kind === 'cannon') {
 				if (traces < MAX_TRACERS) {
-					const ox = effect.fromX + effect.side * 2.4;
+					const height = FIELD.height + Math.sin(effect.born * 5) * 0.29 + (effect.auxiliary ? SIDE_CANNON.height : 0);
 					const stop = Math.min(1, 0.52 + fraction * 1.35);
 					const start = Math.max(0, stop - 0.5 + fraction * 0.39);
 					const brightness = 1 - fraction * 0.66;
 					const at = traces++ * 6;
 					tracerPosition.set([
-						mix(ox, effect.x, start), mix(FIELD.height, 0.25, start), mix(effect.fromZ, effect.z, start),
-						mix(ox, effect.x, stop), mix(FIELD.height, 0.25, stop), mix(effect.fromZ, effect.z, stop),
+						mix(effect.fromX, effect.x, start), mix(height, 0.25, start), mix(effect.fromZ, effect.z, start),
+						mix(effect.fromX, effect.x, stop), mix(height, 0.25, stop), mix(effect.fromZ, effect.z, stop),
 					], at);
-					tracerColor.set([brightness, brightness * 0.42, 0.045, brightness, brightness * 0.84, 0.24], at);
+					tracerColor.set(effect.auxiliary
+						? [brightness * 0.17, brightness * 0.65, brightness * 0.58, brightness * 0.45, brightness, brightness * 0.86]
+						: [brightness, brightness * 0.42, 0.045, brightness, brightness * 0.84, 0.24], at);
 				}
 				if (fraction > 0.23 && effect.strength > 0 && fireCount < 240) {
 					stamp(fire, fireCount++, effect.x, 0.9, effect.z, 0.87, 0.74, 0.87, 0, 1 - fraction * 0.7, 0xff9e59);
@@ -448,6 +460,10 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const flying = state.passEnd > elapsed;
 			rig.position.set(state.x, FIELD.height + Math.sin(elapsed * 5) * 0.29, state.z);
 			rig.rotation.y = state.yaw;
+			for (const mount of state.mounts) {
+				const turret = sideGuns.get(mount.side);
+				if (turret) turret.rotation.y = mount.yaw - state.yaw;
+			}
 			fuselage.rotation.set(flying ? 0.14 : 0.035 + state.vz * 0.0038, 0, state.bank);
 			shadow.position.x = state.x + 0.9;
 			shadow.position.z = state.z - 1.4;

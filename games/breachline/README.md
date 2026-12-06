@@ -7,12 +7,14 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Action | Mouse and keyboard | Controller | Touch |
 | --- | --- | --- | --- |
 | Fly | WASD / arrows, or right-click a waypoint | Left stick | Left pad |
-| Aim | Mouse | Right stick | Tap the field or drag the right pad |
-| Cannon | Hold left click | Right trigger | Hold right pad, even without dragging |
+| Aim rockets and a stationary bomb run | Mouse | Right stick | Tap the field or drag the right pad |
+| Focus the side cannons on the nearest enemy | Hold left click | Hold right trigger | Hold right pad, even without dragging |
 | Rockets | Q, or click the button and then the field | Right bumper | Rockets button |
 | Bomb run | Space, or click the button and then the field | Left bumper | Bomb run button |
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
+
+The main cannon always fires its original two-shot volley at the breach. The left and right mounts each add one shot at the same cadence, doubling starting cannon output. Hold focus to swivel both side mounts toward the nearest live enemy. Release to sweep back to the breach. The main cannon stays on the breach either way.
 
 A bombing pass follows the rig's movement or, if stationary, the aim. Steer during the pass to change where the drops land. Cycle gap width and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause.
 

@@ -138,16 +138,16 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the breach');
-				setText(elements.menuCopy, 'Keep the evac lift intact until departure. Let the swarm pack into the gap, then make a pass.');
+				setText(elements.menuCopy, 'Cannons automatically cover the breach. Hold focus fire to swing the side guns onto the nearest enemy. Keep the evac lift intact until departure.');
 				setText(elements.play, 'Deploy');
-				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD RIGHT PAD TO FIRE, DRAG TO AIM');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD RIGHT PAD TO FOCUS');
 			}
 		};
 
 		const renderLegend = function () {
 			const bindings = inputMode === 'gamepad'
-				? [['L STICK', 'fly'], ['R STICK', 'aim'], ['RT', 'cannon'], ['START', 'pause']]
-				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim'], ['LMB', 'cannon'], ['ESC', 'pause']];
+				? [['L STICK', 'fly'], ['R STICK', 'aim specials'], ['RT', 'hold to focus'], ['START', 'pause']]
+				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim specials'], ['LMB', 'hold to focus'], ['ESC', 'pause']];
 			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
 			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {

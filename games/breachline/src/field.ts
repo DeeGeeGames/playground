@@ -30,6 +30,15 @@ export const ARSENAL = {
 	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7 },
 } as const;
 
+export const BREACH_TARGET: Point = { x: 0, z: 0 };
+export const SIDE_CANNON = {
+	sides: [-1, 1],
+	offset: 4.47,
+	height: 1.16,
+	barrel: 1.6,
+	turnSpeed: 4.2,
+} as const;
+
 export const GAP_OPTIONS = [
 	{ label: 'Tight', width: 10 },
 	{ label: 'Standard', width: 14 },
@@ -50,7 +59,7 @@ export interface FieldSetup {
 export interface FlightActions {
 	readonly move: Point;
 	readonly aim: Point;
-	readonly cannon: boolean;
+	readonly focusFire: boolean;
 	readonly rocket: boolean;
 	readonly bomb: boolean;
 }
