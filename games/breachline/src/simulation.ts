@@ -3,7 +3,7 @@ import { createCircleCollider } from 'ecspresso/plugins/physics/collision';
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, CLOCK, FIELD, START_AIM, clamp, createRandom, mix, smooth,
+	ARSENAL, BREACH_TARGET, CLOCK, FIELD, SIDE_CANNON, START_AIM, clamp, createRandom, mix, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
 
@@ -38,7 +38,12 @@ export interface Effect {
 	born: number;
 	life: number;
 	strength: number;
-	side: number;
+	auxiliary: boolean;
+}
+
+interface SideMount {
+	readonly side: (typeof SIDE_CANNON.sides)[number];
+	yaw: number;
 }
 
 interface Rig {
@@ -49,6 +54,7 @@ interface Rig {
 	yaw: number;
 	bank: number;
 	lastCannon: number;
+	mounts: readonly SideMount[];
 	rocketReady: number;
 	bombReady: number;
 	passEnd: number;
@@ -76,16 +82,23 @@ interface Session {
 }
 
 const newSession = function (): Session {
+	const x = -15;
+	const z = 18;
+	const yaw = Math.PI;
+	const mounts = SIDE_CANNON.sides.map((side) => ({
+		side,
+		yaw: aimYaw(BREACH_TARGET.x - x + side * SIDE_CANNON.offset, BREACH_TARGET.z - z),
+	}));
 	return {
 		elapsed: 0,
 		hull: CLOCK.baseHull,
 		outcome: 'active',
 		rig: {
-			x: -15, z: 18, vx: 0, vz: 0, yaw: Math.PI, bank: 0, lastCannon: -1,
+			x, z, vx: 0, vz: 0, yaw, bank: 0, lastCannon: -1, mounts,
 			rocketReady: 0, bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
 		},
 		aim: START_AIM,
-		action: { move: { x: 0, z: 0 }, aim: START_AIM, cannon: false, rocket: false, bomb: false },
+		action: { move: { x: 0, z: 0 }, aim: START_AIM, focusFire: false, rocket: false, bomb: false },
 		pendingRocket: false,
 		pendingBomb: false,
 		spawnCredit: 0,
@@ -220,9 +233,9 @@ const registerFlow = function (world: GameWorld, gap: number) {
 
 const addEffect = function (
 	session: Session, kind: Effect['kind'], fromX: number, fromZ: number,
-	x: number, z: number, life: number, strength: number, side = 0,
+	x: number, z: number, life: number, strength: number, auxiliary = false,
 ) {
-	session.effects.push({ kind, fromX, fromZ, x, z, born: session.elapsed, life, strength, side });
+	session.effects.push({ kind, fromX, fromZ, x, z, born: session.elapsed, life, strength, auxiliary });
 };
 
 const takeOut = function (ecs: GameWorld, session: Session, x: number, z: number, radius: number, ids: number[]): number {
@@ -245,16 +258,33 @@ const aimYaw = function (x: number, z: number): number {
 	return Math.atan2(x, z);
 };
 
-const turnTo = function (from: number, to: number, factor: number): number {
+const angleDelta = function (from: number, to: number): number {
 	const delta = to - from;
-	return from + Math.atan2(Math.sin(delta), Math.cos(delta)) * factor;
+	return Math.atan2(Math.sin(delta), Math.cos(delta));
+};
+
+const turnTo = function (from: number, to: number, factor: number): number {
+	return from + angleDelta(from, to) * factor;
 };
 
 const registerFlight = function (world: GameWorld, rng: () => number) {
 	const hits: number[] = [];
+	const sideRng = createRandom(0x621d3e1b);
+	const fireCannon = function (
+		ecs: GameWorld, session: Session, fromX: number, fromZ: number,
+		targetX: number, targetZ: number, auxiliary = false,
+	) {
+		const random = auxiliary ? sideRng : rng;
+		const x = clamp(targetX + (random() + random() - 1) * ARSENAL.cannon.spread, -FIELD.halfWidth, FIELD.halfWidth);
+		const z = targetZ + (random() + random() - 1) * ARSENAL.cannon.spread;
+		const count = takeOut(ecs, session, x, z, ARSENAL.cannon.radius, hits);
+		addEffect(session, 'cannon', fromX, fromZ, x, z, 0.115, count, auxiliary);
+	};
 	world.addSystem('fly the rig and operate weapons').inPhase('fixedUpdate').setPriority(60)
 		.withResources(['session'])
-		.setProcess(({ ecs, resources: { session }, dt }) => {
+		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: [] })
+		.runWhenEmpty()
+		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
 			const wantsBomb = session.pendingBomb;
@@ -293,14 +323,43 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
 			session.aim = action.aim;
 
-			if (action.cannon && elapsed >= rig.lastCannon + ARSENAL.cannon.cadence) {
-				rig.lastCannon = elapsed;
-				for (const side of [-1, 1]) {
-					const x = clamp(action.aim.x + (rng() + rng() - 1) * ARSENAL.cannon.spread + side * 0.5, -FIELD.halfWidth, FIELD.halfWidth);
-					const z = action.aim.z + (rng() + rng() - 1) * ARSENAL.cannon.spread;
-					const count = takeOut(ecs, session, x, z, ARSENAL.cannon.radius, hits);
-					addEffect(session, 'cannon', rig.x, rig.z, x, z, 0.115, count, side);
+			let sideTarget = BREACH_TARGET;
+			if (action.focusFire) {
+				let nearest = Infinity;
+				for (const { components: { swarm, localTransform } } of queries.swarm) {
+					if (swarm.gone) continue;
+					const dx = localTransform.x - rig.x;
+					const dz = localTransform.y - rig.z;
+					const distanceSquared = dx * dx + dz * dz;
+					if (distanceSquared >= nearest) continue;
+					nearest = distanceSquared;
+					sideTarget = { x: localTransform.x, z: localTransform.y };
 				}
+			}
+			const volley = elapsed >= rig.lastCannon + ARSENAL.cannon.cadence;
+			const lateralX = Math.cos(rig.yaw);
+			const lateralZ = -Math.sin(rig.yaw);
+			if (volley) {
+				rig.lastCannon = elapsed;
+				for (const side of SIDE_CANNON.sides) {
+					fireCannon(ecs, session, rig.x + lateralX * side * 2.4, rig.z + lateralZ * side * 2.4,
+						BREACH_TARGET.x + side * 0.5, BREACH_TARGET.z);
+				}
+			}
+			for (const mount of rig.mounts) {
+				const pivotX = rig.x + lateralX * mount.side * SIDE_CANNON.offset;
+				const pivotZ = rig.z + lateralZ * mount.side * SIDE_CANNON.offset;
+				const dx = sideTarget.x - pivotX;
+				const dz = sideTarget.z - pivotZ;
+				const turn = SIDE_CANNON.turnSpeed * dt;
+				mount.yaw += clamp(angleDelta(mount.yaw, aimYaw(dx, dz)), -turn, turn);
+				if (!volley) continue;
+				// Sweep the actual impact along the barrel's current heading, not the requested target.
+				const range = Math.hypot(dx, dz);
+				const x = Math.sin(mount.yaw);
+				const z = Math.cos(mount.yaw);
+				fireCannon(ecs, session, pivotX + x * SIDE_CANNON.barrel, pivotZ + z * SIDE_CANNON.barrel,
+					pivotX + x * range, pivotZ + z * range, true);
 			}
 			if (wantsRocket && elapsed >= rig.rocketReady) {
 				rig.rocketReady = elapsed + ARSENAL.rocket.cooldown;

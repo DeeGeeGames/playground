@@ -278,7 +278,9 @@ export const createInput = function (
 			menu.pressure ||= !!justPressed(4);
 			rocket ||= !!justPressed(5);
 			bomb ||= !!justPressed(6);
-			if (!pad.fire) triggerNeedsRelease = false;
+			// Ignore a trigger carried through a phase change, but accept a fresh press
+			// even if that press also switches input from mouse or touch to this controller.
+			if (!pad.fire || !previous?.fire) triggerNeedsRelease = false;
 		}
 		lastPads = current;
 		return pad;
@@ -293,7 +295,7 @@ export const createInput = function (
 			const point = clientPoint === undefined ? undefined : project(clientPoint.x, clientPoint.y);
 			aimedClick = undefined;
 			let move = ZERO;
-			let cannon = false;
+			let focusFire = false;
 			if (mode === 'mouse') {
 				if (point) aim = safeAim(point);
 				if (waypointButton && point) {
@@ -311,7 +313,7 @@ export const createInput = function (
 					if (Math.hypot(dx, dz) < 0.54) waypoint = undefined;
 					else move = unitVector(dx / 2.6, dz / 2.6);
 				}
-				cannon = mouseFire;
+				focusFire = mouseFire;
 			} else {
 				const steer = mode === 'touch' ? moveStick.read() : controller?.move ?? ZERO;
 				const aimInput = mode === 'touch' ? aimStick.read() : controller?.aim ?? ZERO;
@@ -323,10 +325,10 @@ export const createInput = function (
 				}
 				aim = safeAim({ x: aim.x + aimInput.x * scale, z: aim.z + aimInput.z * scale });
 				move = steer;
-				cannon = mode === 'touch' ? aimStick.held() : !!controller?.fire && !triggerNeedsRelease;
+				focusFire = mode === 'touch' ? aimStick.held() : !!controller?.fire && !triggerNeedsRelease;
 			}
 			waypointButton = false;
-			const flight = { move, aim, cannon, rocket, bomb };
+			const flight = { move, aim, focusFire, rocket, bomb };
 			rocket = false;
 			bomb = false;
 			const pressed = menu;
