@@ -14,7 +14,7 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
 
-The main cannon always fires its original two-shot volley at the breach. The left and right mounts each add one shot at the same cadence, doubling starting cannon output. Hold focus to swivel both side mounts toward the nearest live enemy. Release to sweep back to the breach. The main cannon stays on the breach either way.
+The main cannon and both side mounts automatically cover the breach when enemies are in the gap. When the gap is clear, they fire at the live enemy closest to the breach. With no enemies left, they cover the gap again. Hold focus to swivel both side mounts toward the live enemy closest to your rig. The main cannon keeps its automatic targeting either way.
 
 A bombing pass follows the rig's movement or, if stationary, the aim. Steer during the pass to change where the drops land. Cycle gap width and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause.
 

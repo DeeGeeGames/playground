@@ -267,8 +267,10 @@ const turnTo = function (from: number, to: number, factor: number): number {
 	return from + angleDelta(from, to) * factor;
 };
 
-const registerFlight = function (world: GameWorld, rng: () => number) {
+const registerFlight = function (world: GameWorld, gap: number, rng: () => number) {
 	const hits: number[] = [];
+	const gapHalfWidth = gap / 2;
+	const wallHalfDepth = FIELD.wallDepth / 2;
 	const sideRng = createRandom(0x621d3e1b);
 	const fireCannon = function (
 		ecs: GameWorld, session: Session, fromX: number, fromZ: number,
@@ -323,19 +325,40 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
 			session.aim = action.aim;
 
-			let sideTarget = BREACH_TARGET;
-			if (action.focusFire) {
-				let nearest = Infinity;
-				for (const { components: { swarm, localTransform } } of queries.swarm) {
-					if (swarm.gone) continue;
-					const dx = localTransform.x - rig.x;
-					const dz = localTransform.y - rig.z;
+			let breachTarget = BREACH_TARGET;
+			let breachOccupied = false;
+			let nearestToBreach = Infinity;
+			let nearestToRig = Infinity;
+			let focusTarget: Point | undefined;
+			for (const { components: { swarm, localTransform } } of queries.swarm) {
+				if (swarm.gone) continue;
+				const { x, y: z } = localTransform;
+				if (!breachOccupied) {
+					const dx = x - BREACH_TARGET.x;
+					const dz = z - BREACH_TARGET.z;
+					if (Math.abs(dx) <= gapHalfWidth && Math.abs(dz) <= wallHalfDepth) {
+						breachOccupied = true;
+						breachTarget = BREACH_TARGET;
+						if (!action.focusFire) break;
+					} else {
+						const distanceSquared = dx * dx + dz * dz;
+						if (distanceSquared < nearestToBreach) {
+							nearestToBreach = distanceSquared;
+							breachTarget = { x, z };
+						}
+					}
+				}
+				if (action.focusFire) {
+					const dx = x - rig.x;
+					const dz = z - rig.z;
 					const distanceSquared = dx * dx + dz * dz;
-					if (distanceSquared >= nearest) continue;
-					nearest = distanceSquared;
-					sideTarget = { x: localTransform.x, z: localTransform.y };
+					if (distanceSquared < nearestToRig) {
+						nearestToRig = distanceSquared;
+						focusTarget = { x, z };
+					}
 				}
 			}
+			const sideTarget = focusTarget ?? breachTarget;
 			const volley = elapsed >= rig.lastCannon + ARSENAL.cannon.cadence;
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
@@ -343,7 +366,7 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 				rig.lastCannon = elapsed;
 				for (const side of SIDE_CANNON.sides) {
 					fireCannon(ecs, session, rig.x + lateralX * side * 2.4, rig.z + lateralZ * side * 2.4,
-						BREACH_TARGET.x + side * 0.5, BREACH_TARGET.z);
+						breachTarget.x + side * 0.5, breachTarget.z);
 				}
 			}
 			for (const mount of rig.mounts) {
@@ -441,7 +464,7 @@ export const createGame = async function (setup: FieldSetup) {
 	const spawnRng = createRandom(0x9058c3a2);
 	registerArrival(world, setup, spawnRng);
 	registerFlow(world, setup.gap.width);
-	registerFlight(world, createRandom(0x47dd0635));
+	registerFlight(world, setup.gap.width, createRandom(0x47dd0635));
 	registerImpacts(world);
 	registerLift(world);
 	await world.initialize();
