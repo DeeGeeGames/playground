@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+		<meta name="theme-color" content="#101c23">
+		<title>Breachline · Field Trial</title>
+		<link rel="icon" href="data:,">
+		<link rel="stylesheet" href="./src/style.css">
+	</head>
+	<body>
+		<div id="app" data-input="mouse">
+			<header class="hud">
+				<a class="identity" href="../../" title="Return to Playground">
+					<span class="identity-mark"></span>
+					<div><strong>BREACHLINE</strong><span>FIELD TRIAL / 01</span></div>
+				</a>
+				<div class="readout evacuation">
+					<span>DEPARTURE</span>
+					<strong id="clock">3:00</strong>
+					<div class="meter"><i id="time-meter"></i></div>
+				</div>
+				<div class="readout integrity">
+					<span>LIFT HULL</span>
+					<strong id="hull">100%</strong>
+					<div class="meter"><i id="hull-meter"></i></div>
+				</div>
+				<div class="readout pressure">
+					<span id="stage">APPROACH</span>
+					<strong id="contacts">160</strong><small> CONTACTS</small>
+				</div>
+				<div class="utility">
+					<button id="audio" class="utility-button" type="button" title="Toggle sound">SND</button>
+					<button id="pause" class="utility-button" type="button" title="Pause or resume" disabled>II</button>
+				</div>
+			</header>
+
+			<main class="workspace">
+				<section class="field" id="field">
+					<canvas id="view"></canvas>
+					<div id="approach-label" class="map-note">01 / OUTER SHELF</div>
+					<div id="choke-label" class="map-note choke-note">02 / FLOODGATE</div>
+					<div id="lift-label" class="map-note lift-note">03 / EVAC LIFT</div>
+					<div id="combat-callout" class="callout" hidden></div>
+					<div id="menu" class="menu">
+						<div class="brief">
+							<span id="menu-kicker" class="kicker">FLOODGATE // LIVE FIRE TRIAL</span>
+							<h1 id="menu-title">Hold the breach</h1>
+							<p id="menu-copy">Keep the evac lift intact until departure. Let the swarm pack into the gap, then make a pass.</p>
+							<div id="setup" class="setup">
+								<button id="gap" type="button"><span>GAP <small id="gap-key">↻</small></span><strong id="gap-value">Standard / 14 m</strong></button>
+								<button id="pressure" type="button"><span>PRESSURE <small id="pressure-key">↻</small></span><strong id="pressure-value">Standard</strong></button>
+							</div>
+							<div class="menu-actions">
+								<button id="confirm" class="primary" type="button">Deploy</button>
+								<button id="redeploy" class="secondary" type="button" hidden>Redeploy</button>
+							</div>
+							<div id="menu-keys" class="menu-keys">ENTER TO DEPLOY</div>
+						</div>
+					</div>
+				</section>
+
+				<div class="stick-panel move-panel">
+					<div id="move-pad" class="stick"><span class="stick-thumb"></span></div>
+					<span>FLY</span>
+				</div>
+				<div class="stick-panel aim-panel">
+					<div id="aim-pad" class="stick"><span class="stick-thumb"></span></div>
+					<span>AIM + FIRE</span>
+				</div>
+				<div class="controls-legend" id="legend"></div>
+				<div class="weapons">
+					<button id="rocket" class="weapon" type="button" disabled>
+						<span id="rocket-key" class="key">Q</span>
+						<span class="weapon-main"><strong>ROCKETS</strong><small id="rocket-state">READY</small></span>
+						<span id="rocket-meter" class="weapon-fill"></span>
+					</button>
+					<button id="bomb" class="weapon bombing" type="button" disabled>
+						<span id="bomb-key" class="key">SPACE</span>
+						<span class="weapon-main"><strong>BOMB RUN</strong><small id="bomb-state">READY</small></span>
+						<span id="bomb-meter" class="weapon-fill"></span>
+					</button>
+				</div>
+			</main>
+		</div>
+		<script type="module" src="./src/main.ts"></script>
+	</body>
+</html>

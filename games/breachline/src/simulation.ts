@@ -1,0 +1,415 @@
+import ECSpresso from 'ecspresso';
+import { createCircleCollider } from 'ecspresso/plugins/physics/collision';
+import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
+import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
+import {
+	ARSENAL, CLOCK, FIELD, START_AIM, clamp, createRandom, mix, smooth,
+} from './field';
+import type { FieldSetup, FlightActions, Point } from './field';
+
+type Weapon = 'cannon' | 'rocket' | 'bomb';
+type Outcome = 'active' | 'saved' | 'lost';
+
+interface SwarmUnit {
+	lane: number;
+	speed: number;
+	phase: number;
+	size: number;
+	banked: number;
+	gone: boolean;
+}
+
+interface Drop {
+	kind: 'rocket' | 'bomb';
+	fromX: number;
+	fromZ: number;
+	x: number;
+	z: number;
+	departure: number;
+	impact: number;
+}
+
+export interface Effect {
+	kind: Weapon | 'leak';
+	fromX: number;
+	fromZ: number;
+	x: number;
+	z: number;
+	born: number;
+	life: number;
+	strength: number;
+	side: number;
+}
+
+interface Rig {
+	x: number;
+	z: number;
+	vx: number;
+	vz: number;
+	yaw: number;
+	bank: number;
+	lastCannon: number;
+	rocketReady: number;
+	bombReady: number;
+	passEnd: number;
+	passYaw: number;
+	nextDrop: number;
+	bombSide: number;
+}
+
+interface Session {
+	elapsed: number;
+	hull: number;
+	outcome: Outcome;
+	rig: Rig;
+	aim: Point;
+	action: FlightActions;
+	pendingRocket: boolean;
+	pendingBomb: boolean;
+	spawnCredit: number;
+	spawnCount: number;
+	neutralized: number;
+	leaked: number;
+	passHits: number;
+	bestPass: number;
+	effects: Effect[];
+}
+
+const newSession = function (): Session {
+	return {
+		elapsed: 0,
+		hull: CLOCK.baseHull,
+		outcome: 'active',
+		rig: {
+			x: -15, z: 18, vx: 0, vz: 0, yaw: Math.PI, bank: 0, lastCannon: -1,
+			rocketReady: 0, bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
+		},
+		aim: START_AIM,
+		action: { move: { x: 0, z: 0 }, aim: START_AIM, cannon: false, rocket: false, bomb: false },
+		pendingRocket: false,
+		pendingBomb: false,
+		spawnCredit: 0,
+		spawnCount: 0,
+		neutralized: 0,
+		leaked: 0,
+		passHits: 0,
+		bestPass: 0,
+		effects: [],
+	};
+};
+
+const buildWorld = function (session: Session) {
+	return ECSpresso.create()
+		.withPlugin(createSpatialIndexPlugin({ phases: ['fixedUpdate'], cellSize: 3.5, priority: 70 }))
+		.withComponentTypes<{ swarm: SwarmUnit; drop: Drop }>()
+		.withResource('session', session)
+		.withFixedTimestep(CLOCK.step)
+		.build();
+};
+
+type GameWorld = ReturnType<typeof buildWorld>;
+
+const enemyComponents = function (
+	rng: () => number, elapsed: number, opening: boolean, sequence: number,
+) {
+	// Overlapping streams arrive from across the whole shelf. Bias changes as each pulse arrives.
+	const drift = Math.sin(elapsed * 0.145) * 9;
+	const stream = opening ? 0 : sequence % 3 === 0 ? drift : sequence % 3 === 1 ? -19 : 19;
+	const x = opening
+		? (rng() * 2 - 1) * FIELD.spawnHalfWidth
+		: clamp(stream + (rng() + rng() - 1) * FIELD.spawnHalfWidth, -FIELD.spawnHalfWidth, FIELD.spawnHalfWidth);
+	const z = opening ? -92 + rng() * 26 : -101 + rng() * 9;
+	return {
+		...createLocalTransform(x, z),
+		...createCircleCollider(0.48),
+		swarm: {
+			lane: clamp(x / FIELD.spawnHalfWidth + (rng() - 0.5) * 0.29, -1, 1),
+			speed: 12.4 + rng() * 6.3,
+			phase: rng() * 2 * Math.PI,
+			size: 0.76 + rng() * 0.46,
+			banked: 0,
+			gone: false,
+		},
+	};
+};
+
+const waveRate = function (elapsed: number): number {
+	const stage = elapsed < 46 ? 0 : elapsed < 113 ? 1 : 2;
+	const cycle = (elapsed + 3.5) % 11.8;
+	const pulse = smooth((cycle - 2) / 1.3) * (1 - smooth((cycle - 7.1) / 2.2));
+	return (stage === 0 ? 18 : stage === 1 ? 22 : 28) + pulse * (stage === 2 ? 36 : 27);
+};
+
+const registerArrival = function (world: GameWorld, setup: FieldSetup, rng: () => number) {
+	world.addSystem('clock and exterior waves').inPhase('fixedUpdate').setPriority(100)
+		.withResources(['session'])
+		.addQuery('swarm', { with: ['swarm'] })
+		.runWhenEmpty()
+		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
+			if (session.outcome !== 'active') return;
+			session.elapsed = Math.min(CLOCK.duration, session.elapsed + dt);
+			// Keep the first advance visible. The first reinforcement pulse follows it out of the distance.
+			if (session.elapsed > 3) {
+				session.spawnCredit += waveRate(session.elapsed) * setup.pressure.multiplier * dt;
+				while (session.spawnCredit >= 1) {
+					session.spawnCredit -= 1;
+					if (queries.swarm.length + 3 >= FIELD.maxSwarm) continue;
+					ecs.commands.spawn(enemyComponents(rng, session.elapsed, false, ++session.spawnCount));
+				}
+			}
+			session.effects = session.effects.filter((effect) => session.elapsed - effect.born < effect.life);
+		});
+};
+
+const registerFlow = function (world: GameWorld, gap: number) {
+	const wall = FIELD.wallDepth / 2;
+	const insideGap = gap / 2 - 0.62;
+	const neighbors: number[] = [];
+	world.addSystem('funnel and pack the swarm').inPhase('fixedUpdate').setPriority(80)
+		.withResources(['session', 'spatialIndex'])
+		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: ['swarm', 'localTransform'] })
+		.setProcess(({ queries, resources: { session, spatialIndex }, dt }) => {
+			if (session.outcome !== 'active') return;
+			for (const entity of queries.swarm) {
+				const { localTransform: position, swarm } = entity.components;
+				if (swarm.gone) continue;
+				const x = position.x;
+				const z = position.y;
+				const interior = z > wall + 0.7;
+				const far = smooth((-z - wall - 3) / 54);
+				const corridor = mix(insideGap * 0.94, FIELD.spawnHalfWidth, far);
+				const interiorFan = smooth((z - wall) / 17) * (1 - smooth((z - 21) / 15));
+				const targetX = swarm.lane * (interior ? 4.5 + interiorFan * 8 : corridor);
+				const weaving = Math.sin(swarm.phase + session.elapsed * 5.4) * (0.36 + far * 1.25);
+				let vx = clamp((targetX - x) * 2.6 + weaving, -16, 16);
+				let vz = interior ? swarm.speed * 0.82 : mix(6.4 + swarm.size, swarm.speed, far);
+				let brake = 1;
+				neighbors.length = 0;
+				// This is last tick's rebuild. Neighbor positions are frozen while this loop moves each unit.
+				spatialIndex.queryRadiusInto(x, z, 1.63, neighbors);
+				for (const id of neighbors) {
+					if (id === entity.id) continue;
+					const neighbor = spatialIndex.getEntry(id);
+					if (!neighbor) continue;
+					const dx = x - neighbor.x;
+					const dz = neighbor.y - z;
+					if (Math.abs(dx) < 1.05 && dz > 0 && dz < 1.58) {
+						const crowd = 1 - smooth(dz / 1.58) * (1 - Math.abs(dx) / 1.05);
+						brake = Math.min(brake, 1 - crowd * 0.68);
+					}
+					const distance = Math.hypot(dx, dz);
+					if (distance < 1.32 && distance > 0.0001) vx += dx / distance * (1.32 - distance) * 8.8;
+				}
+				vx = clamp(vx, -18, 18);
+				vz *= brake;
+				let nextX = clamp(x + vx * dt, -FIELD.halfWidth, FIELD.halfWidth);
+				let nextZ = z + vz * dt;
+				// Swept front edge, then side edges of the single physical opening.
+				if (nextZ > -wall - 0.56 && z <= -wall - 0.56 && Math.abs(nextX) > insideGap) {
+					nextZ = -wall - 0.56;
+				}
+				if (nextZ > -wall - 0.56 && nextZ < wall + 0.56) {
+					nextX = clamp(nextX, -insideGap, insideGap);
+				}
+				position.x = nextX;
+				position.y = nextZ;
+				swarm.banked = mix(swarm.banked, Math.atan2(vx * 0.52, Math.max(vz, 2)), dt * 9);
+			}
+		});
+};
+
+const addEffect = function (
+	session: Session, kind: Effect['kind'], fromX: number, fromZ: number,
+	x: number, z: number, life: number, strength: number, side = 0,
+) {
+	session.effects.push({ kind, fromX, fromZ, x, z, born: session.elapsed, life, strength, side });
+};
+
+const takeOut = function (ecs: GameWorld, session: Session, x: number, z: number, radius: number, ids: number[]): number {
+	ids.length = 0;
+	ecs.getResource('spatialIndex').queryRadiusInto(x, z, radius, ids);
+	let removed = 0;
+	for (const id of ids) {
+		const target = ecs.getEntity(id);
+		const unit = target?.components.swarm;
+		if (!unit || unit.gone) continue;
+		unit.gone = true; // Removal flushes after this fixed phase, so hits cannot count the same unit twice.
+		ecs.commands.removeEntity(id);
+		removed++;
+	}
+	session.neutralized += removed;
+	return removed;
+};
+
+const aimYaw = function (x: number, z: number): number {
+	return Math.atan2(x, z);
+};
+
+const turnTo = function (from: number, to: number, factor: number): number {
+	const delta = to - from;
+	return from + Math.atan2(Math.sin(delta), Math.cos(delta)) * factor;
+};
+
+const registerFlight = function (world: GameWorld, rng: () => number) {
+	const hits: number[] = [];
+	world.addSystem('fly the rig and operate weapons').inPhase('fixedUpdate').setPriority(60)
+		.withResources(['session'])
+		.setProcess(({ ecs, resources: { session }, dt }) => {
+			if (session.outcome !== 'active') return;
+			const { action, rig, elapsed } = session;
+			const wantsBomb = session.pendingBomb;
+			const wantsRocket = session.pendingRocket;
+			session.pendingBomb = false;
+			session.pendingRocket = false;
+			const move = Math.hypot(action.move.x, action.move.z);
+			let directedX = action.move.x;
+			let directedZ = action.move.z;
+			const groundYaw = aimYaw(action.aim.x - rig.x, action.aim.z - rig.z);
+			if (wantsBomb && elapsed >= rig.bombReady) {
+				const speed = Math.hypot(rig.vx, rig.vz);
+				rig.passYaw = move > 0.18 ? aimYaw(directedX, directedZ) : speed > 6 ? aimYaw(rig.vx, rig.vz) : groundYaw;
+				rig.bombReady = elapsed + ARSENAL.bomb.cooldown;
+				rig.passEnd = elapsed + ARSENAL.bomb.duration;
+				rig.nextDrop = elapsed;
+				session.passHits = 0;
+			}
+			const inPass = elapsed < rig.passEnd;
+			if (inPass) {
+				if (move > 0.18) rig.passYaw = turnTo(rig.passYaw, aimYaw(directedX, directedZ), dt * 4.3);
+				directedX = Math.sin(rig.passYaw);
+				directedZ = Math.cos(rig.passYaw);
+			}
+			const speed = inPass ? 28.5 : 25.5;
+			const follow = 1 - Math.exp(-dt * (inPass ? 7.8 : 8.8));
+			rig.vx = mix(rig.vx, directedX * speed, follow);
+			rig.vz = mix(rig.vz, directedZ * speed, follow);
+			const nextX = rig.x + rig.vx * dt;
+			const nextZ = rig.z + rig.vz * dt;
+			rig.x = clamp(nextX, -FIELD.halfWidth + 2.5, FIELD.halfWidth - 2.5);
+			rig.z = clamp(nextZ, FIELD.flightFar, FIELD.flightNear);
+			if (nextX !== rig.x) rig.vx = 0;
+			if (nextZ !== rig.z) rig.vz = 0;
+			rig.yaw = turnTo(rig.yaw, inPass ? rig.passYaw : groundYaw, dt * 11.5);
+			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
+			session.aim = action.aim;
+
+			if (action.cannon && elapsed >= rig.lastCannon + ARSENAL.cannon.cadence) {
+				rig.lastCannon = elapsed;
+				for (const side of [-1, 1]) {
+					const x = clamp(action.aim.x + (rng() + rng() - 1) * ARSENAL.cannon.spread + side * 0.5, -FIELD.halfWidth, FIELD.halfWidth);
+					const z = action.aim.z + (rng() + rng() - 1) * ARSENAL.cannon.spread;
+					const count = takeOut(ecs, session, x, z, ARSENAL.cannon.radius, hits);
+					addEffect(session, 'cannon', rig.x, rig.z, x, z, 0.115, count, side);
+				}
+			}
+			if (wantsRocket && elapsed >= rig.rocketReady) {
+				rig.rocketReady = elapsed + ARSENAL.rocket.cooldown;
+				for (let i = 0; i < 5; i++) {
+					const fan = i - 2;
+					const travel = clamp(Math.hypot(action.aim.x - rig.x, action.aim.z - rig.z) / 145, 0.2, 0.82);
+					ecs.commands.spawn({
+						drop: {
+							kind: 'rocket', fromX: rig.x + fan * 0.62, fromZ: rig.z,
+							x: clamp(action.aim.x + fan * 2.6 + rng() - 0.5, -FIELD.halfWidth, FIELD.halfWidth),
+							z: action.aim.z + Math.sin(i * 2.2) * 2.9,
+							departure: elapsed + i * 0.052, impact: elapsed + travel + i * 0.073,
+						},
+					});
+				}
+			}
+			if (inPass && elapsed >= rig.nextDrop) {
+				rig.nextDrop += ARSENAL.bomb.interval;
+				rig.bombSide *= -1;
+				const lateral = rig.bombSide * (2.4 + rng());
+				const x = rig.x + Math.cos(rig.passYaw) * lateral;
+				const z = rig.z - Math.sin(rig.passYaw) * lateral;
+				ecs.commands.spawn({
+					drop: {
+						kind: 'bomb', fromX: x, fromZ: z,
+						x: clamp(x + rig.vx * 0.14, -FIELD.halfWidth, FIELD.halfWidth),
+						z: clamp(z + rig.vz * 0.14, FIELD.far, FIELD.near),
+						departure: elapsed, impact: elapsed + 0.43 + rng() * 0.06,
+					},
+				});
+			}
+		});
+};
+
+const registerImpacts = function (world: GameWorld) {
+	const hits: number[] = [];
+	world.addSystem('resolve delayed impacts').inPhase('fixedUpdate').setPriority(50)
+		.withResources(['session'])
+		.addQuery('drops', { with: ['drop'] })
+		.setProcess(({ ecs, queries, resources: { session } }) => {
+			if (session.outcome !== 'active') return;
+			for (const { id, components: { drop } } of queries.drops) {
+				if (session.elapsed < drop.impact) continue;
+				const radius = ARSENAL[drop.kind].radius;
+				const count = takeOut(ecs, session, drop.x, drop.z, radius, hits);
+				if (drop.kind === 'bomb') {
+					session.passHits += count;
+					session.bestPass = Math.max(session.bestPass, session.passHits);
+				}
+				addEffect(session, drop.kind, drop.fromX, drop.fromZ, drop.x, drop.z, 0.98, radius);
+				ecs.commands.removeEntity(id);
+			}
+		});
+};
+
+const registerLift = function (world: GameWorld) {
+	world.addSystem('account for leaks and launch the lift').inPhase('fixedUpdate').setPriority(30)
+		.withResources(['session'])
+		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: ['swarm'] })
+		.runWhenEmpty()
+		.setProcess(({ ecs, queries, resources: { session } }) => {
+			if (session.outcome !== 'active') return;
+			for (const { id, components: { swarm, localTransform } } of queries.swarm) {
+				if (swarm.gone || localTransform.y < FIELD.liftZ - 3.4) continue;
+				swarm.gone = true;
+				session.leaked++;
+				session.hull = Math.max(0, CLOCK.baseHull - session.leaked * CLOCK.damagePerLeak);
+				addEffect(session, 'leak', 0, 0, localTransform.x, localTransform.y, 0.34, 2.2);
+				ecs.commands.removeEntity(id);
+			}
+			if (session.hull <= 0) session.outcome = 'lost';
+			else if (session.elapsed >= CLOCK.duration) session.outcome = 'saved';
+		});
+};
+
+export const createGame = async function (setup: FieldSetup) {
+	const session = newSession();
+	const world = buildWorld(session);
+	const spawnRng = createRandom(0x9058c3a2);
+	registerArrival(world, setup, spawnRng);
+	registerFlow(world, setup.gap.width);
+	registerFlight(world, createRandom(0x47dd0635));
+	registerImpacts(world);
+	registerLift(world);
+	await world.initialize();
+	const openingCount = Math.round(CLOCK.openingSwarm * setup.pressure.multiplier);
+	for (let index = 0; index < openingCount; index++) world.spawn(enemyComponents(spawnRng, 0, true, index));
+	return {
+		step: function (dt: number, input: FlightActions) {
+			session.action = input;
+			// Button presses survive browser frames with no fixed step.
+			session.pendingRocket ||= input.rocket;
+			session.pendingBomb ||= input.bomb;
+			world.update(dt);
+		},
+		read: function () {
+			return {
+				session,
+				enemies: world.getEntitiesWithQuery(['swarm', 'localTransform']),
+				drops: world.getEntitiesWithQuery(['drop']),
+			};
+		},
+		discardPresses: function () {
+			session.pendingRocket = false;
+			session.pendingBomb = false;
+		},
+		dispose: function () { return world.dispose(); },
+	};
+};
+
+export type Game = Awaited<ReturnType<typeof createGame>>;
+export type GameFrame = ReturnType<Game['read']>;

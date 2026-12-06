@@ -1,0 +1,94 @@
+export interface Point {
+	readonly x: number;
+	readonly z: number;
+}
+
+export const FIELD = {
+	halfWidth: 48,
+	far: -105,
+	near: 48,
+	wallDepth: 5.4,
+	liftZ: 39,
+	spawnHalfWidth: 42,
+	flightFar: -69,
+	flightNear: 36,
+	height: 8.5,
+	maxSwarm: 720,
+} as const;
+
+export const CLOCK = {
+	step: 1 / 60,
+	duration: 180,
+	openingSwarm: 160,
+	baseHull: 100,
+	damagePerLeak: 0.145,
+} as const;
+
+export const ARSENAL = {
+	cannon: { cadence: 0.058, radius: 2.15, spread: 2.7 },
+	rocket: { cooldown: 4.5, radius: 5.1 },
+	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7 },
+} as const;
+
+export const GAP_OPTIONS = [
+	{ label: 'Tight', width: 10 },
+	{ label: 'Standard', width: 14 },
+	{ label: 'Wide', width: 21 },
+] as const;
+
+export const PRESSURE_OPTIONS = [
+	{ label: 'Light', multiplier: 0.7 },
+	{ label: 'Standard', multiplier: 1 },
+	{ label: 'Heavy', multiplier: 1.32 },
+] as const;
+
+export interface FieldSetup {
+	readonly gap: (typeof GAP_OPTIONS)[number];
+	readonly pressure: (typeof PRESSURE_OPTIONS)[number];
+}
+
+export interface FlightActions {
+	readonly move: Point;
+	readonly aim: Point;
+	readonly cannon: boolean;
+	readonly rocket: boolean;
+	readonly bomb: boolean;
+}
+
+export const START_AIM: Point = { x: 0, z: -22 };
+export const DEFAULT_SETUP: FieldSetup = { gap: GAP_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };
+
+export const clamp = function (value: number, min: number, max: number): number {
+	return Math.min(max, Math.max(min, value));
+};
+
+export const mix = function (a: number, b: number, amount: number): number {
+	return a + (b - a) * amount;
+};
+
+export const smooth = function (value: number): number {
+	const unit = clamp(value, 0, 1);
+	return unit * unit * (3 - 2 * unit);
+};
+
+export const unitVector = function (x: number, z: number): Point {
+	const scale = Math.max(1, Math.hypot(x, z));
+	return { x: x / scale, z: z / scale };
+};
+
+export const safeAim = function (point: Point): Point {
+	return {
+		x: clamp(point.x, -FIELD.halfWidth, FIELD.halfWidth),
+		z: clamp(point.z, FIELD.far, FIELD.near),
+	};
+};
+
+export const createRandom = function (seed: number): () => number {
+	let state = seed >>> 0;
+	return function () {
+		state ^= state << 13;
+		state ^= state >>> 17;
+		state ^= state << 5;
+		return (state >>> 0) / 4294967296;
+	};
+};
