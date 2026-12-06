@@ -1,0 +1,481 @@
+import * as THREE from 'three';
+import { FIELD, clamp, createRandom, mix } from './field';
+import type { Point } from './field';
+import type { Effect, GameFrame } from './simulation';
+
+type Material = THREE.Material;
+
+const flatMaterial = function (color: number, options: THREE.MeshBasicMaterialParameters = {}) {
+	return new THREE.MeshBasicMaterial({ color, ...options });
+};
+
+const litMaterial = function (color: number) {
+	return new THREE.MeshLambertMaterial({ color });
+};
+
+const setFlat = function (mesh: THREE.Mesh) {
+	mesh.rotation.x = -Math.PI / 2;
+};
+
+const MAX_TRACERS = 196;
+const ELEVATION = Math.PI * 46 / 180;
+const CENTER_Z = (FIELD.far + FIELD.near) / 2 - 1;
+const water = 0x101e28;
+const iron = 0x47636b;
+const trim = 0x293d47;
+const aqua = 0x8bf5df;
+
+export const createView = function (canvas: HTMLCanvasElement) {
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+	const scene = new THREE.Scene();
+	const camera = new THREE.OrthographicCamera(-50, 50, 60, -60, 0.1, 420);
+	const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+	const pointer = new THREE.Vector2();
+	const ray = new THREE.Raycaster();
+	const projected = new THREE.Vector3();
+	const centered = new THREE.Vector3();
+	const model = new THREE.Object3D();
+	const instanceColor = new THREE.Color();
+	const box = new THREE.BoxGeometry(1, 1, 1);
+	const gunMetal = litMaterial(iron);
+	const deep = litMaterial(trim);
+	const wallTop = litMaterial(0x55737a);
+	const steel = litMaterial(0x94abb0);
+	const orange = flatMaterial(0xf0b86a);
+	const teal = flatMaterial(aqua);
+	const platformPaint = flatMaterial(0x43575c);
+	const paintWorn = flatMaterial(0x637574);
+	const brightPaint = flatMaterial(0x79938f);
+
+	scene.background = new THREE.Color(water);
+	camera.position.set(0, Math.sin(ELEVATION) * 157, CENTER_Z + Math.cos(ELEVATION) * 157);
+	camera.lookAt(0, 0, CENTER_Z);
+	camera.updateMatrixWorld();
+	scene.add(new THREE.HemisphereLight(0xe0f0fa, 0x474043, 1.46));
+	const key = new THREE.DirectionalLight(0xffe2c2, 1.85);
+	key.position.set(-48, 90, 27);
+	scene.add(key);
+
+	const block = function (
+		parent: THREE.Object3D, material: Material, x: number, y: number, z: number,
+		width: number, height: number, depth: number,
+	) {
+		const object = new THREE.Mesh(box, material);
+		object.position.set(x, y, z);
+		object.scale.set(width, height, depth);
+		parent.add(object);
+		return object;
+	};
+
+	const mark = function (
+		parent: THREE.Object3D, material: Material, x: number, z: number, width: number, depth: number,
+		bearing = 0, y = 0.048,
+	) {
+		const marker = block(parent, material, x, y, z, width, 0.023, depth);
+		marker.rotation.y = bearing;
+		return marker;
+	};
+	const batchScenery = function (layer: THREE.Group) {
+		const boxes = new Map<Material, THREE.Matrix4[]>();
+		for (const child of [...layer.children]) {
+			if (!(child instanceof THREE.Mesh) || child.geometry !== box || Array.isArray(child.material)) continue;
+			const material: Material = child.material;
+			const transforms = boxes.get(material) ?? [];
+			child.updateMatrix();
+			transforms.push(child.matrix);
+			boxes.set(material, transforms);
+			layer.remove(child);
+		}
+		for (const [material, transforms] of boxes) {
+			const batch = new THREE.InstancedMesh(box, material, transforms.length);
+			transforms.forEach((matrix, index) => batch.setMatrixAt(index, matrix));
+			batch.instanceMatrix.needsUpdate = true;
+			layer.add(batch);
+		}
+	};
+
+	const disk = function (parent: THREE.Object3D, material: Material, radius: number, y: number, segments = 30) {
+		const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, segments), material);
+		setFlat(mesh);
+		mesh.position.y = y;
+		parent.add(mesh);
+		return mesh;
+	};
+
+	const ring = function (
+		parent: THREE.Object3D, material: Material, inner: number, outer: number, y: number, segments = 32,
+	) {
+		const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, outer, segments), material);
+		setFlat(mesh);
+		mesh.position.y = y;
+		parent.add(mesh);
+		return mesh;
+	};
+
+	const terrain = new THREE.Group();
+	scene.add(terrain);
+	const seabed = flatMaterial(0x152b36);
+	block(terrain, seabed, 0, -1.05, -25, 390, 1, 380);
+	const random = createRandom(0x72d183a1);
+	const ripples = [flatMaterial(0x1b3641), flatMaterial(0x182f39), flatMaterial(0x213d47)];
+	for (let i = 0; i < 62; i++) {
+		const side = i % 2 === 0 ? 1 : -1;
+		const color = ripples[i % ripples.length] ?? seabed;
+		mark(terrain, color, side * (51 + random() * 65), -111 + random() * 170, 2 + random() * 10, 0.1 + random() * 0.19, 0, -0.526);
+	}
+
+	const outerFloor = flatMaterial(0x263a40);
+	const innerFloor = flatMaterial(0x35494d);
+	const base = flatMaterial(0x43535a);
+	const darker = flatMaterial(0x22333a);
+	const span = FIELD.near - FIELD.far;
+	block(terrain, base, 0, -0.25, CENTER_Z + 1, 98.1, 0.51, span + 2.2);
+	block(terrain, outerFloor, 0, 0.001, FIELD.far / 2, 96, 0.014, -FIELD.far);
+	block(terrain, innerFloor, 0, 0.001, FIELD.near / 2, 96, 0.014, FIELD.near);
+	for (let i = -90; i < 47; i += 10) mark(terrain, i < 0 ? darker : platformPaint, 0, i, 94.7, 0.105);
+	for (let i = -40; i <= 40; i += 10) mark(terrain, darker, i, -27.9, 0.11, 150, 0, 0.041);
+	for (const side of [-1, 1]) {
+		mark(terrain, paintWorn, side * 47.3, CENTER_Z + 1, 0.25, span);
+		for (let i = -100; i < 48; i += 7.4) {
+			mark(terrain, paintWorn, side * 45.6, i, 1.9, 0.19);
+		}
+		for (let i = 0; i < 11; i++) {
+			const flow = i / 10;
+			mark(terrain, platformPaint, side * mix(35, 10, flow), -88 + flow * 69, 0.31, 3.1, -side * 0.35);
+		}
+		// Catwalk hardware remains outside the simulated opening.
+		for (let i = 0; i < 4; i++) {
+			const z = 10 + i * 9.7;
+			block(terrain, deep, side * 47, 0.35, z, 1.5, 0.7, 4.1);
+			block(terrain, gunMetal, side * 46.9, 0.86, z, 1.05, 0.35, 3.4);
+		}
+	}
+	for (let i = -43; i <= 43; i += 4.7) mark(terrain, paintWorn, i, -102.4, 2.35, 0.19);
+	batchScenery(terrain);
+	const lift = new THREE.Group();
+	lift.position.z = FIELD.liftZ;
+	scene.add(lift);
+	disk(lift, flatMaterial(0x263d41), 10.1, 0.059);
+	ring(lift, flatMaterial(0x6b9990), 8.92, 9.22, 0.071, 40);
+	ring(lift, platformPaint, 6.18, 6.34, 0.074, 30);
+	for (const side of [-1, 1]) {
+		for (const end of [-1, 1]) {
+			mark(lift, brightPaint, 5.32 * side, 6.48 * end, 1.7, 0.16, 0, 0.075);
+			mark(lift, brightPaint, 6.24 * side, 5.54 * end, 0.16, 1.7, 0, 0.075);
+		}
+	}
+	const transport = new THREE.Group();
+	lift.add(transport);
+	block(transport, deep, 0, 0.55, 0.3, 6.7, 1.1, 6.7);
+	block(transport, steel, 0, 1.55, 0.3, 6.05, 1.5, 5.75);
+	block(transport, gunMetal, 0, 2.42, 0.3, 5.52, 0.3, 5.3);
+	block(transport, deep, 0, 2.25, -3, 3.43, 1.41, 1.4);
+	for (const side of [-1, 1]) {
+		block(transport, gunMetal, side * 3.8, 1.0, 0.35, 1.65, 1.65, 5.65);
+		block(transport, teal, side * 3.98, 1.24, 3.24, 1.02, 0.38, 0.18);
+		block(transport, teal, side * 3.05, 2.07, -1.81, 0.065, 0.25, 1.25);
+	}
+	const gate = new THREE.Group();
+	scene.add(gate);
+	let lastGap = 0;
+	const rebuildGate = function (width: number) {
+		if (width === lastGap) return;
+		lastGap = width;
+		for (const child of gate.children) if (child instanceof THREE.InstancedMesh) child.dispose();
+		gate.clear();
+		const edge = width / 2;
+		const length = 48.7 - edge;
+		for (const side of [-1, 1]) {
+			const x = side * (edge + length / 2);
+			block(gate, deep, x, 0.63, 0, length, 1.26, FIELD.wallDepth + 0.12);
+			block(gate, gunMetal, x, 2.25, 0, length, 3.08, FIELD.wallDepth - 0.3);
+			block(gate, wallTop, x, 3.91, 0, length, 0.65, FIELD.wallDepth + 0.15);
+			block(gate, deep, x, 3.6, 2.79, length, 0.24, 0.26);
+			for (let rib = edge + 4.4; rib <= 48; rib += 5.4) {
+				block(gate, deep, side * rib, 1.8, 2.6, 0.46, 3.5, 0.66);
+				block(gate, wallTop, side * rib, 4.38, 0, 0.68, 0.31, FIELD.wallDepth - 0.3);
+			}
+			const tower = side * (edge + 1.34);
+			block(gate, deep, tower, 2.6, 0, 2.67, 5.2, 7.2);
+			block(gate, steel, tower, 5.27, 0, 2.48, 0.52, 6.62);
+			block(gate, orange, tower, 5.57, 0, 1.24, 0.13, 2.75);
+			block(gate, orange, tower, 2.84, 3.64, 1.1, 0.32, 0.065);
+			for (let i = -12; i <= 10; i += 2.25) {
+				mark(gate, orange, side * (edge - 0.38), i, 0.16, 0.9, 0, 0.086);
+			}
+			mark(gate, brightPaint, side * (edge + 2.2), 7.7, 4.8, 0.23, 0, 0.086);
+		}
+		batchScenery(gate);
+	};
+	const shadow = disk(scene, flatMaterial(0x111e24, { opacity: 0.63, transparent: true, depthWrite: false }), 4.8, 0.081);
+	shadow.scale.y = 0.73;
+	const rig = new THREE.Group();
+	const fuselage = new THREE.Group();
+	rig.add(fuselage);
+	scene.add(rig);
+	block(fuselage, deep, 0, -0.18, -0.15, 3.4, 1.17, 4.4);
+	block(fuselage, steel, 0, 0.52, 0.25, 2.9, 1.03, 4.3);
+	block(fuselage, gunMetal, 0, 1.16, 0.88, 1.78, 0.53, 2.55);
+	block(fuselage, teal, 0, 1.461, 1.33, 1.22, 0.11, 0.8);
+	const nose = new THREE.Mesh(new THREE.ConeGeometry(1.57, 2.8, 4), steel);
+	nose.rotation.x = Math.PI / 2;
+	nose.position.set(0, 0.29, 2.41);
+	fuselage.add(nose);
+	const engines: THREE.Mesh[] = [];
+	for (const side of [-1, 1]) {
+		const wing = block(fuselage, gunMetal, side * 2.41, 0.04, -0.62, 3.3, 0.38, 2.6);
+		wing.rotation.y = side * -0.21;
+		block(fuselage, deep, side * 3.23, 0.06, -0.12, 1.38, 1.08, 4.2);
+		block(fuselage, steel, side * 3.23, 0.73, -0.12, 1.19, 0.32, 3.15);
+		block(fuselage, orange, side * 3.29, 0.912, 0.58, 0.35, 0.05, 1.46);
+		block(fuselage, gunMetal, side * 3.35, -0.12, 2.26, 0.45, 0.48, 1.18);
+		block(fuselage, teal, side * 3.23, -0.16, -2.25, 0.9, 0.48, 0.08);
+		const engine = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.5, 5), flatMaterial(0x53dccc, {
+			transparent: true, opacity: 0.54, depthWrite: false, blending: THREE.AdditiveBlending,
+		}));
+		engine.rotation.x = -Math.PI / 2;
+		engine.position.set(side * 3.23, -0.16, -3.03);
+		fuselage.add(engine);
+		engines.push(engine);
+	}
+
+	const reticle = new THREE.Group();
+	scene.add(reticle);
+	const aimPaint = flatMaterial(0x9effea, { depthTest: false, depthWrite: false });
+	const aimOutline = flatMaterial(0x122f33, { depthTest: false, depthWrite: false });
+	ring(reticle, aimOutline, 1.59, 2.27, 0.12, 40).renderOrder = 5;
+	ring(reticle, aimPaint, 1.75, 2.09, 0.14, 40).renderOrder = 6;
+	disk(reticle, aimPaint, 0.185, 0.143, 14).renderOrder = 6;
+	for (const side of [-1, 1]) {
+		mark(reticle, aimPaint, side * 2.67, 0, 0.91, 0.18, 0, 0.143).renderOrder = 6;
+		mark(reticle, aimPaint, 0, side * 2.67, 0.18, 0.91, 0, 0.143).renderOrder = 6;
+	}
+	const waypoint = new THREE.Group();
+	ring(waypoint, teal, 0.87, 1.09, 0.1, 16);
+	ring(waypoint, teal, 1.49, 1.65, 0.1, 16);
+	scene.add(waypoint);
+
+	const instanced = function (geometry: THREE.BufferGeometry, material: Material, capacity: number) {
+		const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+		mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+		mesh.frustumCulled = false;
+		mesh.count = 0;
+		scene.add(mesh);
+		return mesh;
+	};
+
+	const bodies = instanced(box, litMaterial(0xffffff), FIELD.maxSwarm);
+	const heads = instanced(box, flatMaterial(0xffffff), FIELD.maxSwarm);
+	const projectile = instanced(box, flatMaterial(0xffffff), 88);
+	const blastGeometry = new THREE.RingGeometry(0.87, 1, 32);
+	blastGeometry.rotateX(-Math.PI / 2);
+	const blastRings = instanced(blastGeometry, flatMaterial(0xffffff, {
+		transparent: true, opacity: 0.81, depthWrite: false, blending: THREE.AdditiveBlending,
+	}), 160);
+	const fire = instanced(new THREE.IcosahedronGeometry(1, 0), flatMaterial(0xffffff, {
+		transparent: true, depthWrite: false, opacity: 0.82, blending: THREE.AdditiveBlending,
+	}), 240);
+	const smoke = instanced(new THREE.IcosahedronGeometry(1, 0), flatMaterial(0x7f7967, {
+		transparent: true, depthWrite: false, opacity: 0.20,
+	}), 96);
+	const tracerGeometry = new THREE.BufferGeometry();
+	const tracerPosition = new Float32Array(MAX_TRACERS * 2 * 3);
+	const tracerColor = new Float32Array(tracerPosition.length);
+	const tracePos = new THREE.BufferAttribute(tracerPosition, 3).setUsage(THREE.DynamicDrawUsage);
+	const traceColor = new THREE.BufferAttribute(tracerColor, 3).setUsage(THREE.DynamicDrawUsage);
+	tracerGeometry.setAttribute('position', tracePos);
+	tracerGeometry.setAttribute('color', traceColor);
+	tracerGeometry.setDrawRange(0, 0);
+	const streaks = new THREE.LineSegments(tracerGeometry, new THREE.LineBasicMaterial({
+		vertexColors: true, transparent: true, opacity: 0.97, depthWrite: false, blending: THREE.AdditiveBlending,
+	}));
+	streaks.frustumCulled = false;
+	scene.add(streaks);
+
+	let viewWidth = 0;
+	let viewHeight = 0;
+	const resize = function () {
+		const width = canvas.clientWidth;
+		const height = canvas.clientHeight;
+		if (!width || !height || (viewWidth === width && viewHeight === height)) return;
+		viewWidth = width;
+		viewHeight = height;
+		const ratio = Math.min(window.devicePixelRatio || 1, 1.55, Math.sqrt(1650000 / (width * height)));
+		renderer.setPixelRatio(ratio);
+		renderer.setSize(width, height, false);
+		const aspect = width / height;
+		const elevation = mix(ELEVATION, Math.PI * 0.35, clamp((0.92 - aspect) / 0.37, 0, 1));
+		camera.position.set(0, Math.sin(elevation) * 157, CENTER_Z + Math.cos(elevation) * 157);
+		camera.lookAt(0, 0, CENTER_Z);
+		camera.updateMatrixWorld();
+		const vertical = Math.max(span * Math.sin(elevation) + 12, 101 / aspect);
+		camera.top = vertical / 2;
+		camera.bottom = -camera.top;
+		camera.right = camera.top * aspect;
+		camera.left = -camera.right;
+		camera.updateProjectionMatrix();
+	};
+
+	const stamp = function (
+		mesh: THREE.InstancedMesh, index: number, x: number, y: number, z: number,
+		sx: number, sy: number, sz: number, yaw: number, brightness: number, color: number,
+	) {
+		model.position.set(x, y, z);
+		model.rotation.set(0, yaw, 0);
+		model.scale.set(sx, sy, sz);
+		model.updateMatrix();
+		mesh.setMatrixAt(index, model.matrix);
+		mesh.setColorAt(index, instanceColor.setHex(color).multiplyScalar(brightness));
+	};
+
+	const flush = function (mesh: THREE.InstancedMesh, count: number) {
+		mesh.count = count;
+		if (count === 0) return;
+		mesh.instanceMatrix.needsUpdate = true;
+		if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+	};
+
+	const drawEnemies = function (frame: GameFrame) {
+		let count = 0;
+		for (const { components: { swarm, localTransform } } of frame.enemies) {
+			if (swarm.gone || count >= FIELD.maxSwarm) continue;
+			const x = localTransform.x;
+			const z = localTransform.y;
+			const yaw = swarm.banked;
+			const scale = swarm.size;
+			const height = 0.7 + Math.sin(frame.session.elapsed * (10 + scale) + swarm.phase) * 0.18;
+			const color = swarm.phase < 2.1 ? 0xc85c40 : swarm.phase < 4.9 ? 0xa14639 : 0xe68c55;
+			stamp(bodies, count, x, height * 0.53, z, 1.23 * scale, height, 1.94 * scale, yaw, 1, color);
+			stamp(heads, count, x + Math.sin(yaw) * 0.61, height * 0.85, z + Math.cos(yaw) * 0.61,
+				0.53 * scale, 0.22, 0.54 * scale, yaw, 1, 0xffad6e);
+			count++;
+		}
+		flush(bodies, count);
+		flush(heads, count);
+	};
+
+	const drawDrops = function (frame: GameFrame) {
+		let count = 0;
+		for (const { components: { drop } } of frame.drops) {
+			const age = frame.session.elapsed - drop.departure;
+			if (age < 0 || count >= 88) continue;
+			const fraction = clamp(age / (drop.impact - drop.departure), 0, 1);
+			const isBomb = drop.kind === 'bomb';
+			const altitude = isBomb
+				? FIELD.height * (1 - fraction ** 1.75)
+				: FIELD.height * (1 - fraction) + Math.sin(Math.PI * fraction) * 7;
+			stamp(projectile, count++, mix(drop.fromX, drop.x, fraction), Math.max(0.35, altitude),
+				mix(drop.fromZ, drop.z, fraction), isBomb ? 0.64 : 0.37, isBomb ? 0.95 : 0.36,
+				isBomb ? 1.27 : 3.45, Math.atan2(drop.x - drop.fromX, drop.z - drop.fromZ),
+				1, isBomb ? 0xffc480 : 0xe8fff7);
+		}
+		flush(projectile, count);
+	};
+
+	const drawEffects = function (effects: readonly Effect[], elapsed: number) {
+		let traces = 0;
+		let blasts = 0;
+		let fireCount = 0;
+		let smokeCount = 0;
+		for (const effect of effects) {
+			const age = elapsed - effect.born;
+			const fraction = clamp(age / effect.life, 0, 1);
+			if (effect.kind === 'cannon') {
+				if (traces < MAX_TRACERS) {
+					const ox = effect.fromX + effect.side * 2.4;
+					const stop = Math.min(1, 0.52 + fraction * 1.35);
+					const start = Math.max(0, stop - 0.5 + fraction * 0.39);
+					const brightness = 1 - fraction * 0.66;
+					const at = traces++ * 6;
+					tracerPosition.set([
+						mix(ox, effect.x, start), mix(FIELD.height, 0.25, start), mix(effect.fromZ, effect.z, start),
+						mix(ox, effect.x, stop), mix(FIELD.height, 0.25, stop), mix(effect.fromZ, effect.z, stop),
+					], at);
+					tracerColor.set([brightness, brightness * 0.42, 0.045, brightness, brightness * 0.84, 0.24], at);
+				}
+				if (fraction > 0.23 && effect.strength > 0 && fireCount < 240) {
+					stamp(fire, fireCount++, effect.x, 0.9, effect.z, 0.87, 0.74, 0.87, 0, 1 - fraction * 0.7, 0xff9e59);
+				}
+				continue;
+			}
+			if (blasts < 160) {
+				const size = effect.strength * (0.38 + Math.min(1.18, fraction * 1.87));
+				stamp(blastRings, blasts++, effect.x, 0.103, effect.z, size, 1, size, 0,
+					(1 - fraction) ** 2, effect.kind === 'leak' ? 0xff4d40 : 0xffac55);
+			}
+			if (effect.kind === 'leak') continue;
+			const power = effect.kind === 'bomb' ? 1.26 : 0.86;
+			if (fraction < 0.46 && fireCount < 238) {
+				const rise = age * 9;
+				stamp(fire, fireCount++, effect.x, 1.2 + rise, effect.z, power * 2.1, 1.4 + rise * 0.86,
+					power * 2.1, age * 3, 1 - fraction * 1.9, 0xff8739);
+				stamp(fire, fireCount++, effect.x + 0.27, 1.5 + rise * 0.64, effect.z, power * 1.33, 1.87,
+					power * 1.33, -age * 3, 1 - fraction * 2, 0xffe6ac);
+			}
+			if (fraction > 0.14 && smokeCount < 96) {
+				const width = power * (1.34 + fraction * 2.33);
+				stamp(smoke, smokeCount++, effect.x + age * 0.9, 1.6 + age * 5, effect.z - age * 1.71,
+					width, width * 1.28, width, effect.x * 0.07, 0.85 - fraction * 0.2, 0xdcc7a8);
+			}
+		}
+		flush(blastRings, blasts);
+		flush(fire, fireCount);
+		flush(smoke, smokeCount);
+		tracerGeometry.setDrawRange(0, traces * 2);
+		tracePos.needsUpdate = traces > 0;
+		traceColor.needsUpdate = traces > 0;
+	};
+
+	return {
+		resize,
+		pointAt: function (clientX: number, clientY: number): Point | undefined {
+			const rect = canvas.getBoundingClientRect();
+			if (!rect.width || !rect.height) return undefined;
+			pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
+			ray.setFromCamera(pointer, camera);
+			const point = ray.ray.intersectPlane(ground, centered);
+			return point ? { x: point.x, z: point.z } : undefined;
+		},
+		project: function (x: number, y: number, z: number) {
+			projected.set(x, y, z).project(camera);
+			return { left: (projected.x + 1) * viewWidth / 2, top: (1 - projected.y) * viewHeight / 2 };
+		},
+		draw: function (
+			frame: GameFrame, aim: Point, moveTo: Point | undefined, gap: number, play: boolean, liftTime: number,
+		) {
+			rebuildGate(gap);
+			const { elapsed, rig: state, outcome } = frame.session;
+			const flying = state.passEnd > elapsed;
+			rig.position.set(state.x, FIELD.height + Math.sin(elapsed * 5) * 0.29, state.z);
+			rig.rotation.y = state.yaw;
+			fuselage.rotation.set(flying ? 0.14 : 0.035 + state.vz * 0.0038, 0, state.bank);
+			shadow.position.x = state.x + 0.9;
+			shadow.position.z = state.z - 1.4;
+			for (const engine of engines) engine.scale.y = flying ? 1.68 : 0.88 + Math.sin(elapsed * 19) * 0.22;
+			reticle.position.set(aim.x, 0.06, aim.z);
+			reticle.scale.setScalar(state.rocketReady <= elapsed ? 1 : 0.92);
+			reticle.visible = play;
+			waypoint.visible = play && !!moveTo;
+			if (moveTo) waypoint.position.set(moveTo.x, 0, moveTo.z);
+			transport.position.y = outcome === 'saved' ? Math.min(29, liftTime * liftTime * 2.8) : 0;
+			transport.position.z = outcome === 'saved' ? Math.min(16, liftTime * liftTime * 2.1) : 0;
+			drawEnemies(frame);
+			drawDrops(frame);
+			drawEffects(frame.session.effects, elapsed);
+			renderer.render(scene, camera);
+		},
+		dispose: function () {
+			const geometries = new Set<THREE.BufferGeometry>();
+			const materials = new Set<Material>();
+			scene.traverse((object) => {
+				if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments)) return;
+				geometries.add(object.geometry);
+				for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+				if (object instanceof THREE.InstancedMesh) object.dispose();
+			});
+			for (const geometry of geometries) geometry.dispose();
+			for (const material of materials) material.dispose();
+			renderer.dispose();
+		},
+	};
+};

@@ -11,6 +11,13 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Breachline',
+		href: './games/breachline/',
+		description: 'Fly a gunship over a floodgate, rake the approaching swarm, and hold the gap until the evac lift departs.',
+		controls: 'Mouse · Keyboard · Gamepad · Touch',
+		category: 'Aerial defense prototype',
+	},
+	{
 		title: 'Gateward',
 		thumbnail: './games/gateward/preview.png',
 		thumbnailAlt: 'Gateward convoy crossing a defensive line beneath a distant planet, with the ark and its fitted frigates.',

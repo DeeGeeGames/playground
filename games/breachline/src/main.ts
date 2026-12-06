@@ -1,0 +1,395 @@
+import { mountGame } from '../../../shared/lifecycle';
+import type { StopGame } from '../../../shared/lifecycle';
+import { createSound } from './audio';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, GAP_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp } from './field';
+import type { Point } from './field';
+import { createInput } from './input';
+import type { InputMode, WeaponPress } from './input';
+import { createGame } from './simulation';
+import { createView } from './view';
+
+type Phase = 'ready' | 'active' | 'paused' | 'saved' | 'lost' | 'loading' | 'invalid';
+
+const need = function <T extends HTMLElement>(id: string, kind: { new(): T }): T {
+	const match = document.getElementById(id);
+	if (match instanceof kind) return match;
+	throw new Error(`Missing #${id}`);
+};
+
+const html = function (id: string) { return need(id, HTMLElement); };
+const button = function (id: string) { return need(id, HTMLButtonElement); };
+const canvas = need('view', HTMLCanvasElement);
+const elements = {
+	app: html('app'), field: html('field'), menu: html('menu'), menuKicker: html('menu-kicker'),
+	menuTitle: html('menu-title'), menuCopy: html('menu-copy'), setup: html('setup'), menuKeys: html('menu-keys'),
+	play: button('confirm'), restart: button('redeploy'), pause: button('pause'), audio: button('audio'),
+	gap: button('gap'), pressure: button('pressure'), gapValue: html('gap-value'), crowdValue: html('pressure-value'),
+	gapKey: html('gap-key'), pressureKey: html('pressure-key'),
+	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
+	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
+	rocket: button('rocket'), bomb: button('bomb'), rocketKey: html('rocket-key'), bombKey: html('bomb-key'),
+	rocketState: html('rocket-state'), bombState: html('bomb-state'),
+	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
+	legend: html('legend'), callout: html('combat-callout'),
+	approachLabel: html('approach-label'), chokeLabel: html('choke-label'), liftLabel: html('lift-label'),
+};
+
+const setText = function (element: HTMLElement, text: string) {
+	if (element.textContent !== text) element.textContent = text;
+};
+
+const noView = function (message: string) {
+	elements.app.dataset['phase'] = 'invalid';
+	elements.menu.hidden = false;
+	elements.setup.hidden = true;
+	elements.play.hidden = true;
+	elements.restart.hidden = true;
+	elements.menuKeys.hidden = true;
+	elements.pause.disabled = true;
+	elements.rocket.disabled = true;
+	elements.bomb.disabled = true;
+	elements.callout.hidden = true;
+	setText(elements.menuKicker, 'UNABLE TO DEPLOY');
+	setText(elements.menuTitle, 'Field unavailable');
+	setText(elements.menuCopy, message);
+};
+
+const run = async function (): Promise<StopGame> {
+	let view: ReturnType<typeof createView>;
+	try {
+		view = createView(canvas);
+	} catch (error) {
+		console.error(error);
+		noView('This prototype needs WebGL 2. Try opening it in a current browser with graphics acceleration enabled.');
+		return function () { /* No game resources were mounted. */ };
+	}
+
+	let game: Awaited<ReturnType<typeof createGame>>;
+	try {
+		game = await createGame(DEFAULT_SETUP);
+	} catch (error) {
+		view.dispose();
+		throw error;
+	}
+	let frame = game.read();
+	let selectedSetup = DEFAULT_SETUP;
+	let runSetup = DEFAULT_SETUP;
+	let phase: Phase = 'ready';
+	let inputMode: InputMode = 'mouse';
+	let dirty = true;
+	let dead = false;
+	let contextLost = false;
+	let pauseReason = '';
+	let liftTime = 0;
+	let lastTime = 0;
+	let loopId = 0;
+	const lifecycle = new AbortController();
+	const { signal } = lifecycle;
+	const sound = createSound();
+	let resizeObserver: ResizeObserver | undefined;
+	let clearInput: (() => void) | undefined;
+	let pendingLaunch: Promise<void> | undefined;
+	const dispose = async function () {
+		dead = true;
+		lifecycle.abort();
+		clearInput?.();
+		cancelAnimationFrame(loopId);
+		resizeObserver?.disconnect();
+		view.dispose();
+		await Promise.all([sound.dispose(), game.dispose(), pendingLaunch]);
+	};
+	try {
+		const coarse = matchMedia('(pointer: coarse)');
+
+		const setMenu = function () {
+			const menuOpen = phase !== 'active';
+			elements.app.dataset['phase'] = phase;
+			elements.menu.hidden = !menuOpen;
+			elements.setup.hidden = phase === 'loading' || phase === 'invalid';
+			elements.play.hidden = phase === 'loading' || phase === 'invalid';
+			elements.restart.hidden = phase !== 'paused';
+			elements.pause.disabled = phase !== 'active' && phase !== 'paused';
+			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
+			elements.rocket.disabled = phase !== 'active';
+			elements.bomb.disabled = phase !== 'active';
+			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
+			setText(elements.gapValue, `${selectedSetup.gap.label} / ${selectedSetup.gap.width} m`);
+			setText(elements.crowdValue, selectedSetup.pressure.label);
+			setText(elements.gapKey, inputMode === 'gamepad' ? 'D-PAD ←' : '↻');
+			setText(elements.pressureKey, inputMode === 'gamepad' ? 'D-PAD →' : '↻');
+			if (!menuOpen) return;
+			if (phase === 'paused') {
+				setText(elements.menuKicker, 'FIELD TRIAL // PAUSED');
+				setText(elements.menuTitle, 'On hold');
+				setText(elements.menuCopy, pauseReason || 'Resume this run, or redeploy to try a different gap or swarm pressure.');
+				setText(elements.play, 'Resume');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START RESUME   ·   Y REDEPLOY' : inputMode === 'mouse' ? 'ENTER RESUME   ·   R REDEPLOY' : 'FIELD CHANGES APPLY ON REDEPLOY');
+			} else if (phase === 'saved' || phase === 'lost') {
+				setText(elements.menuKicker, phase === 'saved' ? 'EVAC LIFT // CLEAR' : 'EVAC LIFT // LOST');
+				setText(elements.menuTitle, phase === 'saved' ? 'Lift away' : 'Defense overrun');
+				const { neutralized, leaked, bestPass } = frame.session;
+				setText(elements.menuCopy, `${neutralized} stopped  ·  ${leaked} reached the lift  ·  ${bestPass} best bomb run`);
+				setText(elements.play, 'Run it again');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START REDEPLOY' : inputMode === 'mouse' ? 'ENTER / R REDEPLOY' : 'SAME FIELD SETTINGS REPLAY THE SAME SWARM');
+			} else if (phase === 'loading') {
+				setText(elements.menuKicker, 'FLOODGATE // SETUP');
+				setText(elements.menuTitle, 'Deploying');
+				setText(elements.menuCopy, 'Resetting the field.');
+			} else if (phase === 'ready') {
+				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
+				setText(elements.menuTitle, 'Hold the breach');
+				setText(elements.menuCopy, 'Keep the evac lift intact until departure. Let the swarm pack into the gap, then make a pass.');
+				setText(elements.play, 'Deploy');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD RIGHT PAD TO FIRE, DRAG TO AIM');
+			}
+		};
+
+		const renderLegend = function () {
+			const bindings = inputMode === 'gamepad'
+				? [['L STICK', 'fly'], ['R STICK', 'aim'], ['RT', 'cannon'], ['START', 'pause']]
+				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim'], ['LMB', 'cannon'], ['ESC', 'pause']];
+			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
+			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
+			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
+				const item = document.createElement('span');
+				const badge = document.createElement('b');
+				badge.textContent = key ?? '';
+				item.append(badge, action ?? '');
+				return item;
+			}));
+		};
+
+		const modeChanged = function (mode: InputMode) {
+			inputMode = mode;
+			elements.app.dataset['input'] = inputMode;
+			elements.app.classList.toggle('touch-ready', coarse.matches || inputMode === 'touch');
+			dirty = true;
+			renderLegend();
+			setMenu();
+		};
+
+		const input = createInput({ canvas, movePad: html('move-pad'), aimPad: html('aim-pad') }, signal, modeChanged);
+		clearInput = input.clear;
+		coarse.addEventListener('change', () => modeChanged(inputMode), { signal });
+
+		const setPhase = function (value: Phase) {
+			phase = value;
+			input.clear();
+			game.discardPresses();
+			dirty = true;
+			setMenu();
+		};
+
+		const resume = function () {
+			if (phase !== 'paused' || contextLost) return;
+			pauseReason = '';
+			setPhase('active');
+		};
+
+		const pause = function (reason = '') {
+			if (phase !== 'active') return;
+			pauseReason = reason;
+			setPhase('paused');
+		};
+
+		const launch = async function () {
+			if (phase === 'loading' || phase === 'invalid' || contextLost) return;
+			sound.unlock();
+			const reuse = phase === 'ready' && selectedSetup === runSetup;
+			const chosen = selectedSetup;
+			setPhase('loading');
+			try {
+				if (!reuse) {
+					const previous = game;
+					const next = await createGame(chosen);
+					if (dead) {
+						await next.dispose();
+						return;
+					}
+					game = next;
+					await previous.dispose();
+				}
+				if (dead) return;
+				runSetup = chosen;
+				frame = game.read();
+				aim = START_AIM;
+				liftTime = 0;
+				sound.reset();
+				input.reset();
+				pauseReason = '';
+				updateHud(undefined);
+				if (contextLost || document.hidden) {
+					pauseReason = contextLost ? 'Graphics paused. Resume once your browser restores the view.' : 'The field paused while the browser was away.';
+					setPhase('paused');
+				} else setPhase('active');
+			} catch (error) {
+				console.error(error);
+				setPhase('invalid');
+				noView('Reload the page to reset the field.');
+			}
+		};
+
+		const cycleGap = function () {
+			if (phase === 'active' || phase === 'loading' || phase === 'invalid') return;
+			const index = GAP_OPTIONS.indexOf(selectedSetup.gap);
+			selectedSetup = { ...selectedSetup, gap: GAP_OPTIONS[(index + 1) % GAP_OPTIONS.length] ?? GAP_OPTIONS[0] };
+			dirty = true;
+			setMenu();
+		};
+		const cyclePressure = function () {
+			if (phase === 'active' || phase === 'loading' || phase === 'invalid') return;
+			const index = PRESSURE_OPTIONS.indexOf(selectedSetup.pressure);
+			selectedSetup = { ...selectedSetup, pressure: PRESSURE_OPTIONS[(index + 1) % PRESSURE_OPTIONS.length] ?? PRESSURE_OPTIONS[0] };
+			dirty = true;
+			setMenu();
+		};
+		const redeploy = function () {
+			pendingLaunch ??= launch().finally(() => { pendingLaunch = undefined; });
+		};
+		const confirm = function () {
+			if (phase === 'paused') resume();
+			else if (phase === 'ready' || phase === 'lost' || phase === 'saved') redeploy();
+		};
+
+		elements.play.addEventListener('click', () => { elements.play.blur(); confirm(); }, { signal });
+		elements.restart.addEventListener('click', () => { elements.restart.blur(); redeploy(); }, { signal });
+		elements.pause.addEventListener('click', () => { elements.pause.blur(); if (phase === 'paused') resume(); else pause(); }, { signal });
+		elements.audio.addEventListener('click', () => {
+			elements.audio.blur();
+			elements.audio.dataset['off'] = String(sound.toggle());
+		}, { signal });
+		elements.gap.addEventListener('click', cycleGap, { signal });
+		elements.pressure.addEventListener('click', cyclePressure, { signal });
+		const weaponButton = function (element: HTMLButtonElement, kind: WeaponPress) {
+			let pointer = '';
+			element.addEventListener('pointerdown', (event) => { pointer = event.pointerType; }, { signal });
+			element.addEventListener('click', () => {
+				element.blur();
+				const { rig, elapsed } = frame.session;
+				const ready = (kind === 'rocket' ? rig.rocketReady : rig.bombReady) <= elapsed;
+				if (ready) input.fire(kind, pointer);
+				pointer = '';
+			}, { signal });
+		};
+		weaponButton(elements.rocket, 'rocket');
+		weaponButton(elements.bomb, 'bomb');
+
+		window.addEventListener('pointerdown', sound.unlock, { signal, passive: true });
+		window.addEventListener('keydown', sound.unlock, { signal });
+		document.addEventListener('visibilitychange', () => {
+			if (document.hidden) pause('The field paused while the browser was away.');
+			lastTime = 0;
+		}, { signal });
+		canvas.addEventListener('webglcontextlost', (event) => {
+			event.preventDefault();
+			contextLost = true;
+			pause('Graphics paused. Resume once your browser restores the view.');
+		}, { signal });
+		canvas.addEventListener('webglcontextrestored', () => { contextLost = false; dirty = true; }, { signal });
+		resizeObserver = new ResizeObserver(() => { dirty = true; });
+		resizeObserver.observe(elements.field);
+
+		const clockLabel = function (seconds: number) {
+			const display = Math.ceil(seconds);
+			return `${Math.floor(display / 60)}:${String(display % 60).padStart(2, '0')}`;
+		};
+		const refreshWeapon = function (
+			element: HTMLElement, label: HTMLElement, meter: HTMLElement, remaining: number, cooldown: number,
+			busy: boolean, armed: boolean,
+		) {
+			element.dataset['ready'] = String(remaining <= 0);
+			element.dataset['busy'] = String(busy || armed);
+			setText(label, busy ? 'PASS ACTIVE' : armed ? 'ARMED' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
+			meter.style.transform = `scaleX(${clamp(1 - remaining / cooldown, 0, 1)})`;
+		};
+		const updateHud = function (armed: WeaponPress | undefined) {
+			const { session, enemies } = frame;
+			const { elapsed, hull } = session;
+			setText(elements.time, clockLabel(CLOCK.duration - elapsed));
+			setText(elements.hull, `${Math.ceil(hull)}%`);
+			if (elements.integrity) elements.integrity.dataset['low'] = String(hull < 26);
+			elements.timeMeter.style.transform = `scaleX(${elapsed / CLOCK.duration})`;
+			elements.hullMeter.style.transform = `scaleX(${hull / CLOCK.baseHull})`;
+			setText(elements.stage, elapsed < 5 ? 'APPROACH' : elapsed < 46 ? 'FIRST CONTACT' : elapsed < 113 ? 'SURGE' : 'LAST LIFT');
+			setText(elements.contacts, String(enemies.length));
+			const pass = session.rig.passEnd > elapsed;
+			elements.callout.hidden = (!pass && !armed) || phase !== 'active';
+			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
+			else if (armed) setText(elements.callout, armed === 'rocket' ? 'AIM + CLICK TO FIRE' : 'AIM + CLICK TO START PASS');
+			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter,
+				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false, armed === 'rocket');
+			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter,
+				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass, armed === 'bomb');
+		};
+
+		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {
+			const point = view.project(x, y, z);
+			const left = clamp(point.left, 4, Math.max(4, elements.field.clientWidth - note.offsetWidth - 4));
+			const top = clamp(point.top, 4, Math.max(4, elements.field.clientHeight - note.offsetHeight - 4));
+			note.style.translate = `${left.toFixed(1)}px ${top.toFixed(1)}px`;
+		};
+		const labels = function () {
+			positionNote(elements.approachLabel, -45.3, 0, -104);
+			positionNote(elements.chokeLabel, -44.6, 5.1, 0);
+			positionNote(elements.liftLabel, 11.7, 0, FIELD.liftZ);
+		};
+
+		let aim: Point = START_AIM;
+		const tick = function (now: number) {
+			if (dead) return;
+			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
+			lastTime = now;
+			if (dirty && !contextLost) view.resize();
+			const controls = input.sample(dt, frame.session.rig, view.pointAt);
+			const action = controls.menu;
+			const live = phase === 'active' && !contextLost;
+			if (action.disconnected && live) pause('Controller disconnected. Reconnect, or resume with mouse and keyboard or touch.');
+			else if (action.pause) {
+				if (live) pause();
+				else confirm();
+			} else if (action.redeploy && !live) {
+				redeploy();
+			} else if (action.confirm && !live) {
+				confirm();
+			} else {
+				if (action.gap) cycleGap();
+				if (action.pressure) cyclePressure();
+				if (live && phase === 'active') {
+					aim = controls.flight.aim;
+					game.step(dt, controls.flight);
+					frame = game.read();
+					sound.consume(frame.session.effects);
+					if (frame.session.outcome !== 'active') setPhase(frame.session.outcome);
+				}
+			}
+			if (phase === 'active' || phase === 'saved' && liftTime < 3.7 || dirty) {
+				if (phase === 'saved') liftTime += dt;
+				const gap = phase === 'ready' ? selectedSetup.gap.width : runSetup.gap.width;
+				if (!contextLost) {
+					view.draw(frame, aim, controls.waypoint, gap, phase === 'active', liftTime);
+					if (dirty) labels();
+				}
+				updateHud(phase === 'active' ? controls.armed : undefined);
+				dirty = false;
+			}
+			loopId = requestAnimationFrame(tick);
+		};
+
+		setMenu();
+		loopId = requestAnimationFrame(tick);
+	} catch (error) {
+		await dispose();
+		throw error;
+	}
+	return dispose;
+};
+
+const shutdown = await mountGame('app', async function () {
+	try {
+		return await run();
+	} catch (error) {
+		noView('Reload the page to reset the field.');
+		throw error;
+	}
+});
+if (import.meta.hot) import.meta.hot.dispose(shutdown);
