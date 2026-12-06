@@ -11,7 +11,7 @@
 	<body>
 		<div id="app" data-input="mouse">
 			<header class="hud">
-				<a class="identity" href="../../" title="Return to Playground">
+				<a class="identity" href="../../" title="Return to Playground" draggable="false">
 					<span class="identity-mark"></span>
 					<div><strong>BREACHLINE</strong><span>FIELD TRIAL / 01</span></div>
 				</a>
@@ -32,6 +32,12 @@
 				<div class="utility">
 					<button id="audio" class="utility-button" type="button" title="Toggle sound">SND</button>
 					<button id="pause" class="utility-button" type="button" title="Pause or resume" disabled>II</button>
+					<button id="fullscreen" class="utility-button" type="button" title="Enter fullscreen" aria-label="Enter fullscreen" hidden>
+						<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+							<path class="fullscreen-enter" d="M1.5 6V1.5H6 M10 1.5h4.5V6 M14.5 10v4.5H10 M6 14.5H1.5V10"/>
+							<path class="fullscreen-exit" d="M1.5 6H6V1.5 M10 1.5V6h4.5 M14.5 10H10v4.5 M6 14.5V10H1.5"/>
+						</svg>
+					</button>
 				</div>
 			</header>
 

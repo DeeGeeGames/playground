@@ -23,6 +23,7 @@ const elements = {
 	app: html('app'), field: html('field'), menu: html('menu'), menuKicker: html('menu-kicker'),
 	menuTitle: html('menu-title'), menuCopy: html('menu-copy'), setup: html('setup'), menuKeys: html('menu-keys'),
 	play: button('confirm'), restart: button('redeploy'), pause: button('pause'), audio: button('audio'),
+	fullscreen: button('fullscreen'),
 	gap: button('gap'), pressure: button('pressure'), gapValue: html('gap-value'), crowdValue: html('pressure-value'),
 	gapKey: html('gap-key'), pressureKey: html('pressure-key'),
 	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
@@ -102,6 +103,30 @@ const run = async function (): Promise<StopGame> {
 	};
 	try {
 		const coarse = matchMedia('(pointer: coarse)');
+		const { app, fullscreen } = elements;
+		const syncFullscreen = function () {
+			const label = document.fullscreenElement === app ? 'Exit fullscreen' : 'Enter fullscreen';
+			fullscreen.title = label;
+			fullscreen.setAttribute('aria-label', label);
+			fullscreen.hidden = !document.fullscreenEnabled || typeof app.requestFullscreen !== 'function';
+		};
+		syncFullscreen();
+		document.addEventListener('fullscreenchange', syncFullscreen, { signal });
+		fullscreen.addEventListener('click', async function (event) {
+			if (event.detail !== 0) fullscreen.blur();
+			fullscreen.disabled = true;
+			try {
+				if (document.fullscreenElement === app) await document.exitFullscreen();
+				else await app.requestFullscreen();
+			} catch (error) {
+				console.warn('Could not change fullscreen mode.', error);
+			} finally {
+				fullscreen.disabled = false;
+			}
+		}, { signal });
+		app.addEventListener('contextmenu', function (event) {
+			if (event instanceof PointerEvent && event.pointerType === 'touch') event.preventDefault();
+		}, { signal });
 
 		const setMenu = function () {
 			const menuOpen = phase !== 'active';
