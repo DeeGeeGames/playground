@@ -138,7 +138,7 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the breach');
-				setText(elements.menuCopy, 'Cannons automatically cover the breach. Hold focus fire to swing the side guns onto the nearest enemy. Keep the evac lift intact until departure.');
+				setText(elements.menuCopy, 'Cannons cover the breach or fire at the enemy closest to the gap when it’s clear. Hold focus fire to aim the side guns at the enemy nearest your rig. Keep the evac lift intact until departure.');
 				setText(elements.play, 'Deploy');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD RIGHT PAD TO FOCUS');
 			}
