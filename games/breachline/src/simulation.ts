@@ -19,7 +19,7 @@ import {
 	rocketRadius, SALVAGE, salvagePickupRadius, upgradeCost, weaponRange,
 } from './salvage';
 import type { SalvageCache, UpgradeId } from './salvage';
-import { aimFrom, createMount } from './weapons';
+import { aimFrom, angleDelta, createMount, outwardYaw } from './weapons';
 import type { BombMount, Mount, RocketMount } from './weapons';
 
 type Outcome = 'active' | 'saved' | 'lost';
@@ -378,17 +378,15 @@ const damageBurrows = function (session: Session, point: Point, radius: number, 
 	}
 };
 
-const aimYaw = function (x: number, z: number): number {
-	return Math.atan2(x, z);
-};
-
-const angleDelta = function (from: number, to: number): number {
-	const delta = to - from;
-	return Math.atan2(Math.sin(delta), Math.cos(delta));
-};
-
 const turnTo = function (from: number, to: number, factor: number): number {
 	return from + angleDelta(from, to) * factor;
+};
+
+const withinMountArc = function (pivot: Point, target: Point, center: number | undefined): boolean {
+	if (center === undefined) return true;
+	const dx = target.x - pivot.x;
+	const dz = target.z - pivot.z;
+	return (dx === 0 && dz === 0) || Math.abs(angleDelta(center, Math.atan2(dx, dz))) <= ARSENAL.sideArcHalfAngle + 1e-9;
 };
 
 const registerFlight = function (world: GameWorld) {
@@ -445,7 +443,7 @@ const registerFlight = function (world: GameWorld) {
 		const aimTarget = mount.volley?.target ?? target;
 		if (!aimTarget) return;
 		const aim = aimFrom(pivot, aimTarget);
-		mount.yaw = aim.yaw;
+		if (aim.range > 0) mount.yaw = aim.yaw;
 		mount.range = aim.range;
 		if (!mount.volley) {
 			if (elapsed + 1e-9 < mount.readyAt) return;
@@ -534,13 +532,13 @@ const registerFlight = function (world: GameWorld) {
 			if (nextX !== rig.x) rig.vx = 0;
 			if (nextZ !== rig.z) rig.vz = 0;
 			const { facing } = action;
-			if (facing && (facing.x || facing.z)) rig.facingYaw = aimYaw(facing.x, facing.z);
+			if (facing && (facing.x || facing.z)) rig.facingYaw = Math.atan2(facing.x, facing.z);
 			rig.yaw = turnTo(rig.yaw, rig.facingYaw, dt * 11.5);
 			const focus = session.focus && inFireRange(rig, session.focus, range) ? session.focus : undefined;
-			let target = focus;
-			if (!target) {
-				let closest = Infinity;
-				let pickedPastWall = false;
+			let rankedTargets: Point[] | undefined;
+			const autoTargets = function (): readonly Point[] {
+				if (rankedTargets) return rankedTargets;
+				const candidates: { point: Point; pastWall: boolean; distance: number }[] = [];
 				let openings: readonly Opening[] | undefined;
 				for (const { components: { swarm, localTransform } } of queries.swarm) {
 					if (swarm.gone) continue;
@@ -548,7 +546,6 @@ const registerFlight = function (world: GameWorld) {
 					const point = { x, z };
 					if (!inFireRange(rig, point, range)) continue;
 					const pastWall = z > wallHalfDepth;
-					if (pickedPastWall && !pastWall) continue;
 					let distance: number;
 					if (pastWall) {
 						distance = distanceSquared(point, lift);
@@ -559,12 +556,13 @@ const registerFlight = function (world: GameWorld) {
 						for (const { left, right } of openings) lateral = Math.min(lateral, Math.max(0, left - x, x - right));
 						distance = lateral ** 2 + Math.max(0, -wallHalfDepth - z) ** 2;
 					}
-					if (pastWall === pickedPastWall && distance >= closest) continue;
-					target = point;
-					closest = distance;
-					pickedPastWall = pastWall;
+					candidates.push({ point, pastWall, distance });
 				}
-			}
+				candidates.sort((a, b) => Number(b.pastWall) - Number(a.pastWall) || a.distance - b.distance);
+				rankedTargets = candidates.map(({ point }) => point);
+				return rankedTargets;
+			};
+			const mainTarget = focus ?? autoTargets()[0];
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
@@ -577,8 +575,20 @@ const registerFlight = function (world: GameWorld) {
 					operateBombRack(ecs, session, mount, pivot, pivotY);
 					continue;
 				}
+				const center = mount.x === 0 ? undefined : outwardYaw(rig.yaw, mount.x);
+				const halfArc = ARSENAL.sideArcHalfAngle;
+				const relativeYaw = center === undefined ? 0 : clamp(angleDelta(center, mount.yaw), -halfArc, halfArc);
+				if (center !== undefined) mount.yaw = center + relativeYaw;
+				const focused = focus !== undefined && withinMountArc(pivot, focus, center);
+				const target = focused ? focus : center === undefined ? mainTarget
+					: autoTargets().find((point) => withinMountArc(pivot, point, center));
 				if (mount.kind === 'rocket') {
-					operateRocketLauncher(ecs, session, mount, pivot, pivotY, target, focus !== undefined);
+					// Keep a committed volley unless the target crosses out of this mount's arc.
+					if (mount.volley && !withinMountArc(pivot, mount.volley.target, center)) {
+						mount.readyAt = Math.max(mount.readyAt, mount.volley.nextAt);
+						mount.volley = undefined;
+					}
+					operateRocketLauncher(ecs, session, mount, pivot, pivotY, target, focused);
 					continue;
 				}
 				if (!target) continue;
@@ -586,7 +596,11 @@ const registerFlight = function (world: GameWorld) {
 				const { turnSpeed, rangeSpeed } = ARSENAL[mount.kind];
 				const turn = turnSpeed * dt;
 				const rangeStep = rangeSpeed * dt;
-				if (aim.range > 0) mount.yaw += clamp(angleDelta(mount.yaw, aim.yaw), -turn, turn);
+				if (aim.range > 0) {
+					// Traverse the allowed arc rather than taking a shortcut across the hull.
+					const delta = center === undefined ? angleDelta(mount.yaw, aim.yaw) : angleDelta(center, aim.yaw) - relativeYaw;
+					mount.yaw += clamp(delta, -turn, turn);
+				}
 				// Traverse and ground aim both lag the target, so impacts sweep even when its range jumps.
 				mount.range += clamp(aim.range - mount.range, -rangeStep, rangeStep);
 				if (mount.kind === 'laser') {
@@ -597,9 +611,9 @@ const registerFlight = function (world: GameWorld) {
 					mount.beam = { x, z, radius };
 					traceLaserBurns(session.laserBurns, previousBeam, mount.beam, elapsed, power);
 					damageSwarm(ecs, session, x, z, radius, ARSENAL.laser.damagePerSecond * power * dt, hits);
-					if (focus) damageBurrows(session, mount.beam, radius, ARSENAL.laser.burrowDamagePerSecond * power * dt);
+					if (focused) damageBurrows(session, mount.beam, radius, ARSENAL.laser.burrowDamagePerSecond * power * dt);
 				} else if (elapsed + 1e-9 >= mount.readyAt) {
-					fireCannon(ecs, session, mount, pivot, pivotY, focus !== undefined);
+					fireCannon(ecs, session, mount, pivot, pivotY, focused);
 					const cadence = machineGunCadence(session.salvage.ranks);
 					// Keep fractional ticks without allowing missed shots to bank while idle.
 					mount.readyAt = (elapsed - mount.readyAt >= CLOCK.step - 1e-9 ? elapsed : mount.readyAt) + cadence;

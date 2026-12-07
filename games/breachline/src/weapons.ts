@@ -1,4 +1,4 @@
-import { BREACH_TARGET } from './field';
+import { ARSENAL, BREACH_TARGET, clamp } from './field';
 import type { Point } from './field';
 
 export type MountKind = 'cannon' | 'rocket' | 'laser' | 'bomb';
@@ -49,6 +49,15 @@ export const aimFrom = function (from: Point, to: Point): Aim {
 	return { yaw: Math.atan2(dx, dz), range: Math.hypot(dx, dz) };
 };
 
+export const angleDelta = function (from: number, to: number): number {
+	const delta = to - from;
+	return Math.atan2(Math.sin(delta), Math.cos(delta));
+};
+
+export const outwardYaw = function (rigYaw: number, mountX: number): number {
+	return rigYaw + Math.sign(mountX) * Math.PI / 2;
+};
+
 export const createMount = function (
 	kind: MountKind, index: number, rig: Point & { yaw: number }, readyAt: number,
 ): Mount {
@@ -59,6 +68,9 @@ export const createMount = function (
 	const height = index === 0 ? 1.5 : 1.16;
 	const barrel = kind === 'cannon' ? (index === 0 ? 1.3 : 1.6) : kind === 'rocket' ? 1.55 : 1.3;
 	const pivot = { x: rig.x + Math.cos(rig.yaw) * x, z: rig.z - Math.sin(rig.yaw) * x };
-	const base = { x, height, barrel, ...aimFrom(pivot, BREACH_TARGET), readyAt, beam: undefined };
+	const aim = aimFrom(pivot, BREACH_TARGET);
+	const center = outwardYaw(rig.yaw, x);
+	const yaw = x === 0 ? aim.yaw : center + clamp(angleDelta(center, aim.yaw), -ARSENAL.sideArcHalfAngle, ARSENAL.sideArcHalfAngle);
+	const base = { x, height, barrel, yaw, range: aim.range, readyAt, beam: undefined };
 	return kind === 'rocket' ? { ...base, kind, volley: undefined } : { ...base, kind };
 };

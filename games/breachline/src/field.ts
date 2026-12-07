@@ -35,6 +35,7 @@ export const CLOCK = {
 export const ARSENAL = {
 	fireRange: 21,
 	focusPickRadius: 3,
+	sideArcHalfAngle: 105 * Math.PI / 180,
 	cannon: {
 		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
 		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180, damage: 1, burrowDamage: 1,
