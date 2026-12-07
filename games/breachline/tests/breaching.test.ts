@@ -4,7 +4,7 @@ import { CLOCK, DEFAULT_SETUP, FIELD, WALL } from '../src/field';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 
-const idle = { aim: { x: 0, z: -20 }, move: { x: 0, z: 0 }, rocket: false, bomb: false };
+const idle = { move: { x: 0, z: 0 }, rocket: false, bomb: false };
 
 const arrangeAttack = function (game: Game) {
 	const { session } = game.read();
