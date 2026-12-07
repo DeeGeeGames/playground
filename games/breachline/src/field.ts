@@ -76,13 +76,11 @@ export interface FieldSetup {
 
 export interface FlightActions {
 	readonly move: Point;
-	readonly aim: Point;
 	readonly focus?: Point | 'clear';
 	readonly rocket: boolean;
 	readonly bomb: boolean;
 }
 
-export const START_AIM: Point = { x: 0, z: -22 };
 export const DEFAULT_SETUP: FieldSetup = { wall: WALL_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };
 
 export const distanceSquared = function (a: Point, b: Point): number {

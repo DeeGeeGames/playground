@@ -4,7 +4,7 @@ import type { Point } from '../src/field';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 
-const idle = { aim: { x: -15, z: -22 }, move: { x: 0, z: 0 }, rocket: false, bomb: false };
+const idle = { move: { x: 0, z: 0 }, rocket: false, bomb: false };
 
 const advanceUntilThreeContacts = function (game: Game) {
 	for (let tick = 0; tick < 60 * 9 && game.read().enemies.length < 3; tick++) game.step(CLOCK.step, idle);
@@ -30,10 +30,13 @@ test('automatic fire prioritizes the defended objective over proximity to the ri
 		Object.assign(atWall.components.localTransform, { x: 9, y: -4 });
 		Object.assign(nearRig.components.localTransform, { x: -15, y: 17 });
 		Object.assign(outsideRange.components.localTransform, { x: 54, y: -3 });
+		const previousYaw = session.rig.yaw;
 		const previous = session.rig.mounts.map(({ yaw, range }) => ({ yaw, range }));
 		for (const mount of session.rig.mounts) mount.ticksUntilShot = 0;
 		game.step(CLOCK.step, { ...idle, rocket: true });
 		expectSalvoAt(game, { x: 9, z: -4 });
+		// Face the selected wall threat to the right, rather than the contact behind the rig.
+		expect(session.rig.yaw).toBeLessThan(previousYaw);
 
 		const impacts = session.effects.filter((effect) => effect.kind === 'cannon').filter((effect) => effect.born === session.elapsed);
 		expect(impacts).toHaveLength(4);
@@ -93,10 +96,14 @@ test('focus commands survive a short frame, direct every weapon to a point, and 
 		}
 		game.step(CLOCK.step, { ...idle, focus: { x: 90, z: 18 } });
 		expect(session.focus).toEqual(point);
+		for (let tick = 0; tick < 30; tick++) game.step(CLOCK.step, idle);
+		expect(Math.cos(session.rig.yaw)).toBeCloseTo(1, 4);
+		const focusedYaw = session.rig.yaw;
 		const rangesBeforeClear = session.rig.mounts.map(({ range }) => range);
 		for (const mount of session.rig.mounts) mount.ticksUntilShot = 0;
 		game.step(CLOCK.step, { ...idle, focus: { x: point.x + 0.4, z: point.z } });
 		expect(session.focus).toBeUndefined();
+		expect(session.rig.yaw).toBe(focusedYaw);
 		expect(session.rig.mounts.map(({ range }) => range)).toEqual(rangesBeforeClear);
 		expect(session.effects.some(({ kind, born }) => kind === 'cannon' && born === session.elapsed)).toBe(false);
 	} finally {
@@ -110,7 +117,7 @@ test('shallow cannon shots can leave the field without a ground impact', async f
 		const { session } = game.read();
 		for (const mount of session.rig.mounts) mount.range = 120;
 		game.step(7 * CLOCK.step, {
-			aim: { x: session.rig.x, z: -22 }, move: { x: 0, z: 0 }, focus: { x: session.rig.x, z: -12 }, rocket: false, bomb: false,
+			...idle, focus: { x: session.rig.x, z: -12 },
 		});
 		const misses = session.effects.filter((effect) => effect.kind === 'cannon' && effect.y > ARSENAL.cannon.impactHeight + 0.01);
 		expect(misses.length).toBeGreaterThan(0);
@@ -124,11 +131,11 @@ test('the barrels cycle one at a time at 15 rounds per second', async function (
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
-		const aim = { x: session.rig.x, z: -22 };
+		const focus = { x: session.rig.x, z: -22 };
 		const firingTicks: number[] = [];
 		const firingSides: boolean[] = [];
 		for (let tick = 0; tick < 32; tick++) {
-			game.step(CLOCK.step, { aim, move: { x: 0, z: 0 }, ...(tick === 0 ? { focus: aim } : {}), rocket: false, bomb: false });
+			game.step(CLOCK.step, tick === 0 ? { ...idle, focus } : idle);
 			for (const effect of session.effects) {
 				if (effect.kind !== 'cannon' || effect.born !== session.elapsed) continue;
 				firingTicks.push(tick);

@@ -322,17 +322,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		return [layout, { turret, barrel }] as const;
 	}));
 
-	const reticle = new THREE.Group();
-	scene.add(reticle);
-	const aimPaint = flatMaterial(0x9effea, { depthTest: false, depthWrite: false });
 	const aimOutline = flatMaterial(0x122f33, { depthTest: false, depthWrite: false });
-	ring(reticle, aimOutline, 1.59, 2.27, 0.12, 40).renderOrder = 5;
-	ring(reticle, aimPaint, 1.75, 2.09, 0.14, 40).renderOrder = 6;
-	disk(reticle, aimPaint, 0.185, 0.143, 14).renderOrder = 6;
-	for (const side of [-1, 1]) {
-		mark(reticle, aimPaint, side * 2.67, 0, 0.91, 0.18, 0, 0.143).renderOrder = 6;
-		mark(reticle, aimPaint, 0, side * 2.67, 0.18, 0.91, 0, 0.143).renderOrder = 6;
-	}
 	const rangeRing = new THREE.Group();
 	ring(rangeRing, flatMaterial(0x8de4d9, { transparent: true, opacity: 0.43, depthWrite: false }),
 		ARSENAL.fireRange - 0.17, ARSENAL.fireRange + 0.17, 0.13, 96);
@@ -550,7 +540,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			return { left: (projected.x + 1) * viewWidth / 2, top: (1 - projected.y) * viewHeight / 2 };
 		},
 		draw: function (
-			frame: GameFrame, aim: Point, moveTo: Point | undefined, cursor: Point | undefined, play: boolean, liftTime: number,
+			frame: GameFrame, moveTo: Point | undefined, cursor: Point | undefined, play: boolean, liftTime: number,
 		) {
 			drawWall(frame.session.wall);
 			drawBurrows(frame.session.burrows, frame.session.elapsed);
@@ -572,9 +562,6 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			shadow.position.x = state.x + 0.9;
 			shadow.position.z = state.z - 1.4;
 			for (const engine of engines) engine.scale.y = flying ? 1.68 : 0.88 + Math.sin(elapsed * 19) * 0.22;
-			reticle.position.set(aim.x, 0.06, aim.z);
-			reticle.scale.setScalar(state.bombReady <= elapsed ? 1 : 0.92);
-			reticle.visible = play && (!focus || distanceSquared(focus, aim) > ARSENAL.focusPickRadius ** 2);
 			focusCursor.visible = play && cursor !== undefined && (!focus || distanceSquared(focus, cursor) > ARSENAL.focusPickRadius ** 2);
 			if (cursor) focusCursor.position.set(cursor.x, 0, cursor.z);
 			rangeRing.visible = play;
