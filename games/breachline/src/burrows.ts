@@ -1,6 +1,5 @@
+import { BURROW } from './field';
 import type { Point } from './field';
-
-export const BURROW_WARNING = 6;
 
 export interface Burrow {
 	readonly id: number;
@@ -9,6 +8,8 @@ export interface Burrow {
 	readonly sealsAt: number;
 	readonly rate: number;
 	credit: number;
+	health: number;
+	collapsedAt: number | undefined;
 }
 
 // The first contact is close to deployment. Later openings give the player reasons to patrol both flanks.
@@ -32,10 +33,12 @@ const sites: readonly [x: number, z: number, opensAt: number, duration: number, 
 export const createBurrows = function (): readonly Burrow[] {
 	return sites.map(([x, z, opensAt, duration, rate], index) => ({
 		id: index + 1, point: { x, z }, opensAt, sealsAt: opensAt + duration, rate, credit: 0,
+		health: BURROW.health, collapsedAt: undefined,
 	}));
 };
 
-export const burrowPhase = function (burrow: Burrow, elapsed: number): 'warning' | 'open' | undefined {
-	if (elapsed >= burrow.sealsAt || elapsed < burrow.opensAt - BURROW_WARNING) return undefined;
+export const burrowPhase = function (burrow: Burrow, elapsed: number): 'warning' | 'open' | 'collapsed' | undefined {
+	if (burrow.collapsedAt !== undefined) return 'collapsed';
+	if (elapsed >= burrow.sealsAt || elapsed < burrow.opensAt - BURROW.warningTime) return undefined;
 	return elapsed < burrow.opensAt ? 'warning' : 'open';
 };

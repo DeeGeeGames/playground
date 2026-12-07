@@ -4,7 +4,7 @@ import { createPhysics2DPlugin, createRigidBody, physics2DSystems } from 'ecspre
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, BREACH_TARGET, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
+	ARSENAL, BREACH_TARGET, BURROW, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
 import { burrowPhase, createBurrows } from './burrows';
@@ -345,6 +345,19 @@ const takeOut = function (ecs: GameWorld, session: Session, x: number, z: number
 	return removed;
 };
 
+const damageBurrows = function (session: Session, point: Point, radius: number, damage: number) {
+	for (const burrow of session.burrows) {
+		if (burrowPhase(burrow, session.elapsed) !== 'open'
+			|| distanceSquared(point, burrow.point) > (BURROW.radius + radius) ** 2) continue;
+		burrow.health = Math.max(0, burrow.health - damage);
+		if (burrow.health > 0) continue;
+		burrow.collapsedAt = session.elapsed;
+		if (session.focus && distanceSquared(session.focus, burrow.point) <= BURROW.radius ** 2) {
+			session.focus = undefined;
+		}
+	}
+};
+
 const aimYaw = function (x: number, z: number): number {
 	return Math.atan2(x, z);
 };
@@ -391,7 +404,12 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		const x = fromX + dirX * travel;
 		const y = fromY + dirY * travel;
 		const z = fromZ + dirZ * travel;
-		const count = groundTravel <= ARSENAL.cannon.maxTravel ? takeOut(ecs, session, x, z, ARSENAL.cannon.radius, hits) : 0;
+		let count = 0;
+		if (groundTravel <= ARSENAL.cannon.maxTravel) {
+			const { radius, burrowDamage } = ARSENAL.cannon;
+			count = takeOut(ecs, session, x, z, radius, hits);
+			damageBurrows(session, { x, z }, radius, burrowDamage);
+		}
 		session.effects.push({
 			kind: 'cannon', fromX, fromY, fromZ, x, y, z, born: session.elapsed, life: 0.115,
 			strength: count, auxiliary: layout.auxiliary,
@@ -531,8 +549,9 @@ const registerImpacts = function (world: GameWorld) {
 			if (session.outcome !== 'active') return;
 			for (const { id, components: { drop } } of queries.drops) {
 				if (session.elapsed < drop.impact) continue;
-				const radius = ARSENAL[drop.kind].radius;
+				const { radius, burrowDamage } = ARSENAL[drop.kind];
 				const count = takeOut(ecs, session, drop.x, drop.z, radius, hits);
+				damageBurrows(session, drop, radius, burrowDamage);
 				if (drop.kind === 'bomb') {
 					session.passHits += count;
 					session.bestPass = Math.max(session.bestPass, session.passHits);

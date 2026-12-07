@@ -2,7 +2,7 @@ import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
 import { burrowPhase } from './burrows';
 import { createSound } from './audio';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp, inFireRange } from './field';
+import { ARSENAL, BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp, inFireRange } from './field';
 import type { Point } from './field';
 import { createInput } from './input';
 import type { InputMode, WeaponPress } from './input';
@@ -175,7 +175,7 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the wall');
-				setText(elements.menuCopy, 'Seismic alerts show where enemies will emerge. Stop them before they breach the floodgate and reach the evac lift. Cannons fire automatically inside the range ring. Select a point to focus fire, then select it again to return to auto.');
+				setText(elements.menuCopy, 'Seismic alerts show where enemies will emerge. Focus fire on open burrows to collapse them before the swarm breaches the floodgate. Select a point inside the range ring to focus fire, then select it again to return to auto.');
 				setText(elements.play, 'Deploy');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   TAP FIELD TO FOCUS');
 			}
@@ -357,10 +357,12 @@ const run = async function (): Promise<StopGame> {
 			elements.hullMeter.style.transform = `scaleX(${hull / CLOCK.baseHull})`;
 			const warning = burrows.find((burrow) => burrowPhase(burrow, elapsed) === 'warning');
 			const openBurrows = burrows.filter((burrow) => burrowPhase(burrow, elapsed) === 'open').length;
-			elements.burrowStatus.hidden = phase !== 'active' || (!warning && openBurrows === 0);
-			elements.burrowStatus.dataset['warning'] = String(!!warning);
+			const collapsed = burrows.find((burrow) => burrow.collapsedAt !== undefined && elapsed - burrow.collapsedAt < BURROW.collapseNotice);
+			elements.burrowStatus.hidden = phase !== 'active' || (!warning && !collapsed && openBurrows === 0);
+			elements.burrowStatus.dataset['state'] = collapsed ? 'collapsed' : warning ? 'warning' : 'open';
 			const sector = warning && (warning.point.x < -25 ? 'WEST' : warning.point.x > 25 ? 'EAST' : 'CENTER');
-			if (warning) setText(elements.burrowStatus, `BURROW ${warning.id} · ${sector} · ${Math.ceil(warning.opensAt - elapsed)} s`);
+			if (collapsed) setText(elements.burrowStatus, `BURROW ${collapsed.id} COLLAPSED`);
+			else if (warning) setText(elements.burrowStatus, `BURROW ${warning.id} · ${sector} · ${Math.ceil(warning.opensAt - elapsed)} s`);
 			else setText(elements.burrowStatus, openBurrows === 1 ? '1 BURROW OPEN' : `${openBurrows} BURROWS OPEN`);
 			setText(elements.stage, warning ? 'SEISMIC ALERT' : openBurrows ? 'BURROWS OPEN' : 'SCANNING');
 			setText(elements.contacts, String(enemies.length));
