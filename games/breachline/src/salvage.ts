@@ -29,7 +29,7 @@ const UPGRADES = [
 	{ id: 'rocketRadius', kind: 'stat', family: 'rocket', title: 'Rocket blast radius', detail: '+1.25 m to every rocket blast' },
 	{ id: 'rocketCount', kind: 'stat', family: 'rocket', title: 'Extra rocket', detail: '+1 rocket per launcher each volley' },
 	{ id: 'laserRadius', kind: 'stat', family: 'laser', title: 'Laser width', detail: '+0.65 m to the impact radius' },
-	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second' },
+	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second and burn duration' },
 	{ id: 'bombRate', kind: 'stat', family: 'bomb', title: 'Bomb fire rate', detail: '+25% base drop rate per rack' },
 	{ id: 'bombRadius', kind: 'stat', family: 'bomb', title: 'Bomb blast radius', detail: '+1.25 m to every bomb blast' },
 	{ id: 'bombCount', kind: 'stat', family: 'bomb', title: 'Extra bomb', detail: '+1 bomb per rack each volley' },

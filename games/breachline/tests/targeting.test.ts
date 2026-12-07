@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, mountPitch, rigHeight } from '../src/field';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, distanceSquared, mountPitch, rigHeight } from '../src/field';
 import type { Point } from '../src/field';
 import { upgradeCost } from '../src/salvage';
 import { createGame } from '../src/simulation';
@@ -189,6 +189,39 @@ test('laser damage follows the sweeping endpoint, and width admits nearby target
 		expect(intervening.components.swarm.health).toBe(2);
 	} finally {
 		await game.dispose();
+	}
+});
+
+test('laser sweeps leave ground burns that outlive firing and last longer with damage upgrades', async function () {
+	for (const rank of [0, 1]) {
+		const game = await createGame(DEFAULT_SETUP);
+		try {
+			const { rig, laserBurns, salvage } = game.read().session;
+			const start = { x: rig.x, z: rig.z - 14 };
+			const end = { x: rig.x + 12, z: rig.z - 8 };
+			const laser = createMount('laser', 0, rig, 0);
+			Object.assign(laser, aimFrom(rig, start));
+			rig.mounts.push(laser);
+			salvage.ranks.laserPower = rank;
+
+			game.step(CLOCK.step, { ...idle, focus: start });
+			expect(laserBurns.size).toBe(1);
+			game.step(CLOCK.step, { ...idle, focus: end });
+			for (let tick = 0; tick < 36; tick++) game.step(CLOCK.step, idle);
+			expect(laserBurns.size).toBeGreaterThan(10);
+			expect([...laserBurns.values()].some((spot) => distanceSquared(spot, start) < 1)).toBe(true);
+			expect([...laserBurns.values()].some((spot) => distanceSquared(spot, end) < 1)).toBe(true);
+
+			game.step(CLOCK.step, { ...idle, focus: 'clear' });
+			expect(laser.beam).toBeUndefined();
+			expect(laserBurns.size).toBeGreaterThan(10);
+			for (let tick = 0; tick < 155; tick++) game.step(CLOCK.step, idle);
+			expect(laserBurns.size > 0).toBe(rank === 1);
+			for (let tick = 0; tick < 60; tick++) game.step(CLOCK.step, idle);
+			expect(laserBurns.size).toBe(0);
+		} finally {
+			await game.dispose();
+		}
 	}
 });
 
