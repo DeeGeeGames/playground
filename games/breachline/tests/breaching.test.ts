@@ -4,11 +4,11 @@ import { CLOCK, DEFAULT_SETUP, FIELD, WALL } from '../src/field';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 
-const idle = { move: { x: 0, z: 0 }, rocket: false, bomb: false };
+const idle = { move: { x: 0, z: 0 }, bomb: false };
 
 const arrangeAttack = function (game: Game) {
 	const { session } = game.read();
-	for (const mount of session.rig.mounts) mount.ticksUntilShot = 100000;
+	for (const mount of session.rig.mounts) mount.readyAt = Infinity;
 	for (let tick = 0; tick < 60 * 16 && game.read().enemies.length < 24; tick++) {
 		game.step(CLOCK.step, idle);
 		for (const [index, { components: { swarm, localTransform } }] of game.read().enemies.entries()) {
@@ -76,11 +76,11 @@ test('focused impacts collapse an open burrow, cutting off only its future reinf
 
 		session.rig.z = first.point.z - 60;
 		game.step(CLOCK.step, { ...idle, focus: 'clear' });
-		while (session.elapsed < first.opensAt + 5) game.step(CLOCK.step, idle);
+		while (session.elapsed < first.opensAt + 3) game.step(CLOCK.step, idle);
 		expect(game.read().enemies.length).toBeGreaterThan(0);
 		session.rig.z = first.point.z - 28;
 		game.step(CLOCK.step, { ...idle, focus: first.point });
-		while (session.elapsed < first.opensAt + 10 && first.collapsedAt === undefined) game.step(CLOCK.step, idle);
+		while (session.elapsed < second.opensAt - CLOCK.step && first.collapsedAt === undefined) game.step(CLOCK.step, idle);
 		const collapsedAt = first.collapsedAt;
 		if (collapsedAt === undefined) throw new Error('Focused cannons did not collapse the burrow');
 		expect(burrowPhase(first, session.elapsed)).toBe('collapsed');

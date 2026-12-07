@@ -1,0 +1,42 @@
+import { BREACH_TARGET } from './field';
+import type { Point } from './field';
+
+export type MountKind = 'cannon' | 'rocket' | 'laser';
+
+export interface Aim {
+	readonly yaw: number;
+	readonly range: number;
+}
+
+export interface Beam extends Point {
+	readonly radius: number;
+}
+
+export interface Mount {
+	readonly kind: MountKind;
+	readonly x: number;
+	readonly height: number;
+	readonly barrel: number;
+	yaw: number;
+	range: number;
+	readyAt: number;
+	beam: Beam | undefined;
+}
+
+export const aimFrom = function (from: Point, to: Point): Aim {
+	const dx = to.x - from.x;
+	const dz = to.z - from.z;
+	return { yaw: Math.atan2(dx, dz), range: Math.hypot(dx, dz) };
+};
+
+export const createMount = function (
+	kind: MountKind, index: number, rig: Point & { yaw: number }, readyAt: number,
+): Mount {
+	// The starter occupies index zero. Every other slot extends the same left/right rack.
+	const tier = Math.floor((index - 1) / 2);
+	const x = index === 0 ? 0 : (index % 2 === 1 ? 1 : -1) * (4.47 + tier * 1.65);
+	const height = index === 0 ? 1.5 : 1.16;
+	const barrel = kind === 'cannon' ? (index === 0 ? 1.3 : 1.6) : kind === 'rocket' ? 1.55 : 1.3;
+	const pivot = { x: rig.x + Math.cos(rig.yaw) * x, z: rig.z - Math.sin(rig.yaw) * x };
+	return { kind, x, height, barrel, ...aimFrom(pivot, BREACH_TARGET), readyAt, beam: undefined };
+};

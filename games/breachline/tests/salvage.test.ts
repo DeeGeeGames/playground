@@ -1,49 +1,92 @@
 import { expect, test } from 'bun:test';
 import { BURROW, CLOCK, DEFAULT_SETUP } from '../src/field';
-import { SALVAGE } from '../src/salvage';
+import type { Point } from '../src/field';
+import { SALVAGE, upgradeCost } from '../src/salvage';
+import type { UpgradeId } from '../src/salvage';
 import { createGame } from '../src/simulation';
 
-const idle = { move: { x: 0, z: 0 }, rocket: false, bomb: false };
+const idle = { move: { x: 0, z: 0 }, bomb: false };
 
-test('leaving a burrow open yields salvage that must be flown to and spent before a weapon can fire', async function () {
-	const game = await createGame(DEFAULT_SETUP);
+test('salvage in the field earns a paused draft, and redeploy starts with only the original gun', async function () {
+	const game = await createGame(DEFAULT_SETUP, () => 0);
 	try {
-		const { session: { salvage, burrows, rig } } = game.read();
-		game.step(CLOCK.step, { ...idle, focus: { x: rig.x, z: rig.z - 10 }, rocket: true, bomb: true });
+		const { session } = game.read();
+		const { rig, salvage, burrows } = session;
+		expect(rig.mounts.map(({ kind, x }) => [kind, x])).toEqual([['cannon', 0]]);
+		game.step(CLOCK.step, { ...idle, bomb: true });
 		expect(game.read().drops).toHaveLength(0);
 		expect(rig.passEnd).toBe(0);
-		game.step(CLOCK.step, { ...idle, focus: 'clear' });
-		for (let tick = 2; tick < 660; tick++) game.step(CLOCK.step, idle);
+		for (let tick = 0; tick < 660; tick++) game.step(CLOCK.step, idle);
 		expect(game.read().caches.length).toBeGreaterThan(0);
 		expect(salvage.balance).toBe(0);
 		expect(burrows[0]?.health).toBe(BURROW.health);
 
-		for (let tick = 0; tick < 110; tick++) game.step(CLOCK.step, { ...idle, move: { x: 0, z: -1 } });
-		for (let tick = 0; tick < 45; tick++) game.step(CLOCK.step, idle);
-		const collected = salvage.balance;
-		expect(collected).toBeGreaterThanOrEqual(SALVAGE.firstCost);
-		expect(burrows[0]?.health).toBe(BURROW.health);
+		for (let tick = 0; tick < 60 * 26 && !salvage.offers.length; tick++) {
+			let nearest: Point | undefined;
+			let best = Infinity;
+			for (const { components: { salvageCache } } of game.read().caches) {
+				const distance = Math.hypot(salvageCache.x - rig.x, salvageCache.z - rig.z);
+				if (distance >= best) continue;
+				nearest = salvageCache;
+				best = distance;
+			}
+			const dx = (nearest?.x ?? -16) - rig.x;
+			const dz = (nearest?.z ?? -8) - rig.z;
+			const length = Math.max(1, Math.hypot(dx, dz));
+			game.step(CLOCK.step, { ...idle, move: { x: dx / length, z: dz / length } });
+		}
 
-		const aim = { x: rig.x, z: rig.z + 8 };
-		game.step(CLOCK.step, { ...idle, focus: aim, rocket: true });
-		expect(salvage.unlocked).toEqual({ rocket: true, bomb: false });
-		expect(salvage.balance).toBe(collected - SALVAGE.firstCost);
-		expect(game.read().drops).toHaveLength(0);
-		game.step(CLOCK.step, { ...idle, rocket: true });
-		expect(game.read().drops.filter(({ components }) => components.drop.kind === 'rocket')).toHaveLength(5);
+		expect(salvage.balance).toBeGreaterThanOrEqual(SALVAGE.firstCost);
+		expect(salvage.offers.map(({ id }) => id)).toEqual(['add-cannon', 'add-rocket', 'add-laser']);
+		const { elapsed } = session;
+		const position = { x: rig.x, z: rig.z };
+		const balance = salvage.balance;
+		expect(game.chooseUpgrade('rocketCount')).toBe(false);
+		game.step(0.1, { ...idle, move: { x: 1, z: 0 }, bomb: true });
+		expect(session.elapsed).toBe(elapsed);
+		expect({ x: rig.x, z: rig.z }).toEqual(position);
+		expect(game.chooseUpgrade('add-rocket')).toBe(true);
+		expect(game.chooseUpgrade('add-rocket')).toBe(false);
+		expect(salvage.balance).toBe(balance - SALVAGE.firstCost);
+		expect(rig.mounts.map(({ kind }) => kind)).toEqual(['cannon', 'rocket']);
+		game.step(CLOCK.step, idle);
+		expect(session.elapsed).toBeGreaterThan(elapsed);
+		expect(rig.passEnd).toBe(0);
 
-		// Start just short of the second installation to check that the first price can't be used twice.
-		salvage.balance = SALVAGE.secondCost - 1;
-		game.step(CLOCK.step, { ...idle, bomb: true });
-		expect(salvage.unlocked.bomb).toBe(false);
-		expect(rig.passEnd).toBe(0);
-		salvage.balance = SALVAGE.secondCost;
-		game.step(CLOCK.step, { ...idle, bomb: true });
-		expect(salvage.unlocked.bomb).toBe(true);
-		expect(salvage.balance).toBe(0);
-		expect(rig.passEnd).toBe(0);
-		game.step(CLOCK.step, { ...idle, bomb: true });
-		expect(rig.passEnd).toBeGreaterThan(game.read().session.elapsed);
+		const fresh = await createGame(DEFAULT_SETUP);
+		try {
+			expect(fresh.read().session.rig.mounts.map(({ kind }) => kind)).toEqual(['cannon']);
+			expect(fresh.read().session.salvage.balance).toBe(0);
+			expect(fresh.read().session.salvage.level).toBe(0);
+		} finally {
+			await fresh.dispose();
+		}
+	} finally {
+		await game.dispose();
+	}
+});
+
+test('the draft keeps offering mixed mounts past the original rack and balances the growing wings', async function () {
+	const game = await createGame(DEFAULT_SETUP, () => 0);
+	try {
+		const { rig, salvage } = game.read().session;
+		const picks: readonly UpgradeId[] = ['add-laser', 'add-rocket', 'add-cannon', 'add-rocket', 'add-laser',
+			'add-cannon', 'add-cannon', 'add-laser', 'add-rocket', 'add-rocket', 'add-cannon', 'add-laser'];
+		for (const id of picks) {
+			// Seed each threshold to exercise a long build without depending on combat balance.
+			salvage.balance += upgradeCost(salvage.level);
+			game.step(CLOCK.step, idle);
+			expect(game.chooseUpgrade(id)).toBe(true);
+		}
+		expect(rig.mounts.slice(1).map(({ kind }) => `add-${kind}`)).toEqual([...picks]);
+		for (let index = 1; index < rig.mounts.length; index++) {
+			const mount = rig.mounts[index];
+			if (!mount) throw new Error('Expected a side mount');
+			expect(Math.sign(mount.x)).toBe(index % 2 === 1 ? 1 : -1);
+			const inner = rig.mounts[index - 2];
+			if (inner) expect(Math.abs(mount.x)).toBeGreaterThan(Math.abs(inner.x));
+		}
+		expect(salvage.level).toBe(picks.length);
 	} finally {
 		await game.dispose();
 	}

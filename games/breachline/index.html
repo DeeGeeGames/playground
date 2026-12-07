@@ -51,8 +51,9 @@
 					<div id="fire-mode" class="fire-mode" hidden></div>
 					<div id="burrow-status" class="burrow-status" hidden></div>
 					<div id="salvage" class="salvage" hidden>
-						<span>SALVAGE <strong id="salvage-count">0 / 5</strong></span>
+				<span>SALVAGE <strong id="salvage-count">0 / 3</strong></span>
 						<small id="salvage-hint">FLY OVER CACHES</small>
+				<small id="loadout">1 GUN</small>
 					</div>
 					<div id="combat-callout" class="callout" hidden></div>
 					<div id="menu" class="menu">
@@ -60,6 +61,11 @@
 							<span id="menu-kicker" class="kicker">FLOODGATE // LIVE FIRE TRIAL</span>
 							<h1 id="menu-title">Hold the wall</h1>
 							<p id="menu-copy">Watch for seismic alerts and intercept the streams of enemies before they breach the floodgate. Keep the evac lift intact until departure.</p>
+						<div id="upgrades" class="upgrades" hidden>
+							<button id="upgrade-1" type="button"><b>1</b><span><strong></strong><small></small></span></button>
+							<button id="upgrade-2" type="button"><b>2</b><span><strong></strong><small></small></span></button>
+							<button id="upgrade-3" type="button"><b>3</b><span><strong></strong><small></small></span></button>
+						</div>
 							<div id="setup" class="setup">
 								<button id="wall" type="button"><span>WALL <small id="wall-key">↻</small></span><strong id="wall-value">Standard</strong></button>
 								<button id="pressure" type="button"><span>PRESSURE <small id="pressure-key">↻</small></span><strong id="pressure-value">Standard</strong></button>
@@ -83,11 +89,6 @@
 				</div>
 				<div class="controls-legend" id="legend"></div>
 				<div class="weapons">
-					<button id="rocket" class="weapon" type="button" title="Targeted rocket salvo" disabled>
-						<span id="rocket-key" class="key">Q</span>
-						<span class="weapon-main"><strong>ROCKETS</strong><small id="rocket-state">LOCKED</small></span>
-						<span id="rocket-meter" class="weapon-fill"></span>
-					</button>
 					<button id="bomb" class="weapon bombing" type="button" title="Bombs along your flight path" disabled>
 						<span id="bomb-key" class="key">SPACE</span>
 						<span class="weapon-main"><strong>BOMB RUN</strong><small id="bomb-state">LOCKED</small></span>

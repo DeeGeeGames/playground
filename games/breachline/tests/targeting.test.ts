@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, cannonPitch, rigHeight } from '../src/field';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, mountPitch, rigHeight } from '../src/field';
 import type { Point } from '../src/field';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
+import { aimFrom, createMount } from '../src/weapons';
 
-const idle = { move: { x: 0, z: 0 }, rocket: false, bomb: false };
+const idle = { move: { x: 0, z: 0 }, bomb: false };
 
 const advanceUntilThreeContacts = function (game: Game) {
 	for (let tick = 0; tick < 60 * 9 && game.read().enemies.length < 3; tick++) game.step(CLOCK.step, idle);
@@ -14,12 +15,12 @@ const advanceUntilThreeContacts = function (game: Game) {
 	return [first, second, third] as const;
 };
 
-const expectSalvoAt = function (game: Game, target: Point) {
+const expectRocketAt = function (game: Game, target: Point) {
 	const rockets = game.read().drops.map(({ components }) => components.drop).filter(({ kind }) => kind === 'rocket');
-	expect(rockets).toHaveLength(5);
-	const salvoX = rockets.reduce((sum, rocket) => sum + rocket.x, 0) / rockets.length;
-	const salvoZ = rockets.reduce((sum, rocket) => sum + rocket.z, 0) / rockets.length;
-	expect(Math.hypot(salvoX - target.x, salvoZ - target.z)).toBeLessThan(1);
+	expect(rockets).toHaveLength(1);
+	for (const rocket of rockets) {
+		expect(Math.hypot(rocket.x - target.x, rocket.z - target.z)).toBeLessThan(1);
+	}
 };
 
 test('automatic fire prioritizes the defended objective over proximity to the rig and ignores enemies outside fire range', async function () {
@@ -27,38 +28,36 @@ test('automatic fire prioritizes the defended objective over proximity to the ri
 	try {
 		const [atWall, nearRig, outsideRange] = advanceUntilThreeContacts(game);
 		const { session } = game.read();
-		session.salvage.unlocked.rocket = true;
+		session.rig.mounts.push(createMount('rocket', 1, session.rig, 0));
 		Object.assign(atWall.components.localTransform, { x: 9, y: -4 });
 		Object.assign(nearRig.components.localTransform, { x: -15, y: 17 });
 		Object.assign(outsideRange.components.localTransform, { x: 54, y: -3 });
 		const previousYaw = session.rig.yaw;
-		const previous = session.rig.mounts.map(({ yaw, range }) => ({ yaw, range }));
-		for (const mount of session.rig.mounts) mount.ticksUntilShot = 0;
-		game.step(CLOCK.step, { ...idle, rocket: true });
-		expectSalvoAt(game, { x: 9, z: -4 });
+		const guns = session.rig.mounts.filter(({ kind }) => kind === 'cannon');
+		const previous = guns.map(({ yaw, range }) => ({ yaw, range }));
+		for (const mount of session.rig.mounts) mount.readyAt = 0;
+		game.step(CLOCK.step, idle);
+		expectRocketAt(game, { x: 9, z: -4 });
 		// Face the selected wall threat to the right, rather than the contact behind the rig.
 		expect(session.rig.yaw).toBeLessThan(previousYaw);
 
 		const impacts = session.effects.filter((effect) => effect.kind === 'cannon').filter((effect) => effect.born === session.elapsed);
-		expect(impacts).toHaveLength(4);
-		let widestAngle = 0;
-		for (const [index, mount] of session.rig.mounts.entries()) {
+		expect(impacts).toHaveLength(1);
+		for (const [index, mount] of guns.entries()) {
 			const shot = impacts[index];
 			const start = previous[index];
 			if (!shot || !start) throw new Error('Expected a shot from each mount');
-			expect(shot.auxiliary).toBe(mount.layout.auxiliary);
+			expect(shot.auxiliary).toBe(mount.x !== 0);
 			expect(mount.range).toBeGreaterThan(start.range);
 			expect(Math.abs(mount.yaw - start.yaw)).toBeLessThanOrEqual(ARSENAL.cannon.turnSpeed * CLOCK.step + 1e-9);
-			const pitch = cannonPitch(rigHeight(session.elapsed) + mount.layout.height, mount.range);
+			const pitch = mountPitch(rigHeight(session.elapsed) + mount.height, mount.range, ARSENAL.cannon.impactHeight);
 			const dx = shot.x - shot.fromX;
 			const dy = shot.y - shot.fromY;
 			const dz = shot.z - shot.fromZ;
 			const alongBarrel = (Math.sin(mount.yaw) * dx + Math.cos(mount.yaw) * dz) * Math.cos(pitch) - dy * Math.sin(pitch);
 			const angle = Math.acos(alongBarrel / Math.hypot(dx, dy, dz)) * 180 / Math.PI;
 			expect(angle).toBeLessThanOrEqual(5 + 1e-9);
-			widestAngle = Math.max(widestAngle, angle);
 		}
-		expect(widestAngle).toBeGreaterThan(2.5);
 	} finally {
 		await game.dispose();
 	}
@@ -68,13 +67,13 @@ test('a contact closer to the evac lift outranks a contact farther from the floo
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const [nearLift, nearWall] = advanceUntilThreeContacts(game);
-		const { rig, salvage } = game.read().session;
-		salvage.unlocked.rocket = true;
+		const { rig } = game.read().session;
+		rig.mounts.push(createMount('rocket', 1, rig, 0));
 		Object.assign(rig, { x: -12, z: 40 });
 		Object.assign(nearLift.components.localTransform, { x: 0, y: 68 });
 		Object.assign(nearWall.components.localTransform, { x: -12, y: 8 });
-		game.step(CLOCK.step, { ...idle, rocket: true });
-		expectSalvoAt(game, { x: 0, z: 68 });
+		game.step(CLOCK.step, idle);
+		expectRocketAt(game, { x: 0, z: 68 });
 	} finally {
 		await game.dispose();
 	}
@@ -84,14 +83,14 @@ test('focus commands survive a short frame, direct every weapon to a point, and 
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
-		session.salvage.unlocked.rocket = true;
+		session.rig.mounts.push(createMount('rocket', 1, session.rig, 0));
 		const point = { x: session.rig.x, z: session.rig.z + 4 };
 		const previousRanges = session.rig.mounts.map(({ range }) => range);
-		game.step(CLOCK.step / 2, { ...idle, focus: point, rocket: true });
+		game.step(CLOCK.step / 2, { ...idle, focus: point });
 		expect(game.read().drops).toHaveLength(0);
 		game.step(CLOCK.step / 2, idle);
 		expect(session.focus).toEqual(point);
-		expectSalvoAt(game, point);
+		expectRocketAt(game, point);
 		for (const [index, mount] of session.rig.mounts.entries()) {
 			const previous = previousRanges[index];
 			if (previous === undefined) throw new Error('Expected a previous mount range');
@@ -103,7 +102,7 @@ test('focus commands survive a short frame, direct every weapon to a point, and 
 		expect(Math.cos(session.rig.yaw)).toBeCloseTo(1, 4);
 		const focusedYaw = session.rig.yaw;
 		const rangesBeforeClear = session.rig.mounts.map(({ range }) => range);
-		for (const mount of session.rig.mounts) mount.ticksUntilShot = 0;
+		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, { ...idle, focus: { x: point.x + 0.4, z: point.z } });
 		expect(session.focus).toBeUndefined();
 		expect(session.rig.yaw).toBe(focusedYaw);
@@ -118,7 +117,7 @@ test('shallow cannon shots can leave the field without a ground impact', async f
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
-		for (const mount of session.rig.mounts) mount.range = 120;
+		for (const mount of session.rig.mounts) mount.range = 360;
 		game.step(7 * CLOCK.step, {
 			...idle, focus: { x: session.rig.x, z: -12 },
 		});
@@ -130,23 +129,130 @@ test('shallow cannon shots can leave the field without a ground impact', async f
 	}
 });
 
-test('the barrels cycle one at a time at 15 rounds per second', async function () {
+test('laser damage follows the sweeping endpoint, and width admits nearby targets but not enemies along the beam', async function () {
+	const game = await createGame(DEFAULT_SETUP);
+	try {
+		const { session } = game.read();
+		const { rig, salvage } = session;
+		for (const mount of rig.mounts) mount.readyAt = Infinity;
+		const [primary, neighbor, intervening] = advanceUntilThreeContacts(game);
+		const target = { x: rig.x + 4, z: rig.z + 23 };
+		const previous = { x: rig.x - 16, z: rig.z + 10 };
+		rig.yaw = aimFrom(rig, previous).yaw;
+		const laser = createMount('laser', 1, rig, 0);
+		rig.mounts.push(laser);
+		const mountAim = aimFrom({
+			x: rig.x + Math.cos(rig.yaw) * laser.x, z: rig.z - Math.sin(rig.yaw) * laser.x,
+		}, previous);
+		Object.assign(laser, mountAim);
+		for (const [enemy, x, z] of [
+			[primary, target.x, target.z],
+			[neighbor, target.x + 1.48, target.z],
+			[intervening, target.x + 0.2, target.z - 9],
+		] as const) {
+			Object.assign(enemy.components.localTransform, { x, y: z });
+			Object.assign(enemy.components.swarm, { speed: 0, size: 0.76, health: 2 });
+			if (enemy.components.circleCollider) enemy.components.circleCollider.radius = 0.65;
+		}
+		game.step(CLOCK.step, { ...idle, focus: target });
+		expect(laser.beam).toBeDefined();
+		expect(Math.abs(laser.yaw - mountAim.yaw)).toBeCloseTo(ARSENAL.laser.turnSpeed * CLOCK.step, 6);
+		expect(primary.components.swarm.health).toBe(2);
+		for (let i = 0; i < 60 && primary.components.swarm.health === 2; i++) game.step(CLOCK.step, idle);
+		expect(primary.components.swarm.health).toBeLessThan(2);
+		expect(neighbor.components.swarm.health).toBe(2);
+		expect(intervening.components.swarm.health).toBe(2);
+
+		salvage.ranks.laserRadius = 1;
+		salvage.ranks.laserPower = 1;
+		let previousHealth = primary.components.swarm.health;
+		for (let i = 0; i < 6 && neighbor.components.swarm.health === 2; i++) {
+			previousHealth = primary.components.swarm.health;
+			game.step(CLOCK.step, idle);
+		}
+		expect(neighbor.components.swarm.health).toBeLessThan(2);
+		expect(previousHealth - primary.components.swarm.health).toBeCloseTo(ARSENAL.laser.damagePerSecond * 1.35 * CLOCK.step, 7);
+		expect(intervening.components.swarm.health).toBe(2);
+	} finally {
+		await game.dispose();
+	}
+});
+
+test('extra rockets, blast radius and fire rate all apply to automatic launcher volleys', async function () {
+	const game = await createGame(DEFAULT_SETUP);
+	try {
+		const { session } = game.read();
+		const { rig, salvage } = session;
+		const launcher = createMount('rocket', 1, rig, 0);
+		rig.mounts.push(launcher);
+		const target = { x: rig.x, z: rig.z - 20 };
+		const rockets = function () {
+			return game.read().drops.map(({ components: { drop } }) => drop).filter(({ kind }) => kind === 'rocket');
+		};
+		game.step(CLOCK.step, { ...idle, focus: target });
+		expectRocketAt(game, target);
+		expect(rockets()[0]?.radius).toBe(ARSENAL.rocket.radius);
+		const firstReady = launcher.readyAt;
+		expect(firstReady - session.elapsed).toBe(ARSENAL.rocket.cooldown);
+		while (session.elapsed + CLOCK.step < firstReady - 1e-8) {
+			game.step(CLOCK.step, idle);
+			expect(launcher.readyAt).toBe(firstReady);
+		}
+		Object.assign(salvage.ranks, { rocketRate: 1, rocketRadius: 1, rocketCount: 1 });
+		game.step(CLOCK.step, idle);
+		expect(rockets()).toHaveLength(2);
+		expect(rockets().every(({ radius }) => radius === ARSENAL.rocket.radius + 1.25)).toBe(true);
+		expect(rockets().every(({ departure }) => departure === session.elapsed)).toBe(true);
+		expect(launcher.readyAt - session.elapsed).toBeCloseTo(3.6, 7);
+		for (let i = 0; i < 90 && rockets().length; i++) game.step(CLOCK.step, idle);
+		expect(session.effects.some(({ kind, strength }) => kind === 'rocket' && strength === ARSENAL.rocket.radius + 1.25)).toBe(true);
+	} finally {
+		await game.dispose();
+	}
+});
+
+test.each([[0, false], [1, true]] as const)('gun power rank %i determines whether one hit stops a tougher contact', async function (rank, gone) {
+	const game = await createGame(DEFAULT_SETUP);
+	try {
+		const { session } = game.read();
+		const { rig, salvage } = session;
+		const [gun] = rig.mounts;
+		if (!gun) throw new Error('Missing the starter gun');
+		gun.readyAt = Infinity;
+		const [contact, other, farther] = advanceUntilThreeContacts(game);
+		const target = { x: rig.x, z: rig.z + 9 };
+		Object.assign(contact.components.localTransform, { x: target.x, y: target.z });
+		Object.assign(contact.components.swarm, { speed: 0, health: 1.5 });
+		other.components.swarm.gone = true;
+		farther.components.swarm.gone = true;
+		Object.assign(gun, aimFrom(rig, target), { readyAt: 0 });
+		salvage.ranks.cannonPower = rank;
+		game.step(CLOCK.step, { ...idle, focus: target });
+		expect(contact.components.swarm.gone).toBe(gone);
+		expect(contact.components.swarm.health).toBe(gone ? 0 : 0.5);
+	} finally {
+		await game.dispose();
+	}
+});
+
+test.each([
+	[0, [0, 16, 32, 48]],
+	[1, [0, 13, 26, 39, 52]],
+] as const)('fire-rate rank %i changes the starting gun cadence', async function (rank, expectedTicks) {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
 		const focus = { x: session.rig.x, z: -22 };
 		const firingTicks: number[] = [];
-		const firingSides: boolean[] = [];
-		for (let tick = 0; tick < 32; tick++) {
+		session.salvage.ranks.cannonRate = rank;
+		for (let tick = 0; tick < 60; tick++) {
 			game.step(CLOCK.step, tick === 0 ? { ...idle, focus } : idle);
 			for (const effect of session.effects) {
 				if (effect.kind !== 'cannon' || effect.born !== session.elapsed) continue;
 				firingTicks.push(tick);
-				firingSides.push(effect.auxiliary);
 			}
 		}
-		expect(firingTicks).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
-		expect(firingSides).toEqual([false, false, true, true, false, false, true, true]);
+		expect(firingTicks).toEqual([...expectedTicks]);
 	} finally {
 		await game.dispose();
 	}
