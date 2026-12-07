@@ -27,6 +27,7 @@ test('automatic fire prioritizes the defended objective over proximity to the ri
 	try {
 		const [atWall, nearRig, outsideRange] = advanceUntilThreeContacts(game);
 		const { session } = game.read();
+		session.salvage.unlocked.rocket = true;
 		Object.assign(atWall.components.localTransform, { x: 9, y: -4 });
 		Object.assign(nearRig.components.localTransform, { x: -15, y: 17 });
 		Object.assign(outsideRange.components.localTransform, { x: 54, y: -3 });
@@ -67,7 +68,8 @@ test('a contact closer to the evac lift outranks a contact farther from the floo
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const [nearLift, nearWall] = advanceUntilThreeContacts(game);
-		const { rig } = game.read().session;
+		const { rig, salvage } = game.read().session;
+		salvage.unlocked.rocket = true;
 		Object.assign(rig, { x: -12, z: 40 });
 		Object.assign(nearLift.components.localTransform, { x: 0, y: 68 });
 		Object.assign(nearWall.components.localTransform, { x: -12, y: 8 });
@@ -82,6 +84,7 @@ test('focus commands survive a short frame, direct every weapon to a point, and 
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
+		session.salvage.unlocked.rocket = true;
 		const point = { x: session.rig.x, z: session.rig.z + 4 };
 		const previousRanges = session.rig.mounts.map(({ range }) => range);
 		game.step(CLOCK.step / 2, { ...idle, focus: point, rocket: true });

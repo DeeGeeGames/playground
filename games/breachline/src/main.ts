@@ -8,6 +8,7 @@ import type { InputMode, WeaponPress } from './input';
 import { createGame } from './simulation';
 import { createView } from './view';
 import { drawOverview } from './overview';
+import { nextUnlockCost } from './salvage';
 import { wallOpenings } from './wall';
 
 type Phase = 'ready' | 'active' | 'paused' | 'saved' | 'lost' | 'loading' | 'invalid';
@@ -34,6 +35,7 @@ const elements = {
 	fireButton: button('focus-fire'),
 	fireMode: html('fire-mode'),
 	burrowStatus: html('burrow-status'),
+	salvage: html('salvage'), salvageCount: html('salvage-count'), salvageHint: html('salvage-hint'),
 	rocketState: html('rocket-state'), bombState: html('bomb-state'),
 	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
 	legend: html('legend'), callout: html('combat-callout'),
@@ -58,6 +60,7 @@ const noView = function (message: string) {
 	elements.fireButton.disabled = true;
 	elements.fireMode.hidden = true;
 	elements.burrowStatus.hidden = true;
+	elements.salvage.hidden = true;
 	elements.callout.hidden = true;
 	setText(elements.menuKicker, 'UNABLE TO DEPLOY');
 	setText(elements.menuTitle, 'Field unavailable');
@@ -144,8 +147,11 @@ const run = async function (): Promise<StopGame> {
 			elements.restart.hidden = phase !== 'paused';
 			elements.pause.disabled = phase !== 'active' && phase !== 'paused';
 			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
-			elements.rocket.disabled = phase !== 'active';
-			elements.bomb.disabled = phase !== 'active';
+			if (menuOpen) {
+				elements.rocket.disabled = true;
+				elements.bomb.disabled = true;
+				elements.salvage.hidden = true;
+			}
 			elements.fireButton.disabled = phase !== 'active' || !frame.session.focus;
 			elements.fireMode.hidden = phase !== 'active';
 			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
@@ -174,7 +180,7 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the wall');
-				setText(elements.menuCopy, 'Seismic alerts show where enemies will emerge. Focus fire on open burrows to collapse them before the swarm breaches the floodgate. Select a point inside the range ring to focus fire, then select it again to return to auto.');
+				setText(elements.menuCopy, 'Hold the floodgate until the lift departs. Focus your cannons on open burrows to collapse them, or let them feed the swarm. Fly over gold salvage caches from downed enemies to install rockets or a bomb run.');
 				setText(elements.play, 'Deploy');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   TAP FIELD TO FOCUS');
 			}
@@ -300,9 +306,7 @@ const run = async function (): Promise<StopGame> {
 			element.addEventListener('pointerdown', (event) => { pointer = event.pointerType; }, { signal });
 			element.addEventListener('click', () => {
 				element.blur();
-				const { rig, elapsed } = frame.session;
-				const ready = (kind === 'rocket' ? rig.rocketReady : rig.bombReady) <= elapsed;
-				if (ready) input.fire(kind, pointer);
+				if (phase === 'active' && !element.disabled) input.fire(kind, pointer);
 				pointer = '';
 			}, { signal });
 		};
@@ -333,17 +337,24 @@ const run = async function (): Promise<StopGame> {
 			return `${Math.floor(display / 60)}:${String(display % 60).padStart(2, '0')}`;
 		};
 		const refreshWeapon = function (
-			element: HTMLElement, label: HTMLElement, meter: HTMLElement, remaining: number, cooldown: number,
-			busy: boolean,
+			element: HTMLButtonElement, label: HTMLElement, meter: HTMLElement, kind: WeaponPress, busy: boolean,
 		) {
-			element.dataset['ready'] = String(remaining <= 0);
+			const { salvage, elapsed, rig } = frame.session;
+			const unlocked = salvage.unlocked[kind];
+			const cost = nextUnlockCost(salvage);
+			const install = !unlocked && cost !== undefined && salvage.balance >= cost;
+			const remaining = (kind === 'rocket' ? rig.rocketReady : rig.bombReady) - elapsed;
+			element.disabled = phase !== 'active' || (!install && (!unlocked || remaining > 0));
+			element.dataset['ready'] = String(unlocked && remaining <= 0);
+			element.dataset['install'] = String(install);
 			element.dataset['busy'] = String(busy);
-			setText(label, busy ? 'PASS ACTIVE' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
-			meter.style.transform = `scaleX(${clamp(1 - remaining / cooldown, 0, 1)})`;
+			setText(label, install ? 'INSTALL' : !unlocked ? 'LOCKED'
+				: busy ? 'PASS ACTIVE' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
+			meter.style.transform = `scaleX(${install ? 1 : unlocked ? clamp(1 - remaining / ARSENAL[kind].cooldown, 0, 1) : 0})`;
 		};
 		const updateHud = function () {
 			const { session, enemies } = frame;
-			const { elapsed, hull, focus, rig, burrows } = session;
+			const { elapsed, hull, focus, rig, burrows, salvage } = session;
 			const focusActive = focus !== undefined && inFireRange(rig, focus);
 			elements.fireButton.disabled = phase !== 'active' || !focus;
 			elements.fireMode.dataset['focused'] = String(focusActive);
@@ -370,10 +381,17 @@ const run = async function (): Promise<StopGame> {
 			const pass = session.rig.passEnd > elapsed;
 			elements.callout.hidden = !pass || phase !== 'active';
 			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
-			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter,
-				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false);
-			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter,
-				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass);
+			const cost = nextUnlockCost(salvage);
+			elements.salvage.hidden = phase !== 'active' || cost === undefined;
+			if (cost !== undefined) {
+				const affordable = salvage.balance >= cost;
+				elements.salvage.dataset['ready'] = String(affordable);
+				setText(elements.salvageCount, `${salvage.balance} / ${cost}`);
+				setText(elements.salvageHint, affordable ? 'INSTALL A WEAPON'
+					: elapsed - salvage.collectedAt < 0.75 ? 'CACHE RECOVERED' : 'FLY OVER CACHES');
+			}
+			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter, 'rocket', false);
+			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter, 'bomb', pass);
 		};
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {

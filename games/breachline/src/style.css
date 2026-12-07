@@ -6,6 +6,7 @@
 	--green: #9ef6df;
 	--muted: #a0b5b8;
 	--amber: #ffc88d;
+	--salvage: #ffe782;
 	--line: #3d535a;
 	--panel: #16262e;
 	--outer: #101c23;
@@ -154,6 +155,24 @@ button:disabled { cursor: default; }
 }
 .burrow-status[data-state="warning"] { color: var(--amber); border-color: var(--amber); }
 .burrow-status[data-state="collapsed"] { color: var(--green); border-color: var(--green); }
+.salvage {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	display: grid;
+	gap: 3px;
+	padding: 6px 8px;
+	border-right: 2px solid var(--salvage);
+	background: #252823eb;
+	color: var(--salvage);
+	text-align: right;
+	font: 700 11px var(--mono);
+	pointer-events: none;
+}
+.salvage strong { margin-left: 4px; color: #fff1b7; }
+.salvage small { color: #ddd5ab; font-size: 9px; }
+.salvage[data-ready="true"] { background: #38311a; }
+.salvage[data-ready="true"] small { color: var(--salvage); }
 .callout {
 	position: absolute;
 	z-index: 1;
@@ -252,6 +271,9 @@ button:disabled { cursor: default; }
 .bombing .key { color: var(--amber); border-color: #877354; }
 .bombing .weapon-fill { background: var(--amber); }
 .weapon[data-ready="false"] { color: #a7babc; }
+.weapon[data-install="true"] { color: #fff1b7; border-color: #b29b58; background: #38311a; }
+.weapon[data-install="true"] small { color: var(--salvage); }
+.weapon[data-install="true"] .weapon-fill { background: var(--salvage); }
 .weapon[data-busy="true"] { background: #33342b; border-color: var(--amber); }
 .weapon[data-busy="true"] small { color: var(--amber); }
 
@@ -313,14 +335,15 @@ button:disabled { cursor: default; }
 }
 .touch-ready .weapon { min-height: 42px; padding: 4px 7px 5px; }
 .touch-ready .weapon .key:empty { display: none; }
-.touch-ready .weapon:first-child { color: #e4f4ee; }
-.touch-ready .weapon:last-child { color: #ffdcac; }
+.touch-ready .weapon[data-ready="true"]:first-child { color: #e4f4ee; }
+.touch-ready .weapon[data-ready="true"]:last-child { color: #ffdcac; }
 
 @media (max-width: 780px) {
 	.hud { grid-template-columns: minmax(150px, 1.4fr) minmax(115px, 0.8fr) minmax(105px, 0.8fr) minmax(105px, 1fr) auto; gap: 12px; }
 }
 @media (max-width: 700px) {
-	.callout { top: 44px; }
+	.callout { top: 56px; }
+	.salvage { top: 8px; right: 6px; font-size: 10px; }
 	.fire-mode { bottom: 6px; left: 6px; font-size: 9px; }
 	.overview { width: 122px; bottom: 6px; right: 6px; padding: 4px; }
 	.overview canvas { height: 81px; }
