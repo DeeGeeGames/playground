@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { ARSENAL, CLOCK, DEFAULT_SETUP, mountPitch, rigHeight } from '../src/field';
 import type { Point } from '../src/field';
+import { upgradeCost } from '../src/salvage';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 import { aimFrom, createMount } from '../src/weapons';
@@ -28,12 +29,14 @@ test('automatic fire prioritizes the defended objective over proximity to the ri
 	try {
 		const [atWall, nearRig, outsideRange] = advanceUntilThreeContacts(game);
 		const { session } = game.read();
+		Object.assign(session.rig, { x: -5, z: 7 });
 		session.rig.mounts.push(createMount('rocket', 1, session.rig, 0));
 		Object.assign(atWall.components.localTransform, { x: 9, y: -4 });
 		Object.assign(nearRig.components.localTransform, { x: -15, y: 17 });
 		Object.assign(outsideRange.components.localTransform, { x: 54, y: -3 });
 		const previousYaw = session.rig.yaw;
 		const guns = session.rig.mounts.filter(({ kind }) => kind === 'cannon');
+		for (const gun of guns) Object.assign(gun, aimFrom(session.rig, { x: 0, z: 0 }));
 		const previous = guns.map(({ yaw, range }) => ({ yaw, range }));
 		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, idle);
@@ -69,11 +72,11 @@ test('a contact closer to the evac lift outranks a contact farther from the floo
 		const [nearLift, nearWall] = advanceUntilThreeContacts(game);
 		const { rig } = game.read().session;
 		rig.mounts.push(createMount('rocket', 1, rig, 0));
-		Object.assign(rig, { x: -12, z: 40 });
-		Object.assign(nearLift.components.localTransform, { x: 0, y: 68 });
-		Object.assign(nearWall.components.localTransform, { x: -12, y: 8 });
+		Object.assign(rig, { x: -3, z: 61 });
+		Object.assign(nearLift.components.localTransform, { x: 0, y: 76 });
+		Object.assign(nearWall.components.localTransform, { x: -12, y: 46 });
 		game.step(CLOCK.step, idle);
-		expectRocketAt(game, { x: 0, z: 68 });
+		expectRocketAt(game, { x: 0, z: 76 });
 	} finally {
 		await game.dispose();
 	}
@@ -119,7 +122,7 @@ test('shallow cannon shots can leave the field without a ground impact', async f
 		const { session } = game.read();
 		for (const mount of session.rig.mounts) mount.range = 360;
 		game.step(7 * CLOCK.step, {
-			...idle, focus: { x: session.rig.x, z: -12 },
+			...idle, focus: { x: session.rig.x, z: session.rig.z - 18 },
 		});
 		const misses = session.effects.filter((effect) => effect.kind === 'cannon' && effect.y > ARSENAL.cannon.impactHeight + 0.01);
 		expect(misses.length).toBeGreaterThan(0);
@@ -136,7 +139,7 @@ test('laser damage follows the sweeping endpoint, and width admits nearby target
 		const { rig, salvage } = session;
 		for (const mount of rig.mounts) mount.readyAt = Infinity;
 		const [primary, neighbor, intervening] = advanceUntilThreeContacts(game);
-		const target = { x: rig.x + 4, z: rig.z + 23 };
+		const target = { x: rig.x + 4, z: rig.z + 19 };
 		const previous = { x: rig.x - 16, z: rig.z + 10 };
 		rig.yaw = aimFrom(rig, previous).yaw;
 		const laser = createMount('laser', 1, rig, 0);
@@ -260,7 +263,7 @@ test.each([
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
-		const focus = { x: session.rig.x, z: -22 };
+		const focus = { x: session.rig.x, z: session.rig.z - 18 };
 		const firingTicks: number[] = [];
 		session.salvage.ranks.cannonRate = rank;
 		for (let tick = 0; tick < 60; tick++) {
@@ -271,6 +274,41 @@ test.each([
 			}
 		}
 		expect(firingTicks).toEqual([...expectedTicks]);
+	} finally {
+		await game.dispose();
+	}
+});
+
+test('drafted weapon range stacks and extends both automatic targeting and manual focus', async function () {
+	const game = await createGame(DEFAULT_SETUP, () => 0.82);
+	try {
+		const [contact, other, farther] = advanceUntilThreeContacts(game);
+		const { session } = game.read();
+		const { rig, salvage } = session;
+		const target = { x: rig.x, z: rig.z + 24 };
+		Object.assign(contact.components.localTransform, { x: target.x, y: target.z });
+		contact.components.swarm.speed = 0;
+		other.components.swarm.gone = true;
+		farther.components.swarm.gone = true;
+		rig.mounts.push(createMount('rocket', 1, rig, 0));
+
+		game.step(CLOCK.step, { ...idle, focus: target });
+		expect(session.focus).toBeUndefined();
+		expect(game.read().drops).toHaveLength(0);
+		salvage.balance += upgradeCost(salvage.level);
+		game.step(CLOCK.step, idle);
+		expect(game.chooseUpgrade('weaponRange')).toBe(true);
+		game.step(CLOCK.step, idle);
+		expectRocketAt(game, target);
+
+		const fartherFocus = { x: rig.x, z: rig.z + 29 };
+		game.step(CLOCK.step, { ...idle, focus: fartherFocus });
+		expect(session.focus).toBeUndefined();
+		salvage.balance += upgradeCost(salvage.level);
+		game.step(CLOCK.step, idle);
+		expect(game.chooseUpgrade('weaponRange')).toBe(true);
+		game.step(CLOCK.step, { ...idle, focus: fartherFocus });
+		expect(session.focus).toEqual(fartherFocus);
 	} finally {
 		await game.dispose();
 	}

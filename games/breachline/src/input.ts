@@ -1,4 +1,4 @@
-import { ARSENAL, FIELD, clamp, safeAim, unitVector } from './field';
+import { FIELD, clamp, safeAim, unitVector } from './field';
 import type { FlightActions, Point } from './field';
 
 export type InputMode = 'mouse' | 'gamepad' | 'touch';
@@ -115,7 +115,8 @@ export const createInput = function (
 	elements: InputElements, signal: AbortSignal, onMode: (mode: InputMode) => void,
 ) {
 	let mode: InputMode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
-	let controllerCursor: Point = { x: 0, z: -26 };
+	const initialAim: Point = { x: 0, z: -0.62 };
+	let controllerAim = initialAim;
 	let fieldPress: { x: number; y: number } | undefined;
 	let focusPressed = false;
 	let clearFocus = false;
@@ -235,7 +236,7 @@ export const createInput = function (
 
 	return {
 		sample: function (
-			rig: Point, focus: Point | undefined, project: (x: number, y: number) => Point | undefined,
+			rig: Point, focus: Point | undefined, range: number, project: (x: number, y: number) => Point | undefined,
 		): { flight: FlightActions; menu: MenuActions; waypoint: Point | undefined; cursor: Point | undefined } {
 			const controller = pollPad();
 			const screenPoint = function (client: { x: number; y: number } | undefined) {
@@ -268,9 +269,9 @@ export const createInput = function (
 			} else {
 				move = controller?.move ?? ZERO;
 				const stick = controller?.aim ?? ZERO;
-				const reach = ARSENAL.fireRange - 0.25;
-				if (stick !== ZERO) controllerCursor = { x: stick.x * reach, z: stick.z * reach };
-				cursor = stick === ZERO && focus ? focus : safeAim({ x: rig.x + controllerCursor.x, z: rig.z + controllerCursor.z });
+				const reach = range - 0.25;
+				if (stick !== ZERO) controllerAim = stick;
+				cursor = stick === ZERO && focus ? focus : safeAim({ x: rig.x + controllerAim.x * reach, z: rig.z + controllerAim.z * reach });
 				if (focusPressed) selection = cursor;
 			}
 			const focusOrder = clearFocus ? 'clear' : selection;
@@ -291,7 +292,7 @@ export const createInput = function (
 		},
 		reset: function () {
 			clear();
-			controllerCursor = { x: 0, z: -26 };
+			controllerAim = initialAim;
 		},
 		clear,
 	};

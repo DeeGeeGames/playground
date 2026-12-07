@@ -16,6 +16,8 @@ export interface SalvageCache extends Point {
 	readonly expiresAt: number;
 }
 
+const weaponRangeBonus = 5;
+
 const UPGRADES = [
 	{ id: 'add-cannon', kind: 'mount', family: 'cannon', title: 'Machine gun', detail: 'Add an autofiring side mount' },
 	{ id: 'add-rocket', kind: 'mount', family: 'rocket', title: 'Rocket launcher', detail: 'Add an automatic side launcher' },
@@ -28,6 +30,7 @@ const UPGRADES = [
 	{ id: 'laserRadius', kind: 'stat', family: 'laser', title: 'Laser width', detail: '+0.65 m to the impact radius' },
 	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second' },
 	{ id: 'bomb', kind: 'utility', title: 'Bomb run', detail: 'Unlock the manual bombing pass' },
+	{ id: 'weaponRange', kind: 'stat', title: 'Weapon range', detail: `+${weaponRangeBonus} m to targeting range for all mounts` },
 	{ id: 'pickupRadius', kind: 'stat', title: 'Salvage pickup radius', detail: `+${SALVAGE.pickupRadiusBonus} m to salvage collection range` },
 ] as const;
 
@@ -51,7 +54,10 @@ export const createSalvage = function (): Salvage {
 		level: 0,
 		offers: [],
 		bombUnlocked: false,
-		ranks: { cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0, laserRadius: 0, laserPower: 0, pickupRadius: 0 },
+		ranks: {
+			cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0,
+			laserRadius: 0, laserPower: 0, weaponRange: 0, pickupRadius: 0,
+		},
 	};
 };
 
@@ -75,6 +81,10 @@ export const offerUpgrades = function (salvage: Salvage, mounts: readonly { kind
 
 export const salvagePickupRadius = function (ranks: UpgradeRanks) {
 	return SALVAGE.pickupRadius + ranks.pickupRadius * SALVAGE.pickupRadiusBonus;
+};
+
+export const weaponRange = function (ranks: UpgradeRanks) {
+	return ARSENAL.fireRange + ranks.weaponRange * weaponRangeBonus;
 };
 
 export const machineGunCadence = function (ranks: UpgradeRanks) {
