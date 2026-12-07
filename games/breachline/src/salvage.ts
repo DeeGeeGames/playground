@@ -20,6 +20,7 @@ const UPGRADES = [
 	{ id: 'add-cannon', kind: 'mount', family: 'cannon', title: 'Machine gun', detail: 'Add an autofiring side mount' },
 	{ id: 'add-rocket', kind: 'mount', family: 'rocket', title: 'Rocket launcher', detail: 'Add an automatic side launcher' },
 	{ id: 'add-laser', kind: 'mount', family: 'laser', title: 'Laser emitter', detail: 'Add a sweeping beam mount' },
+	{ id: 'add-bomb', kind: 'mount', family: 'bomb', title: 'Bomb rack', detail: 'Automatically drops bombs straight down' },
 	{ id: 'cannonRate', kind: 'stat', family: 'cannon', title: 'Gun fire rate', detail: '+25% base fire rate for every gun' },
 	{ id: 'cannonPower', kind: 'stat', family: 'cannon', title: 'Gun power', detail: '+50% base damage per round' },
 	{ id: 'rocketRate', kind: 'stat', family: 'rocket', title: 'Rocket fire rate', detail: '+25% base launch rate per mount' },
@@ -27,7 +28,9 @@ const UPGRADES = [
 	{ id: 'rocketCount', kind: 'stat', family: 'rocket', title: 'Extra rocket', detail: '+1 rocket per launcher each volley' },
 	{ id: 'laserRadius', kind: 'stat', family: 'laser', title: 'Laser width', detail: '+0.65 m to the impact radius' },
 	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second' },
-	{ id: 'bomb', kind: 'utility', title: 'Bomb run', detail: 'Unlock the manual bombing pass' },
+	{ id: 'bombRate', kind: 'stat', family: 'bomb', title: 'Bomb fire rate', detail: '+25% base drop rate per rack' },
+	{ id: 'bombRadius', kind: 'stat', family: 'bomb', title: 'Bomb blast radius', detail: '+1.25 m to every bomb blast' },
+	{ id: 'bombCount', kind: 'stat', family: 'bomb', title: 'Extra bomb', detail: '+1 bomb per rack each volley' },
 	{ id: 'pickupRadius', kind: 'stat', title: 'Salvage pickup radius', detail: `+${SALVAGE.pickupRadiusBonus} m to salvage collection range` },
 ] as const;
 
@@ -40,7 +43,6 @@ interface Salvage {
 	collectedAt: number;
 	level: number;
 	offers: readonly Upgrade[];
-	bombUnlocked: boolean;
 	ranks: UpgradeRanks;
 }
 
@@ -50,8 +52,10 @@ export const createSalvage = function (): Salvage {
 		collectedAt: -Infinity,
 		level: 0,
 		offers: [],
-		bombUnlocked: false,
-		ranks: { cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0, laserRadius: 0, laserPower: 0, pickupRadius: 0 },
+		ranks: {
+			cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0,
+			laserRadius: 0, laserPower: 0, bombRate: 0, bombRadius: 0, bombCount: 0, pickupRadius: 0,
+		},
 	};
 };
 
@@ -62,7 +66,6 @@ export const upgradeCost = function (level: number) {
 export const offerUpgrades = function (salvage: Salvage, mounts: readonly { kind: MountKind }[], random: () => number) {
 	if (salvage.offers.length > 0 || salvage.balance < upgradeCost(salvage.level)) return;
 	const available = UPGRADES.filter(function (upgrade) {
-		if (upgrade.kind === 'utility') return !salvage.bombUnlocked;
 		return upgrade.kind === 'mount' || !('family' in upgrade) || mounts.some(({ kind }) => kind === upgrade.family);
 	});
 	const offers: Upgrade[] = [];
@@ -91,6 +94,14 @@ export const rocketCadence = function (ranks: UpgradeRanks) {
 
 export const rocketRadius = function (ranks: UpgradeRanks) {
 	return ARSENAL.rocket.radius + ranks.rocketRadius * 1.25;
+};
+
+export const bombCadence = function (ranks: UpgradeRanks) {
+	return ARSENAL.bomb.cooldown / (1 + ranks.bombRate * 0.25);
+};
+
+export const bombRadius = function (ranks: UpgradeRanks) {
+	return ARSENAL.bomb.radius + ranks.bombRadius * 1.25;
 };
 
 export const laserRadius = function (ranks: UpgradeRanks) {

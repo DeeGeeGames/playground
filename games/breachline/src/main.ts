@@ -31,14 +31,13 @@ const elements = {
 	wallKey: html('wall-key'), pressureKey: html('pressure-key'),
 	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
 	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
-	bomb: button('bomb'), bombKey: html('bomb-key'),
 	fireButton: button('focus-fire'),
 	fireMode: html('fire-mode'),
 	burrowStatus: html('burrow-status'),
 	salvage: html('salvage'), salvageCount: html('salvage-count'), salvageHint: html('salvage-hint'),
-	loadout: html('loadout'), bombState: html('bomb-state'), bombMeter: html('bomb-meter'),
+	loadout: html('loadout'),
 	upgrades: html('upgrades'), upgradeCards: [button('upgrade-1'), button('upgrade-2'), button('upgrade-3')],
-	legend: html('legend'), callout: html('combat-callout'),
+	legend: html('legend'),
 	approachLabel: html('approach-label'), chokeLabel: html('choke-label'), liftLabel: html('lift-label'),
 	overview: need('overview', HTMLCanvasElement), wallState: html('wall-state'),
 };
@@ -56,12 +55,10 @@ const noView = function (message: string) {
 	elements.menuKeys.hidden = true;
 	elements.pause.disabled = true;
 	elements.upgrades.hidden = true;
-	elements.bomb.disabled = true;
 	elements.fireButton.disabled = true;
 	elements.fireMode.hidden = true;
 	elements.burrowStatus.hidden = true;
 	elements.salvage.hidden = true;
-	elements.callout.hidden = true;
 	setText(elements.menuKicker, 'UNABLE TO DEPLOY');
 	setText(elements.menuTitle, 'Field unavailable');
 	setText(elements.menuCopy, message);
@@ -164,10 +161,7 @@ const run = async function (): Promise<StopGame> {
 			elements.restart.hidden = phase !== 'paused';
 			elements.pause.disabled = phase !== 'active' && phase !== 'paused';
 			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
-			if (menuOpen) {
-				elements.bomb.disabled = true;
-				elements.salvage.hidden = true;
-			}
+			if (menuOpen) elements.salvage.hidden = true;
 			elements.fireButton.disabled = phase !== 'active' || !frame.session.focus;
 			elements.fireMode.hidden = phase !== 'active';
 			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
@@ -192,8 +186,8 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'saved' || phase === 'lost') {
 				setText(elements.menuKicker, phase === 'saved' ? 'EVAC LIFT // CLEAR' : 'EVAC LIFT // LOST');
 				setText(elements.menuTitle, phase === 'saved' ? 'Lift away' : 'Defense overrun');
-				const { neutralized, leaked, bestPass } = frame.session;
-				setText(elements.menuCopy, `${neutralized} stopped  ·  ${leaked} reached the lift  ·  ${bestPass} best bomb run`);
+				const { neutralized, leaked } = frame.session;
+				setText(elements.menuCopy, `${neutralized} stopped  ·  ${leaked} reached the lift`);
 				setText(elements.play, 'Run it again');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START REDEPLOY' : inputMode === 'mouse' ? 'ENTER / R REDEPLOY' : 'SAME FIELD SETTINGS REPLAY THE SAME SWARM');
 			} else if (phase === 'loading') {
@@ -213,7 +207,6 @@ const run = async function (): Promise<StopGame> {
 			const bindings = inputMode === 'gamepad'
 				? [['L STICK', 'fly'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
 				: [['WASD / RMB', 'fly'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
-			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
 				const item = document.createElement('span');
 				const badge = document.createElement('b');
@@ -337,13 +330,6 @@ const run = async function (): Promise<StopGame> {
 				pickUpgrade(index);
 			}, { signal });
 		}
-		let bombPointer = '';
-		elements.bomb.addEventListener('pointerdown', (event) => { bombPointer = event.pointerType; }, { signal });
-		elements.bomb.addEventListener('click', () => {
-			elements.bomb.blur();
-			if (phase === 'active' && !elements.bomb.disabled) input.fireBomb(bombPointer);
-			bombPointer = '';
-		}, { signal });
 		elements.fireButton.addEventListener('click', function () {
 			elements.fireButton.blur();
 			input.clearFocus();
@@ -367,17 +353,6 @@ const run = async function (): Promise<StopGame> {
 		const clockLabel = function (seconds: number) {
 			const display = Math.ceil(seconds);
 			return `${Math.floor(display / 60)}:${String(display % 60).padStart(2, '0')}`;
-		};
-		const refreshBomb = function (busy: boolean) {
-			const { salvage, elapsed, rig } = frame.session;
-			const unlocked = salvage.bombUnlocked;
-			const remaining = rig.bombReady - elapsed;
-			elements.bomb.disabled = phase !== 'active' || !unlocked || remaining > 0;
-			elements.bomb.dataset['ready'] = String(unlocked && remaining <= 0);
-			elements.bomb.dataset['busy'] = String(busy);
-			setText(elements.bombState, !unlocked ? 'DRAFT TO UNLOCK'
-				: busy ? 'PASS ACTIVE' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
-			elements.bombMeter.style.transform = `scaleX(${unlocked ? clamp(1 - remaining / ARSENAL.bomb.cooldown, 0, 1) : 0})`;
 		};
 		const updateHud = function () {
 			const { session, enemies } = frame;
@@ -405,20 +380,17 @@ const run = async function (): Promise<StopGame> {
 			const breaches = wallOpenings(session.wall).length;
 			setText(elements.wallState, breaches ? `${breaches} BREACH${breaches === 1 ? '' : 'ES'}`
 				: session.wall.sections.some(({ integrity }) => integrity < 1) ? 'WALL UNDER ATTACK' : 'WALL INTACT');
-			const pass = session.rig.passEnd > elapsed;
-			elements.callout.hidden = !pass || phase !== 'active';
-			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
 			elements.salvage.hidden = phase !== 'active';
 			setText(elements.salvageCount, `${salvage.balance} / ${upgradeCost(salvage.level)}`);
 			setText(elements.salvageHint, elapsed - salvage.collectedAt < 0.75 ? 'CACHE RECOVERED' : 'FLY OVER CACHES');
-			const counts = { cannon: 0, rocket: 0, laser: 0 };
+			const counts = { cannon: 0, rocket: 0, laser: 0, bomb: 0 };
 			for (const { kind } of rig.mounts) counts[kind]++;
 			setText(elements.loadout, [
 				`${counts.cannon} GUN${counts.cannon === 1 ? '' : 'S'}`,
 				counts.rocket ? `${counts.rocket} RKT` : '',
 				counts.laser ? `${counts.laser} LASER${counts.laser === 1 ? '' : 'S'}` : '',
+				counts.bomb ? `${counts.bomb} BOMB RACK${counts.bomb === 1 ? '' : 'S'}` : '',
 			].filter(Boolean).join(' · '));
-			refreshBomb(pass);
 		};
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {

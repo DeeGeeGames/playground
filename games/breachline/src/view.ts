@@ -359,7 +359,11 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		rig.add(root);
 		if (auxiliary) block(root, gunMetal, -Math.sign(mount.x) * 0.42, -0.5, 0, 1.84, 0.62, 1.25);
 		block(turret, steel, 0, -0.16, 0, auxiliary ? 1.22 : 0.8, 0.42, 0.93);
-		if (mount.kind === 'rocket') {
+		if (mount.kind === 'bomb') {
+			barrel.rotation.x = Math.PI / 2;
+			block(barrel, deep, 0, 0, mount.barrel / 2, 1.1, 1.05, mount.barrel);
+			block(barrel, orange, 0, 0, mount.barrel * 0.76, 1.17, 1.12, 0.18);
+		} else if (mount.kind === 'rocket') {
 			block(barrel, deep, 0, 0.11, mount.barrel / 2, 1.04, 0.67, mount.barrel);
 			block(barrel, orange, 0, 0.46, mount.barrel / 2, 0.76, 0.1, mount.barrel * 0.85);
 			for (const side of [-1, 1]) block(barrel, steel, side * 0.27, 0.11, mount.barrel - 0.08, 0.39, 0.42, 0.2);
@@ -393,6 +397,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		for (const mount of mounts) {
 			const view = mounted.get(mount) ?? makeMount(mount);
 			mounted.set(mount, view);
+			if (mount.kind === 'bomb') continue;
 			const aimHeight = mount.kind === 'rocket' ? 0.35 : ARSENAL[mount.kind].impactHeight;
 			view.turret.rotation.y = mount.yaw - yaw;
 			view.barrel.rotation.x = mountPitch(rig.position.y + mount.height, mount.range, aimHeight);
@@ -570,8 +575,8 @@ export const createView = function (canvas: HTMLCanvasElement) {
 				? drop.fromY * (1 - fraction ** 1.75)
 				: drop.fromY * (1 - fraction) + Math.sin(Math.PI * fraction) * 7;
 			stamp(projectile, count++, mix(drop.fromX, drop.x, fraction), Math.max(0.35, altitude),
-				mix(drop.fromZ, drop.z, fraction), isBomb ? 0.64 : 0.37, isBomb ? 0.95 : 0.36,
-				isBomb ? 1.27 : 3.45, Math.atan2(drop.x - drop.fromX, drop.z - drop.fromZ),
+				mix(drop.fromZ, drop.z, fraction), isBomb ? 0.64 : 0.37, isBomb ? 1.27 : 0.36,
+				isBomb ? 0.64 : 3.45, Math.atan2(drop.x - drop.fromX, drop.z - drop.fromZ),
 				1, isBomb ? 0xffc480 : 0xe8fff7);
 		}
 		flush(projectile, count);
@@ -661,7 +666,6 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			drawWall(frame.session.wall);
 			drawBurrows(frame.session.burrows, frame.session.elapsed);
 			const { elapsed, rig: state, outcome, focus } = frame.session;
-			const flying = state.passEnd > elapsed;
 			const focusZ = state.z - 18;
 			camera.position.set(state.x, Math.sin(elevation) * 157, focusZ + Math.cos(elevation) * 157);
 			camera.lookAt(state.x, 0, focusZ);
@@ -669,10 +673,10 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			rig.position.set(state.x, rigHeight(elapsed), state.z);
 			rig.rotation.y = state.yaw;
 			drawMounts(state.mounts, state.yaw);
-			fuselage.rotation.set(flying ? 0.14 : 0.035 + state.vz * 0.0038, 0, state.bank);
+			fuselage.rotation.set(0.035 + state.vz * 0.0038, 0, state.bank);
 			shadow.position.x = state.x + 0.9;
 			shadow.position.z = state.z - 1.4;
-			for (const engine of engines) engine.scale.y = flying ? 1.68 : 0.88 + Math.sin(elapsed * 19) * 0.22;
+			for (const engine of engines) engine.scale.y = 0.88 + Math.sin(elapsed * 19) * 0.22;
 			focusCursor.visible = play && cursor !== undefined && (!focus || distanceSquared(focus, cursor) > ARSENAL.focusPickRadius ** 2);
 			if (cursor) focusCursor.position.set(cursor.x, 0, cursor.z);
 			rangeRing.visible = play;

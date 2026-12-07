@@ -105,7 +105,7 @@ button:disabled { cursor: default; }
 .workspace {
 	min-height: 0;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr) auto;
 	background: var(--outer);
 }
@@ -172,22 +172,6 @@ button:disabled { cursor: default; }
 .salvage strong { margin-left: 4px; color: #fff1b7; }
 .salvage small { color: #ddd5ab; font-size: 9px; }
 .salvage #loadout { color: var(--green); }
-.callout {
-	position: absolute;
-	z-index: 1;
-	top: 12px;
-	left: 50%;
-	transform: translateX(-50%);
-	min-width: min(190px, 100%);
-	text-align: center;
-	padding: 6px 9px;
-	border: 1px solid #807255;
-	background: #252823eb;
-	color: var(--amber);
-	font: 700 11px var(--mono);
-	letter-spacing: 0.15em;
-	pointer-events: none;
-}
 .menu {
 	position: absolute;
 	z-index: 2;
@@ -258,40 +242,9 @@ button:disabled { cursor: default; }
 }
 .controls-legend span { color: #9eb8bb; font: 600 10px var(--mono); white-space: nowrap; }
 .controls-legend b { color: #e4f1ef; margin-right: 4px; }
-.weapons {
-	grid-area: 2 / 2;
-	display: flex;
-	gap: 6px;
-	align-items: center;
-	background: #131f26;
-	border-top: 1px solid var(--line);
-	padding: 5px 12px 5px 0;
-}
-.weapon {
-	position: relative;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 42px;
-	padding: 5px 9px 6px;
-	overflow: hidden;
-	white-space: nowrap;
-	text-align: left;
-}
-.weapon .key { color: var(--green); font: 700 9px var(--mono); padding: 3px 4px; border: 1px solid #567476; border-radius: 2px; }
-.weapon-main { display: flex; flex-direction: column; gap: 2px; }
-.weapon strong { font: 760 11px var(--mono); letter-spacing: 0.085em; }
-.weapon small { font: 640 9px var(--mono); letter-spacing: 0.075em; color: var(--muted); }
-.weapon-fill { position: absolute; height: 2px; background: var(--green); bottom: 0; left: 0; width: 100%; transform-origin: left center; }
-.bombing .key { color: var(--amber); border-color: #877354; }
-.bombing .weapon-fill { background: var(--amber); }
-.weapon[data-ready="false"] { color: #a7babc; }
-.weapon[data-busy="true"] { background: #33342b; border-color: var(--amber); }
-.weapon[data-busy="true"] small { color: var(--amber); }
-
 .stick-panel { display: none; }
 .touch-ready .controls-legend { display: none; }
-.touch-ready .workspace { grid-template-columns: minmax(0, 1.25fr) minmax(106px, 0.86fr) minmax(98px, 1fr); }
+.touch-ready .workspace { grid-template-columns: minmax(0, 1.25fr) minmax(98px, 1fr); }
 .touch-ready .stick-panel {
 	display: flex;
 	flex-direction: column;
@@ -307,7 +260,7 @@ button:disabled { cursor: default; }
 	letter-spacing: 0.07em;
 }
 .move-panel { grid-area: 2 / 1; }
-.fire-panel { grid-area: 2 / 3; }
+.fire-panel { grid-area: 2 / 2; }
 .stick, .fire-button {
 	aspect-ratio: 1;
 	border-radius: 50%;
@@ -342,24 +295,10 @@ button:disabled { cursor: default; }
 	pointer-events: none;
 }
 .stick.engaged .stick-thumb { border-color: var(--green); background: #668a88; }
-.touch-ready .weapons {
-	grid-area: 2 / 2;
-	flex-direction: column;
-	align-items: stretch;
-	justify-content: center;
-	padding: 4px 4px;
-	gap: 5px;
-	background: #17262e;
-}
-.touch-ready .weapon { min-height: 42px; padding: 4px 7px 5px; }
-.touch-ready .weapon .key:empty { display: none; }
-.touch-ready .weapon[data-ready="true"] { color: #ffdcac; }
-
 @media (max-width: 780px) {
 	.hud { grid-template-columns: minmax(150px, 1.4fr) minmax(115px, 0.8fr) minmax(105px, 0.8fr) minmax(105px, 1fr) auto; gap: 12px; }
 }
 @media (max-width: 700px) {
-	.callout { top: 56px; }
 	.salvage { top: 8px; right: 6px; font-size: 10px; }
 	.fire-mode { bottom: 6px; left: 6px; font-size: 9px; }
 	.overview { width: 122px; bottom: 6px; right: 6px; padding: 4px; }
@@ -395,12 +334,11 @@ button:disabled { cursor: default; }
 	.menu-keys { margin-top: 6px; }
 	.touch-ready .workspace {
 		grid-template-columns: 131px minmax(0, 1fr) 111px;
-		grid-template-rows: minmax(0, 1fr) auto;
+		grid-template-rows: minmax(0, 1fr);
 	}
-	.touch-ready .field { grid-area: 1 / 2 / 3 / 3; border-inline: 1px solid var(--line); }
-	.touch-ready .move-panel { grid-area: 1 / 1 / 3 / 2; border-top: 0; }
-	.touch-ready .fire-panel { grid-area: 1 / 3 / 2 / 4; border-top: 0; }
-	.touch-ready .weapons { grid-area: 2 / 3 / 3 / 4; border: 0; padding: 2px 5px 8px; }
+	.touch-ready .field { grid-area: 1 / 2; border-inline: 1px solid var(--line); }
+	.touch-ready .move-panel { grid-area: 1 / 1; border-top: 0; }
+	.touch-ready .fire-panel { grid-area: 1 / 3; border-top: 0; }
 	.touch-ready .stick { width: min(117px, calc(100% - 12px)); }
 	.touch-ready .fire-button { width: min(78px, calc(100% - 12px)); }
 }

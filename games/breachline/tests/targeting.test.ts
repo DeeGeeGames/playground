@@ -5,7 +5,7 @@ import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 import { aimFrom, createMount } from '../src/weapons';
 
-const idle = { move: { x: 0, z: 0 }, bomb: false };
+const idle = { move: { x: 0, z: 0 } };
 
 const advanceUntilThreeContacts = function (game: Game) {
 	for (let tick = 0; tick < 60 * 9 && game.read().enemies.length < 3; tick++) game.step(CLOCK.step, idle);
