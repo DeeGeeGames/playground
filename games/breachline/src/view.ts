@@ -3,6 +3,7 @@ import { ARSENAL, BURROW, CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, create
 import type { Point } from './field';
 import { burrowPhase } from './burrows';
 import type { Burrow } from './burrows';
+import { SALVAGE } from './salvage';
 import type { Effect, GameFrame } from './simulation';
 
 type Material = THREE.Material;
@@ -385,6 +386,14 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	const bodies = instanced(box, litMaterial(0xffffff), FIELD.maxSwarm);
 	const heads = instanced(box, flatMaterial(0xffffff), FIELD.maxSwarm);
 	const projectile = instanced(box, flatMaterial(0xffffff), 88);
+	// An instant swarm wipe plus new arrivals before those caches expire can exceed maxSwarm.
+	const cacheCapacity = FIELD.maxSwarm * 2;
+	const cacheMarkers = instanced(new THREE.OctahedronGeometry(1), flatMaterial(0xffffff), cacheCapacity);
+	const cacheRingGeometry = new THREE.RingGeometry(0.84, 1, 24);
+	cacheRingGeometry.rotateX(-Math.PI / 2);
+	const cacheRings = instanced(cacheRingGeometry, flatMaterial(0xffffff, {
+		transparent: true, opacity: 0.55, depthWrite: false,
+	}), cacheCapacity);
 	const blastGeometry = new THREE.RingGeometry(0.87, 1, 32);
 	blastGeometry.rotateX(-Math.PI / 2);
 	const blastRings = instanced(blastGeometry, flatMaterial(0xffffff, {
@@ -452,6 +461,21 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		if (count === 0) return;
 		mesh.instanceMatrix.needsUpdate = true;
 		if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+	};
+
+	const drawCaches = function (frame: GameFrame) {
+		const { elapsed } = frame.session;
+		let count = 0;
+		for (const { components: { salvageCache: { x, z, expiresAt } } } of frame.caches) {
+			if (count === cacheCapacity) break;
+			const pulse = Math.sin(elapsed * 5 + x);
+			const brightness = expiresAt - elapsed < 4 ? 0.6 + pulse * 0.25 : 1;
+			stamp(cacheMarkers, count, x, 2.9 + pulse * 0.4, z, 1.1, 1.9, 1.1, elapsed * 2, brightness, SALVAGE.color);
+			stamp(cacheRings, count, x, 0.25, z, 2.75, 1, 2.75, 0, brightness, SALVAGE.color);
+			count++;
+		}
+		flush(cacheMarkers, count);
+		flush(cacheRings, count);
 	};
 
 	const drawEnemies = function (frame: GameFrame) {
@@ -607,6 +631,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			transport.position.y = outcome === 'saved' ? Math.min(29, liftTime * liftTime * 2.8) : 0;
 			transport.position.z = outcome === 'saved' ? Math.min(16, liftTime * liftTime * 2.1) : 0;
 			drawEnemies(frame);
+			drawCaches(frame);
 			drawDrops(frame);
 			drawEffects(frame.session.effects, elapsed);
 			renderer.render(scene, camera);

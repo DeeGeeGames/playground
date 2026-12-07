@@ -51,6 +51,17 @@ export const drawOverview = function (
 		context.font = 'bold 14px monospace';
 		context.fillText(String(burrow.id), bx + 9, by + 4);
 	}
+	context.fillStyle = '#ffe782';
+	for (const { components: { salvageCache } } of frame.caches) {
+		const cx = x(salvageCache.x);
+		const cy = z(salvageCache.z);
+		context.beginPath();
+		context.moveTo(cx, cy - 3);
+		context.lineTo(cx + 3, cy);
+		context.lineTo(cx, cy + 3);
+		context.lineTo(cx - 3, cy);
+		context.fill();
+	}
 	context.strokeStyle = '#91b9b999';
 	context.lineWidth = 1.5;
 	context.strokeRect(x(footprint.far.x), z(footprint.far.z), x(footprint.near.x) - x(footprint.far.x), z(footprint.near.z) - z(footprint.far.z));

@@ -50,6 +50,10 @@
 					<div class="overview"><span id="wall-state">WALL INTACT</span><canvas id="overview" width="288" height="252"></canvas></div>
 					<div id="fire-mode" class="fire-mode" hidden></div>
 					<div id="burrow-status" class="burrow-status" hidden></div>
+					<div id="salvage" class="salvage" hidden>
+						<span>SALVAGE <strong id="salvage-count">0 / 5</strong></span>
+						<small id="salvage-hint">FLY OVER CACHES</small>
+					</div>
 					<div id="combat-callout" class="callout" hidden></div>
 					<div id="menu" class="menu">
 						<div class="brief">
@@ -79,14 +83,14 @@
 				</div>
 				<div class="controls-legend" id="legend"></div>
 				<div class="weapons">
-					<button id="rocket" class="weapon" type="button" disabled>
+					<button id="rocket" class="weapon" type="button" title="Targeted rocket salvo" disabled>
 						<span id="rocket-key" class="key">Q</span>
-						<span class="weapon-main"><strong>ROCKETS</strong><small id="rocket-state">READY</small></span>
+						<span class="weapon-main"><strong>ROCKETS</strong><small id="rocket-state">LOCKED</small></span>
 						<span id="rocket-meter" class="weapon-fill"></span>
 					</button>
-					<button id="bomb" class="weapon bombing" type="button" disabled>
+					<button id="bomb" class="weapon bombing" type="button" title="Bombs along your flight path" disabled>
 						<span id="bomb-key" class="key">SPACE</span>
-						<span class="weapon-main"><strong>BOMB RUN</strong><small id="bomb-state">READY</small></span>
+						<span class="weapon-main"><strong>BOMB RUN</strong><small id="bomb-state">LOCKED</small></span>
 						<span id="bomb-meter" class="weapon-fill"></span>
 					</button>
 				</div>
