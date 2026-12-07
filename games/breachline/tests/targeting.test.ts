@@ -24,15 +24,15 @@ const expectRocketAt = function (game: Game, target: Point) {
 	}
 };
 
-test('automatic fire prioritizes the defended objective over proximity to the rig and ignores enemies outside fire range', async function () {
+test('before the first breach, automatic fire covers the closest in-range threat to the intact wall', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const [atWall, nearRig, outsideRange] = advanceUntilThreeContacts(game);
 		const { session } = game.read();
-		Object.assign(session.rig, { x: -5, z: 7 });
+		Object.assign(session.rig, { x: -5, z: 2 });
 		session.rig.mounts.push(createMount('rocket', 1, session.rig, 0));
 		Object.assign(atWall.components.localTransform, { x: 9, y: -4 });
-		Object.assign(nearRig.components.localTransform, { x: -15, y: 17 });
+		Object.assign(nearRig.components.localTransform, { x: -10, y: -10 });
 		Object.assign(outsideRange.components.localTransform, { x: 54, y: -3 });
 		const previousYaw = session.rig.yaw;
 		const guns = session.rig.mounts.filter(({ kind }) => kind === 'cannon');
@@ -66,17 +66,28 @@ test('automatic fire prioritizes the defended objective over proximity to the ri
 	}
 });
 
-test('a contact closer to the evac lift outranks a contact farther from the floodgate', async function () {
+test.each([
+	{ scenario: 'nearest open breach instead of the solid wall', points: [[10, -7], [-6, -4], [40, 7]], target: { x: 10, z: -7 } },
+	{ scenario: 'crossed enemy over an enemy still in the breach', points: [[10, 0], [10, 5], [40, 7]], target: { x: 10, z: 5 } },
+	{ scenario: 'crossed enemy nearest the lift over one nearer the wall', points: [[10, 5], [4, 14], [10, 0]], target: { x: 4, z: 14 } },
+] as const)('automatic fire selects the $scenario', async function ({ points, target }) {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
-		const [nearLift, nearWall] = advanceUntilThreeContacts(game);
-		const { rig } = game.read().session;
+		const contacts = advanceUntilThreeContacts(game);
+		const { rig, wall } = game.read().session;
+		const breach = wall.sections.find(({ x }) => x === 10);
+		if (!breach) throw new Error('Missing wall section for the breach');
+		Object.assign(breach, { opening: 4, integrity: 0 });
+		wall.revision++;
 		rig.mounts.push(createMount('rocket', 1, rig, 0));
-		Object.assign(rig, { x: -3, z: 61 });
-		Object.assign(nearLift.components.localTransform, { x: 0, y: 76 });
-		Object.assign(nearWall.components.localTransform, { x: -12, y: 46 });
+		Object.assign(rig, { x: 3, z: 3 });
+		for (const [index, [x, z]] of points.entries()) {
+			const contact = contacts[index];
+			if (!contact) throw new Error('Missing contact');
+			Object.assign(contact.components.localTransform, { x, y: z });
+		}
 		game.step(CLOCK.step, idle);
-		expectRocketAt(game, { x: 0, z: 76 });
+		expectRocketAt(game, target);
 	} finally {
 		await game.dispose();
 	}

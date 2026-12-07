@@ -9,8 +9,8 @@ import {
 import type { FieldSetup, FlightActions, Point } from './field';
 import { burrowPhase, createBurrows } from './burrows';
 import type { Burrow } from './burrows';
-import { createWall } from './wall';
-import type { WallState } from './wall';
+import { createWall, wallOpenings } from './wall';
+import type { Opening, WallState } from './wall';
 import {
 	bombCadence, bombRadius, createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower,
 	offerUpgrades, rocketCadence,
@@ -389,6 +389,7 @@ const turnTo = function (from: number, to: number, factor: number): number {
 const registerFlight = function (world: GameWorld) {
 	const hits: number[] = [];
 	const wallHalfDepth = FIELD.wallDepth / 2;
+	const lift = { x: 0, z: FIELD.liftZ };
 	const spreadRng = createRandom(0x621d3e1b);
 	const minSpreadCos = Math.cos(ARSENAL.cannon.spreadHalfAngle);
 	const fireCannon = function (
@@ -529,20 +530,30 @@ const registerFlight = function (world: GameWorld) {
 			const focus = session.focus && inFireRange(rig, session.focus, range) ? session.focus : undefined;
 			let target = focus;
 			if (!target) {
-				let closestThreat = Infinity;
-				let closestToLift = Infinity;
+				let closest = Infinity;
+				let pickedPastWall = false;
+				let openings: readonly Opening[] | undefined;
 				for (const { components: { swarm, localTransform } } of queries.swarm) {
 					if (swarm.gone) continue;
 					const { x, y: z } = localTransform;
 					const point = { x, z };
 					if (!inFireRange(rig, point, range)) continue;
-					const toWall = Math.max(0, Math.abs(z) - wallHalfDepth);
-					const toLift = Math.max(0, Math.hypot(x, z - FIELD.liftZ) - 7);
-					const threat = Math.min(toWall, toLift);
-					if (threat > closestThreat || (threat === closestThreat && toLift >= closestToLift)) continue;
+					const pastWall = z > wallHalfDepth;
+					if (pickedPastWall && !pastWall) continue;
+					let distance: number;
+					if (pastWall) {
+						distance = distanceSquared(point, lift);
+					} else {
+						openings ??= wallOpenings(session.wall);
+						// With no breach yet, fall back to the closest point on the wall.
+						let lateral = openings.length > 0 ? Infinity : 0;
+						for (const { left, right } of openings) lateral = Math.min(lateral, Math.max(0, left - x, x - right));
+						distance = lateral ** 2 + Math.max(0, -wallHalfDepth - z) ** 2;
+					}
+					if (pastWall === pickedPastWall && distance >= closest) continue;
 					target = point;
-					closestThreat = threat;
-					closestToLift = toLift;
+					closest = distance;
+					pickedPastWall = pastWall;
 				}
 			}
 			const dx = target ? target.x - rig.x : 0;
