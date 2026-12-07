@@ -9,6 +9,8 @@ import {
 import type { FieldSetup, FlightActions, Point } from './field';
 import { burrowPhase, createBurrows } from './burrows';
 import type { Burrow } from './burrows';
+import { expireLaserBurns, traceLaserBurns } from './laser-burns';
+import type { LaserBurn } from './laser-burns';
 import { createWall, wallOpenings } from './wall';
 import type { Opening, WallState } from './wall';
 import {
@@ -97,6 +99,7 @@ interface Session {
 	neutralized: number;
 	leaked: number;
 	effects: Effect[];
+	laserBurns: Map<string, LaserBurn>;
 }
 
 const newSession = function (): Session {
@@ -118,6 +121,7 @@ const newSession = function (): Session {
 		neutralized: 0,
 		leaked: 0,
 		effects: [],
+		laserBurns: new Map(),
 	};
 };
 
@@ -507,6 +511,7 @@ const registerFlight = function (world: GameWorld) {
 		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
+			expireLaserBurns(session.laserBurns, elapsed);
 			const range = weaponRange(session.salvage.ranks);
 			for (const selection of session.pendingFocus) {
 				if (selection === 'clear' || (session.focus && distanceSquared(selection, session.focus) <= ARSENAL.focusPickRadius ** 2)) {
@@ -564,6 +569,7 @@ const registerFlight = function (world: GameWorld) {
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
 			for (const mount of rig.mounts) {
+				const previousBeam = mount.beam;
 				mount.beam = undefined;
 				const pivot = { x: rig.x + lateralX * mount.x, z: rig.z + lateralZ * mount.x };
 				const pivotY = rigHeight(elapsed) + mount.height;
@@ -589,6 +595,7 @@ const registerFlight = function (world: GameWorld) {
 					const x = pivot.x + Math.sin(mount.yaw) * mount.range;
 					const z = pivot.z + Math.cos(mount.yaw) * mount.range;
 					mount.beam = { x, z, radius };
+					traceLaserBurns(session.laserBurns, previousBeam, mount.beam, elapsed, power);
 					damageSwarm(ecs, session, x, z, radius, ARSENAL.laser.damagePerSecond * power * dt, hits);
 					if (focus) damageBurrows(session, mount.beam, radius, ARSENAL.laser.burrowDamagePerSecond * power * dt);
 				} else if (elapsed + 1e-9 >= mount.readyAt) {

@@ -27,7 +27,7 @@ Additional mounts alternate sides and extend outward without a slot cap. Power-u
 | --- | --- | --- |
 | Machine gun | Sweeps to the next aim point and fires with up to 5° of spread. Larger enemies can take more than one hit. | Fire rate and damage, including the starter gun |
 | Rocket launcher | Automatically launches one rocket every 4.5 seconds while a target is available. Extra rockets in a volley launch 0.15 seconds apart. | Launch rate, blast radius, and rockets per volley |
-| Laser emitter | Sweeps between targets. Its narrow beam damages enemies around the impact point, not enemies along the beam. | Impact radius and damage per second |
+| Laser emitter | Sweeps between targets. Its narrow beam damages enemies around the impact point, not enemies along the beam. The impact leaves a burning trail that does no extra damage. Spots fade after 2.5 seconds, plus 35% of that base time per Laser damage upgrade. | Impact radius and damage per second |
 | Bomb rack | Automatically drops one bomb straight below the rack every 4.5 seconds, even without a target. Extra bombs drop 0.15 seconds apart. | Drop rate, blast radius, and bombs per volley |
 
 The rig turns toward the active weapon target, whether selected automatically or by focus fire. Without a target it keeps its heading. Fly over targets to line up bomb drops. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.

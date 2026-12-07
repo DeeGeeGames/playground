@@ -3,6 +3,8 @@ import { ARSENAL, BURROW, FIELD, WALL, clamp, createRandom, distanceSquared, inF
 import type { Point } from './field';
 import { burrowPhase } from './burrows';
 import type { Burrow } from './burrows';
+import { MAX_LASER_BURNS } from './laser-burns';
+import type { LaserBurn } from './laser-burns';
 import { SALVAGE, weaponRange } from './salvage';
 import type { Effect, GameFrame } from './simulation';
 import type { Mount } from './weapons';
@@ -468,6 +470,12 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	const fire = instanced(new THREE.IcosahedronGeometry(1, 0), flatMaterial(0xffffff, {
 		transparent: true, depthWrite: false, opacity: 0.82, blending: THREE.AdditiveBlending,
 	}), 240);
+	const scorchGeometry = new THREE.CircleGeometry(1, 9);
+	scorchGeometry.rotateX(-Math.PI / 2);
+	const scorch = instanced(scorchGeometry, flatMaterial(0xffffff), MAX_LASER_BURNS);
+	const embers = instanced(new THREE.IcosahedronGeometry(1, 0), flatMaterial(0xffffff, {
+		transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+	}), MAX_LASER_BURNS);
 	const smoke = instanced(new THREE.IcosahedronGeometry(1, 0), flatMaterial(0x7f7967, {
 		transparent: true, depthWrite: false, opacity: 0.20,
 	}), 96);
@@ -580,6 +588,23 @@ export const createView = function (canvas: HTMLCanvasElement) {
 				1, isBomb ? 0xffc480 : 0xe8fff7);
 		}
 		flush(projectile, count);
+	};
+
+	const drawLaserBurns = function (burns: Iterable<LaserBurn>, elapsed: number) {
+		let count = 0;
+		for (const { x, z, radius, life, expiresAt } of burns) {
+			const remaining = expiresAt - elapsed;
+			const fade = smooth(remaining / 0.55);
+			const heat = Math.sqrt(clamp(remaining / life, 0, 1));
+			const phase = x * 13.7 + z * 21.3;
+			const flicker = 0.84 + Math.sin(elapsed * 18 + phase) * 0.16;
+			const size = radius * fade;
+			stamp(scorch, count, x, 0.117, z, size, 1, size * 0.86, phase, 1, 0x352019);
+			stamp(embers, count++, x, 0.14 + 0.24 * heat * fade, z,
+				size * 0.65, size * heat * flicker * 0.55, size * 0.52, phase, heat * fade * flicker, 0xff802c);
+		}
+		flush(scorch, count);
+		flush(embers, count);
 	};
 
 	const drawEffects = function (effects: readonly Effect[], elapsed: number) {
@@ -696,6 +721,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			drawEnemies(frame);
 			drawCaches(frame);
 			drawDrops(frame);
+			drawLaserBurns(frame.session.laserBurns.values(), elapsed);
 			drawEffects(frame.session.effects, elapsed);
 			renderer.render(scene, camera);
 		},

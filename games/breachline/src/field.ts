@@ -40,7 +40,10 @@ export const ARSENAL = {
 		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180, damage: 1, burrowDamage: 1,
 	},
 	rocket: { cooldown: 4.5, volleyInterval: 0.15, radius: 5.1, damage: 3, burrowDamage: 6 },
-	laser: { radius: 0.92, damagePerSecond: 3.5, turnSpeed: 2.5, rangeSpeed: 62, impactHeight: 0.5, burrowDamagePerSecond: 4 },
+	laser: {
+		radius: 0.92, damagePerSecond: 3.5, turnSpeed: 2.5, rangeSpeed: 62, impactHeight: 0.5,
+		burrowDamagePerSecond: 4, burnDuration: 2.5,
+	},
 	bomb: { cooldown: 4.5, volleyInterval: 0.15, fallTime: 0.46, radius: 6.7, damage: 3, burrowDamage: 10 },
 } as const;
 
