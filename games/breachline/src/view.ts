@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { ARSENAL, BURROW, CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth } from './field';
+import { ARSENAL, BURROW, FIELD, WALL, clamp, createRandom, distanceSquared, inFireRange, mix, mountPitch, rigHeight, smooth } from './field';
 import type { Point } from './field';
 import { burrowPhase } from './burrows';
 import type { Burrow } from './burrows';
 import { SALVAGE } from './salvage';
 import type { Effect, GameFrame } from './simulation';
+import type { Mount } from './weapons';
 
 type Material = THREE.Material;
 
@@ -341,18 +342,78 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		fuselage.add(engine);
 		engines.push(engine);
 	}
-	const guns = new Map(CANNON_MOUNTS.map(function (layout) {
+	const laserCore = flatMaterial(0xcaf5ff);
+	const laserGlow = flatMaterial(0x6c91ff, { transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending });
+	const laserHalo = flatMaterial(0x92b4ff, { transparent: true, opacity: 0.76, depthWrite: false });
+	const mounted = new Map<Mount, ReturnType<typeof makeMount>>();
+	const muzzle = new THREE.Vector3();
+	const impact = new THREE.Vector3();
+	function makeMount(mount: Mount) {
+		const root = new THREE.Group();
 		const turret = new THREE.Group();
 		const barrel = new THREE.Group();
-		turret.position.set(layout.x, layout.height, 0);
+		const auxiliary = mount.x !== 0;
+		root.position.set(mount.x, mount.height, 0);
+		root.add(turret);
 		turret.add(barrel);
-		rig.add(turret);
-		if (layout.auxiliary) block(fuselage, gunMetal, Math.sign(layout.x) * 4.04, 0.68, 0, 1.38, 0.72, 1.34);
-		block(turret, steel, 0, -0.16, 0, layout.auxiliary ? 1.22 : 0.8, 0.42, 0.93);
-		block(barrel, gunMetal, 0, 0, layout.barrel / 2, 0.48, 0.34, layout.barrel);
-		block(barrel, layout.auxiliary ? teal : orange, 0, 0.16, layout.barrel - 0.24, 0.52, 0.13, 0.34);
-		return [layout, { turret, barrel }] as const;
-	}));
+		rig.add(root);
+		if (auxiliary) block(root, gunMetal, -Math.sign(mount.x) * 0.42, -0.5, 0, 1.84, 0.62, 1.25);
+		block(turret, steel, 0, -0.16, 0, auxiliary ? 1.22 : 0.8, 0.42, 0.93);
+		if (mount.kind === 'rocket') {
+			block(barrel, deep, 0, 0.11, mount.barrel / 2, 1.04, 0.67, mount.barrel);
+			block(barrel, orange, 0, 0.46, mount.barrel / 2, 0.76, 0.1, mount.barrel * 0.85);
+			for (const side of [-1, 1]) block(barrel, steel, side * 0.27, 0.11, mount.barrel - 0.08, 0.39, 0.42, 0.2);
+		} else if (mount.kind === 'laser') {
+			block(barrel, deep, 0, 0.1, mount.barrel / 2, 0.84, 0.47, mount.barrel);
+			block(barrel, laserCore, 0, 0.1, mount.barrel, 0.43, 0.3, 0.13);
+		} else {
+			block(barrel, gunMetal, 0, 0, mount.barrel / 2, 0.48, 0.34, mount.barrel);
+			block(barrel, auxiliary ? teal : orange, 0, 0.16, mount.barrel - 0.24, 0.52, 0.13, 0.34);
+		}
+		let rayView: { shaft: THREE.Group; core: THREE.Mesh; glow: THREE.Mesh; halo: THREE.Mesh } | undefined;
+		if (mount.kind === 'laser') {
+			const shaft = new THREE.Group();
+			const core = block(shaft, laserCore, 0, 0, 0, 1, 1, 1);
+			const glow = block(shaft, laserGlow, 0, 0, 0, 1, 1, 1);
+			const halo = new THREE.Mesh(blastGeometry, laserHalo);
+			scene.add(shaft, halo);
+			rayView = { shaft, core, glow, halo };
+		}
+		return { root, turret, barrel, rayView };
+	}
+
+	const drawMounts = function (mounts: readonly Mount[], yaw: number) {
+		for (const [mount, view] of mounted) {
+			if (mounts.includes(mount)) continue;
+			view.root.removeFromParent();
+			view.rayView?.shaft.removeFromParent();
+			view.rayView?.halo.removeFromParent();
+			mounted.delete(mount);
+		}
+		for (const mount of mounts) {
+			const view = mounted.get(mount) ?? makeMount(mount);
+			mounted.set(mount, view);
+			const aimHeight = mount.kind === 'rocket' ? 0.35 : ARSENAL[mount.kind].impactHeight;
+			view.turret.rotation.y = mount.yaw - yaw;
+			view.barrel.rotation.x = mountPitch(rig.position.y + mount.height, mount.range, aimHeight);
+			if (!view.rayView) continue;
+			const { shaft, core, glow, halo } = view.rayView;
+			const beam = mount.beam;
+			shaft.visible = halo.visible = beam !== undefined;
+			if (!beam) continue;
+			muzzle.set(0, 0, mount.barrel);
+			view.barrel.localToWorld(muzzle);
+			impact.set(beam.x, aimHeight, beam.z);
+			const length = muzzle.distanceTo(impact);
+			shaft.position.copy(muzzle).lerp(impact, 0.5);
+			shaft.lookAt(impact);
+			const width = 0.16 + beam.radius * 0.09;
+			core.scale.set(width, width, length);
+			glow.scale.set(width * 2.7, width * 2.7, length);
+			halo.position.set(beam.x, 0.18, beam.z);
+			halo.scale.set(beam.radius, 1, beam.radius);
+		}
+	};
 
 	const aimOutline = flatMaterial(0x122f33, { depthTest: false, depthWrite: false });
 	const rangeRing = new THREE.Group();
@@ -506,8 +567,8 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const fraction = clamp(age / (drop.impact - drop.departure), 0, 1);
 			const isBomb = drop.kind === 'bomb';
 			const altitude = isBomb
-				? FIELD.height * (1 - fraction ** 1.75)
-				: FIELD.height * (1 - fraction) + Math.sin(Math.PI * fraction) * 7;
+				? drop.fromY * (1 - fraction ** 1.75)
+				: drop.fromY * (1 - fraction) + Math.sin(Math.PI * fraction) * 7;
 			stamp(projectile, count++, mix(drop.fromX, drop.x, fraction), Math.max(0.35, altitude),
 				mix(drop.fromZ, drop.z, fraction), isBomb ? 0.64 : 0.37, isBomb ? 0.95 : 0.36,
 				isBomb ? 1.27 : 3.45, Math.atan2(drop.x - drop.fromX, drop.z - drop.fromZ),
@@ -607,12 +668,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			camera.updateMatrixWorld();
 			rig.position.set(state.x, rigHeight(elapsed), state.z);
 			rig.rotation.y = state.yaw;
-			for (const mount of state.mounts) {
-				const gun = guns.get(mount.layout);
-				if (!gun) continue;
-				gun.turret.rotation.y = mount.yaw - state.yaw;
-				gun.barrel.rotation.x = cannonPitch(rig.position.y + mount.layout.height, mount.range);
-			}
+			drawMounts(state.mounts, state.yaw);
 			fuselage.rotation.set(flying ? 0.14 : 0.035 + state.vz * 0.0038, 0, state.bank);
 			shadow.position.x = state.x + 0.9;
 			shadow.position.z = state.z - 1.4;
@@ -638,7 +694,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		},
 		dispose: function () {
 			const geometries = new Set<THREE.BufferGeometry>();
-			const materials = new Set<Material>();
+			const materials = new Set<Material>([laserCore, laserGlow, laserHalo]);
 			scene.traverse((object) => {
 				if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments)) return;
 				geometries.add(object.geometry);

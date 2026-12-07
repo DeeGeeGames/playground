@@ -2,7 +2,6 @@ import { ARSENAL, FIELD, clamp, safeAim, unitVector } from './field';
 import type { FlightActions, Point } from './field';
 
 export type InputMode = 'mouse' | 'gamepad' | 'touch';
-export type WeaponPress = 'rocket' | 'bomb';
 
 interface MenuActions {
 	confirm: boolean;
@@ -11,6 +10,7 @@ interface MenuActions {
 	wall: boolean;
 	pressure: boolean;
 	disconnected: boolean;
+	upgrade: number | undefined;
 }
 
 interface InputElements {
@@ -27,9 +27,10 @@ interface GamepadSample {
 
 const ZERO: Point = { x: 0, z: 0 };
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
-const controlKeys = new Set([...movementKeys, 'KeyQ', 'Space', 'Escape', 'KeyP', 'Enter', 'KeyR']);
+const upgradeKeys = ['Digit1', 'Digit2', 'Digit3'];
+const controlKeys = new Set([...movementKeys, ...upgradeKeys, 'Space', 'Escape', 'KeyP', 'Enter', 'KeyR']);
 const emptyMenu = function (): MenuActions {
-	return { confirm: false, pause: false, redeploy: false, wall: false, pressure: false, disconnected: false };
+	return { confirm: false, pause: false, redeploy: false, wall: false, pressure: false, disconnected: false, upgrade: undefined };
 };
 
 const analog = function (x: number, z: number, deadzone: number): Point {
@@ -54,7 +55,7 @@ const readPad = function (pad: Gamepad): GamepadSample {
 		index: pad.index,
 		move: analog(axis(pad, 0), axis(pad, 1), 0.18),
 		aim: analog(axis(pad, 2), axis(pad, 3), 0.2),
-		keys: [down(pad, 0), down(pad, 9), down(pad, 3), down(pad, 14), down(pad, 15), down(pad, 5), down(pad, 4), down(pad, 11) || down(pad, 7)],
+		keys: [down(pad, 0), down(pad, 9), down(pad, 3), down(pad, 14), down(pad, 15), down(pad, 4), down(pad, 11) || down(pad, 7)],
 	};
 };
 
@@ -120,7 +121,6 @@ export const createInput = function (
 	let clearFocus = false;
 	let waypoint: Point | undefined;
 	let waypointPress: { x: number; y: number } | undefined;
-	let rocket = false;
 	let bomb = false;
 	let menu = emptyMenu();
 	let padIndex: number | undefined;
@@ -147,7 +147,6 @@ export const createInput = function (
 		moveStick.clear();
 		waypoint = undefined;
 		waypointPress = undefined;
-		rocket = false;
 		bomb = false;
 		fieldPress = undefined;
 		menu = emptyMenu();
@@ -165,7 +164,8 @@ export const createInput = function (
 		keys.add(event.code);
 		if (movementKeys.has(event.code)) waypoint = undefined;
 		if (event.repeat) return;
-		if (event.code === 'KeyQ') rocket = true;
+		const upgrade = upgradeKeys.indexOf(event.code);
+		if (upgrade >= 0) menu.upgrade = upgrade;
 		if (event.code === 'Space') bomb = true;
 		if (event.code === 'Escape' || event.code === 'KeyP') menu.pause = true;
 		if (event.code === 'Enter') menu.confirm = true;
@@ -226,9 +226,8 @@ export const createInput = function (
 			menu.redeploy ||= !!justPressed(2);
 			menu.wall ||= !!justPressed(3);
 			menu.pressure ||= !!justPressed(4);
-			rocket ||= !!justPressed(5);
-			bomb ||= !!justPressed(6);
-			focusPressed ||= !!justPressed(7);
+			bomb ||= !!justPressed(5);
+			focusPressed ||= !!justPressed(6);
 		}
 		lastPads = current;
 		return pad;
@@ -276,21 +275,19 @@ export const createInput = function (
 			}
 			const focusOrder = clearFocus ? 'clear' : selection;
 			const flight: FlightActions = focusOrder === undefined
-				? { move, rocket, bomb } : { move, focus: focusOrder, rocket, bomb };
+				? { move, bomb } : { move, focus: focusOrder, bomb };
 			clearFocus = false;
 			focusPressed = false;
-			rocket = false;
 			bomb = false;
 			const pressed = menu;
 			menu = emptyMenu();
 			return { flight, menu: pressed, waypoint, cursor };
 		},
 		clearFocus: function () { touch(); clearFocus = true; },
-		fire: function (kind: WeaponPress, pointer: string) {
+		fireBomb: function (pointer: string) {
 			if (pointer === 'touch' || pointer === 'pen') touch();
 			else if (pointer === 'mouse') setMode('mouse');
-			if (kind === 'rocket') rocket = true;
-			else bomb = true;
+			bomb = true;
 		},
 		reset: function () {
 			clear();

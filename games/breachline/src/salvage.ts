@@ -1,15 +1,13 @@
-import { createRandom } from './field';
+import { ARSENAL, CLOCK, createRandom } from './field';
 import type { Point } from './field';
-
-export type SpecialWeapon = 'rocket' | 'bomb';
+import type { MountKind } from './weapons';
 
 export const SALVAGE = {
 	dropChance: 0.18,
 	maxKillsBetweenDrops: 8,
 	pickupRadius: 6.5,
 	lifetime: 24,
-	firstCost: 5,
-	secondCost: 15,
+	firstCost: 3,
 	color: 0xffe782,
 } as const;
 
@@ -17,17 +15,84 @@ export interface SalvageCache extends Point {
 	readonly expiresAt: number;
 }
 
-export const createSalvage = function () {
+const UPGRADES = [
+	{ id: 'add-cannon', kind: 'mount', family: 'cannon', title: 'Machine gun', detail: 'Add an autofiring side mount' },
+	{ id: 'add-rocket', kind: 'mount', family: 'rocket', title: 'Rocket launcher', detail: 'Add an automatic side launcher' },
+	{ id: 'add-laser', kind: 'mount', family: 'laser', title: 'Laser emitter', detail: 'Add a sweeping beam mount' },
+	{ id: 'cannonRate', kind: 'stat', family: 'cannon', title: 'Gun fire rate', detail: '+25% base fire rate for every gun' },
+	{ id: 'cannonPower', kind: 'stat', family: 'cannon', title: 'Gun power', detail: '+50% base damage per round' },
+	{ id: 'rocketRate', kind: 'stat', family: 'rocket', title: 'Rocket fire rate', detail: '+25% base launch rate per mount' },
+	{ id: 'rocketRadius', kind: 'stat', family: 'rocket', title: 'Rocket blast radius', detail: '+1.25 m to every rocket blast' },
+	{ id: 'rocketCount', kind: 'stat', family: 'rocket', title: 'Extra rocket', detail: '+1 rocket per launcher each volley' },
+	{ id: 'laserRadius', kind: 'stat', family: 'laser', title: 'Laser width', detail: '+0.65 m to the impact radius' },
+	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second' },
+	{ id: 'bomb', kind: 'utility', title: 'Bomb run', detail: 'Unlock the manual bombing pass' },
+] as const;
+
+export type Upgrade = (typeof UPGRADES)[number];
+export type UpgradeId = Upgrade['id'];
+export type WeaponRanks = Record<Extract<Upgrade, { kind: 'stat' }>['id'], number>;
+
+interface Salvage {
+	balance: number;
+	collectedAt: number;
+	level: number;
+	offers: readonly Upgrade[];
+	bombUnlocked: boolean;
+	ranks: WeaponRanks;
+}
+
+export const createSalvage = function (): Salvage {
 	return {
 		balance: 0,
 		collectedAt: -Infinity,
-		unlocked: { rocket: false, bomb: false },
+		level: 0,
+		offers: [],
+		bombUnlocked: false,
+		ranks: { cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0, laserRadius: 0, laserPower: 0 },
 	};
 };
 
-export const nextUnlockCost = function ({ unlocked }: ReturnType<typeof createSalvage>) {
-	if (unlocked.rocket && unlocked.bomb) return undefined;
-	return unlocked.rocket || unlocked.bomb ? SALVAGE.secondCost : SALVAGE.firstCost;
+export const upgradeCost = function (level: number) {
+	return SALVAGE.firstCost + level;
+};
+
+export const offerUpgrades = function (salvage: Salvage, mounts: readonly { kind: MountKind }[], random: () => number) {
+	if (salvage.offers.length > 0 || salvage.balance < upgradeCost(salvage.level)) return;
+	const available = UPGRADES.filter(function (upgrade) {
+		if (upgrade.kind === 'utility') return !salvage.bombUnlocked;
+		return upgrade.kind === 'mount' || mounts.some(({ kind }) => kind === upgrade.family);
+	});
+	const offers: Upgrade[] = [];
+	for (let i = 0; i < 3; i++) {
+		const [choice] = available.splice(Math.floor(random() * available.length), 1);
+		if (choice) offers.push(choice);
+	}
+	salvage.offers = offers;
+};
+
+export const machineGunCadence = function (ranks: WeaponRanks) {
+	return ARSENAL.cannon.cadenceTicks * CLOCK.step / (1 + ranks.cannonRate * 0.25);
+};
+
+export const machineGunPower = function (ranks: WeaponRanks) {
+	return 1 + ranks.cannonPower * 0.5;
+};
+
+export const rocketCadence = function (ranks: WeaponRanks) {
+	return ARSENAL.rocket.cooldown / (1 + ranks.rocketRate * 0.25);
+};
+
+export const rocketRadius = function (ranks: WeaponRanks) {
+	return ARSENAL.rocket.radius + ranks.rocketRadius * 1.25;
+};
+
+export const laserRadius = function (ranks: WeaponRanks) {
+	return ARSENAL.laser.radius + ranks.laserRadius * 0.65;
+};
+
+export const laserPower = function (ranks: WeaponRanks) {
+	return 1 + ranks.laserPower * 0.35;
 };
 
 export const createSalvageRoll = function () {

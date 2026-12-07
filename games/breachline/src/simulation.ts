@@ -4,15 +4,20 @@ import { createPhysics2DPlugin, createRigidBody, physics2DSystems } from 'ecspre
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, BREACH_TARGET, BURROW, CANNON_MOUNTS, CLOCK, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
+	ARSENAL, BURROW, CLOCK, FIELD, WALL, clamp, createRandom, distanceSquared, inFireRange, mix, mountPitch, rigHeight, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
 import { burrowPhase, createBurrows } from './burrows';
 import type { Burrow } from './burrows';
 import { createWall } from './wall';
 import type { WallState } from './wall';
-import { createSalvage, createSalvageRoll, nextUnlockCost, SALVAGE } from './salvage';
-import type { SalvageCache, SpecialWeapon } from './salvage';
+import {
+	createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower, offerUpgrades, rocketCadence,
+	rocketRadius, SALVAGE, upgradeCost,
+} from './salvage';
+import type { SalvageCache, UpgradeId } from './salvage';
+import { aimFrom, createMount } from './weapons';
+import type { Mount } from './weapons';
 
 type Outcome = 'active' | 'saved' | 'lost';
 
@@ -22,6 +27,7 @@ interface SwarmUnit {
 	speed: number;
 	phase: number;
 	size: number;
+	health: number;
 	banked: number;
 	gone: boolean;
 	targetSection: number;
@@ -37,13 +43,16 @@ interface WallPiece {
 const layers = defineCollisionLayers({ swarm: ['swarm', 'barrier'], barrier: ['swarm'] });
 
 interface Drop {
-	kind: SpecialWeapon;
+	kind: 'rocket' | 'bomb';
 	fromX: number;
+	fromY: number;
 	fromZ: number;
 	x: number;
 	z: number;
 	departure: number;
 	impact: number;
+	radius: number;
+	burrowDamage: number;
 }
 
 export type Effect = (CannonEffect | { kind: 'rocket' | 'bomb' | 'leak' }) & {
@@ -63,13 +72,6 @@ interface CannonEffect {
 	auxiliary: boolean;
 }
 
-interface CannonMount {
-	readonly layout: (typeof CANNON_MOUNTS)[number];
-	yaw: number;
-	range: number;
-	ticksUntilShot: number;
-}
-
 interface Rig {
 	x: number;
 	z: number;
@@ -77,8 +79,7 @@ interface Rig {
 	vz: number;
 	yaw: number;
 	bank: number;
-	mounts: readonly CannonMount[];
-	rocketReady: number;
+	mounts: Mount[];
 	bombReady: number;
 	passEnd: number;
 	passYaw: number;
@@ -96,7 +97,6 @@ interface Session {
 	action: FlightActions;
 	focus: Point | undefined;
 	pendingFocus: (Point | 'clear')[];
-	pendingRocket: boolean;
 	pendingBomb: boolean;
 	burrows: readonly Burrow[];
 	neutralized: number;
@@ -110,13 +110,7 @@ const newSession = function (): Session {
 	const x = -15;
 	const z = 18;
 	const yaw = Math.PI;
-	const mounts = CANNON_MOUNTS.map(function (layout, index) {
-		const dx = BREACH_TARGET.x - x - Math.cos(yaw) * layout.x;
-		const dz = BREACH_TARGET.z - z + Math.sin(yaw) * layout.x;
-		// Spread the mounts evenly across one firing cycle, with the first mount ready immediately.
-		const ticksUntilShot = Math.floor(index * ARSENAL.cannon.cadenceTicks / CANNON_MOUNTS.length);
-		return { layout, yaw: aimYaw(dx, dz), range: Math.hypot(dx, dz), ticksUntilShot };
-	});
+	const mounts = [createMount('cannon', 0, { x, z, yaw }, CLOCK.step)];
 	return {
 		wall: createWall(),
 		elapsed: 0,
@@ -124,13 +118,12 @@ const newSession = function (): Session {
 		outcome: 'active',
 		rig: {
 			x, z, vx: 0, vz: 0, yaw, bank: 0, mounts,
-			rocketReady: 0, bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
+			bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
 		},
 		salvage: createSalvage(),
-		action: { move: { x: 0, z: 0 }, rocket: false, bomb: false },
+		action: { move: { x: 0, z: 0 }, bomb: false },
 		focus: undefined,
 		pendingFocus: [],
-		pendingRocket: false,
 		pendingBomb: false,
 		burrows: createBurrows(),
 		neutralized: 0,
@@ -168,6 +161,7 @@ const enemyComponents = function (rng: () => number, elapsed: number, point: Poi
 			speed: 12.4 + rng() * 6.3,
 			phase: rng() * 2 * Math.PI,
 			size,
+			health: size >= 1.15 ? 2 : size >= 1.06 ? 1.5 : 1,
 			banked: 0,
 			gone: false,
 			targetSection: Math.floor((x + FIELD.halfWidth) / WALL.sectionWidth),
@@ -332,7 +326,9 @@ const addEffect = function (
 	session.effects.push({ kind, fromX, fromZ, x, z, born: session.elapsed, life, strength });
 };
 
-const takeOut = function (ecs: GameWorld, session: Session, x: number, z: number, radius: number, ids: number[]): number {
+const damageSwarm = function (
+	ecs: GameWorld, session: Session, x: number, z: number, radius: number, damage: number, ids: number[],
+): number {
 	ids.length = 0;
 	ecs.getResource('spatialIndex').queryRadiusInto(x, z, radius, ids);
 	let removed = 0;
@@ -341,9 +337,13 @@ const takeOut = function (ecs: GameWorld, session: Session, x: number, z: number
 		const unit = target?.components.swarm;
 		const position = target?.components.localTransform;
 		if (!unit || unit.gone || !position) continue;
+		if ((position.x - x) ** 2 + (position.y - z) ** 2 > radius ** 2) continue;
+		unit.health -= damage;
+		ecs.markChanged(id, 'swarm');
+		if (unit.health > 1e-9) continue;
 		unit.gone = true; // Removal flushes after this fixed phase, so hits cannot count the same unit twice.
 		ecs.commands.removeEntity(id);
-		if (nextUnlockCost(session.salvage) !== undefined && ecs.getResource('salvageDrops').roll()) {
+		if (ecs.getResource('salvageDrops').roll()) {
 			ecs.commands.spawn({
 				salvageCache: { x: position.x, z: position.y, expiresAt: session.elapsed + SALVAGE.lifetime },
 			});
@@ -361,9 +361,8 @@ const registerSalvage = function (world: GameWorld) {
 		.setProcess(({ ecs, queries, resources: { session } }) => {
 			if (session.outcome !== 'active') return;
 			const { rig, elapsed, salvage } = session;
-			const fullyArmed = nextUnlockCost(salvage) === undefined;
 			for (const { id, components: { salvageCache } } of queries.caches) {
-				if (!fullyArmed && elapsed < salvageCache.expiresAt) {
+				if (elapsed < salvageCache.expiresAt) {
 					if (distanceSquared(rig, salvageCache) > SALVAGE.pickupRadius ** 2) continue;
 					salvage.balance++;
 					salvage.collectedAt = elapsed;
@@ -371,17 +370,6 @@ const registerSalvage = function (world: GameWorld) {
 				ecs.commands.removeEntity(id);
 			}
 		});
-};
-
-const canFireOnPress = function (salvage: Session['salvage'], weapon: SpecialWeapon) {
-	if (salvage.unlocked[weapon]) return true;
-	const cost = nextUnlockCost(salvage);
-	if (cost !== undefined && salvage.balance >= cost) {
-		salvage.balance -= cost;
-		salvage.unlocked[weapon] = true;
-	}
-	// Installing never fires the weapon. The player can choose when to use it.
-	return false;
 };
 
 const damageBurrows = function (session: Session, point: Point, radius: number, damage: number) {
@@ -416,18 +404,17 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 	const spreadRng = createRandom(0x621d3e1b);
 	const minSpreadCos = Math.cos(ARSENAL.cannon.spreadHalfAngle);
 	const fireCannon = function (
-		ecs: GameWorld, session: Session, mount: CannonMount, pivotX: number, pivotZ: number, focused: boolean,
+		ecs: GameWorld, session: Session, mount: Mount, pivot: Point, pivotY: number, focused: boolean,
 	) {
-		const { layout, range, yaw } = mount;
-		const pivotY = rigHeight(session.elapsed) + layout.height;
-		const pitch = cannonPitch(pivotY, range);
+		const { range, yaw, barrel } = mount;
+		const pitch = mountPitch(pivotY, range, ARSENAL.cannon.impactHeight);
 		const sinYaw = Math.sin(yaw);
 		const cosYaw = Math.cos(yaw);
 		const sinPitch = Math.sin(pitch);
 		const cosPitch = Math.cos(pitch);
-		const fromX = pivotX + sinYaw * cosPitch * layout.barrel;
-		const fromY = pivotY - sinPitch * layout.barrel;
-		const fromZ = pivotZ + cosYaw * cosPitch * layout.barrel;
+		const fromX = pivot.x + sinYaw * cosPitch * barrel;
+		const fromY = pivotY - sinPitch * barrel;
+		const fromZ = pivot.z + cosYaw * cosPitch * barrel;
 		// Sample uniformly over the solid angle around the barrel's forward axis.
 		const forward = mix(1, minSpreadCos, spreadRng());
 		const offAxis = Math.sqrt(1 - forward * forward);
@@ -445,15 +432,44 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		const z = fromZ + dirZ * travel;
 		let count = 0;
 		if (groundTravel <= ARSENAL.cannon.maxTravel) {
-			const { radius, burrowDamage } = ARSENAL.cannon;
-			count = takeOut(ecs, session, x, z, radius, hits);
+			const { radius, damage, burrowDamage } = ARSENAL.cannon;
+			const power = machineGunPower(session.salvage.ranks);
+			count = damageSwarm(ecs, session, x, z, radius, damage * power, hits);
 			// Automatic fire can intercept a stream without collapsing the source by accident.
-			if (focused) damageBurrows(session, { x, z }, radius, burrowDamage);
+			if (focused) damageBurrows(session, { x, z }, radius, burrowDamage * power);
 		}
 		session.effects.push({
 			kind: 'cannon', fromX, fromY, fromZ, x, y, z, born: session.elapsed, life: 0.115,
-			strength: count, auxiliary: layout.auxiliary,
+			strength: count, auxiliary: mount.x !== 0,
 		});
+	};
+	const fireRockets = function (
+		ecs: GameWorld, session: Session, mount: Mount, pivot: Point, pivotY: number, target: Point, focused: boolean,
+	) {
+		const { elapsed, salvage: { ranks } } = session;
+		const cadence = rocketCadence(ranks);
+		mount.readyAt = elapsed + cadence;
+		const count = 1 + ranks.rocketCount;
+		const radius = rocketRadius(ranks);
+		const travel = clamp(mount.range / 145, 0.2, 0.82);
+		const pitch = mountPitch(pivotY, mount.range, 0.35);
+		const forward = mount.barrel * Math.cos(pitch);
+		const sin = Math.sin(mount.yaw);
+		const cos = Math.cos(mount.yaw);
+		const fromX = pivot.x + sin * forward;
+		const fromY = pivotY - Math.sin(pitch) * mount.barrel;
+		const fromZ = pivot.z + cos * forward;
+		for (let i = 0; i < count; i++) {
+			const fan = count <= 1 ? 0 : (2 * i / (count - 1) - 1) * Math.min((count - 1) * 1.2, radius * 0.8);
+			ecs.commands.spawn({
+				drop: {
+					kind: 'rocket', fromX, fromY, fromZ, radius, burrowDamage: focused ? ARSENAL.rocket.burrowDamage : 0,
+					x: clamp(target.x + fan * cos, -FIELD.halfWidth, FIELD.halfWidth),
+					z: clamp(target.z - fan * sin, FIELD.far, FIELD.near),
+					departure: elapsed, impact: elapsed + travel,
+				},
+			});
+		}
 	};
 	world.addSystem('fly the rig and operate weapons').inPhase('fixedUpdate').setPriority(60)
 		.withResources(['session'])
@@ -462,8 +478,7 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
-			const wantsRocket = session.pendingRocket && canFireOnPress(session.salvage, 'rocket');
-			const wantsBomb = session.pendingBomb && canFireOnPress(session.salvage, 'bomb');
+			const wantsBomb = session.pendingBomb && session.salvage.bombUnlocked;
 			for (const selection of session.pendingFocus) {
 				if (selection === 'clear' || (session.focus && distanceSquared(selection, session.focus) <= ARSENAL.focusPickRadius ** 2)) {
 					session.focus = undefined;
@@ -474,7 +489,6 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			}
 			session.pendingFocus.length = 0;
 			session.pendingBomb = false;
-			session.pendingRocket = false;
 			const move = Math.hypot(action.move.x, action.move.z);
 			let directedX = action.move.x;
 			let directedZ = action.move.z;
@@ -529,39 +543,37 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
-			const turn = ARSENAL.cannon.turnSpeed * dt;
-			const rangeStep = ARSENAL.cannon.rangeSpeed * dt;
 			for (const mount of rig.mounts) {
-				const pivotX = rig.x + lateralX * mount.layout.x;
-				const pivotZ = rig.z + lateralZ * mount.layout.x;
-				if (target) {
-					const dx = target.x - pivotX;
-					const dz = target.z - pivotZ;
-					const range = Math.hypot(dx, dz);
-					if (range > 0) mount.yaw += clamp(angleDelta(mount.yaw, aimYaw(dx, dz)), -turn, turn);
-					// Traverse and ground aim both lag the target, so impacts sweep even when its range jumps.
-					mount.range += clamp(range - mount.range, -rangeStep, rangeStep);
-				}
-				if (mount.ticksUntilShot > 0) {
-					mount.ticksUntilShot--;
+				mount.beam = undefined;
+				if (!target) continue;
+				const pivot = { x: rig.x + lateralX * mount.x, z: rig.z + lateralZ * mount.x };
+				const pivotY = rigHeight(elapsed) + mount.height;
+				const aim = aimFrom(pivot, target);
+				if (mount.kind === 'rocket') {
+					mount.yaw = aim.yaw;
+					mount.range = aim.range;
+					if (elapsed + 1e-9 >= mount.readyAt) fireRockets(ecs, session, mount, pivot, pivotY, target, focus !== undefined);
 					continue;
 				}
-				if (target) fireCannon(ecs, session, mount, pivotX, pivotZ, focus !== undefined);
-				mount.ticksUntilShot = ARSENAL.cannon.cadenceTicks - 1;
-			}
-			if (wantsRocket && target && elapsed >= rig.rocketReady) {
-				rig.rocketReady = elapsed + ARSENAL.rocket.cooldown;
-				const travel = clamp(Math.hypot(target.x - rig.x, target.z - rig.z) / 145, 0.2, 0.82);
-				for (let i = 0; i < 5; i++) {
-					const fan = i - 2;
-					ecs.commands.spawn({
-						drop: {
-							kind: 'rocket', fromX: rig.x + fan * 0.62, fromZ: rig.z,
-							x: clamp(target.x + fan * 2.6 + rng() - 0.5, -FIELD.halfWidth, FIELD.halfWidth),
-							z: target.z + Math.sin(i * 2.2) * 2.9,
-							departure: elapsed + i * 0.052, impact: elapsed + travel + i * 0.073,
-						},
-					});
+				const { turnSpeed, rangeSpeed } = ARSENAL[mount.kind];
+				const turn = turnSpeed * dt;
+				const rangeStep = rangeSpeed * dt;
+				if (aim.range > 0) mount.yaw += clamp(angleDelta(mount.yaw, aim.yaw), -turn, turn);
+				// Traverse and ground aim both lag the target, so impacts sweep even when its range jumps.
+				mount.range += clamp(aim.range - mount.range, -rangeStep, rangeStep);
+				if (mount.kind === 'laser') {
+					const radius = laserRadius(session.salvage.ranks);
+					const power = laserPower(session.salvage.ranks);
+					const x = pivot.x + Math.sin(mount.yaw) * mount.range;
+					const z = pivot.z + Math.cos(mount.yaw) * mount.range;
+					mount.beam = { x, z, radius };
+					damageSwarm(ecs, session, x, z, radius, ARSENAL.laser.damagePerSecond * power * dt, hits);
+					if (focus) damageBurrows(session, mount.beam, radius, ARSENAL.laser.burrowDamagePerSecond * power * dt);
+				} else if (elapsed + 1e-9 >= mount.readyAt) {
+					fireCannon(ecs, session, mount, pivot, pivotY, focus !== undefined);
+					const cadence = machineGunCadence(session.salvage.ranks);
+					// Keep fractional ticks without allowing missed shots to bank while idle.
+					mount.readyAt = (elapsed - mount.readyAt >= CLOCK.step - 1e-9 ? elapsed : mount.readyAt) + cadence;
 				}
 			}
 			if (inPass && elapsed >= rig.nextDrop) {
@@ -572,10 +584,11 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 				const z = rig.z - Math.sin(rig.passYaw) * lateral;
 				ecs.commands.spawn({
 					drop: {
-						kind: 'bomb', fromX: x, fromZ: z,
+					kind: 'bomb', fromX: x, fromY: rigHeight(elapsed), fromZ: z,
 						x: clamp(x + rig.vx * 0.14, -FIELD.halfWidth, FIELD.halfWidth),
 						z: clamp(z + rig.vz * 0.14, FIELD.far, FIELD.near),
 						departure: elapsed, impact: elapsed + 0.43 + rng() * 0.06,
+					radius: ARSENAL.bomb.radius, burrowDamage: ARSENAL.bomb.burrowDamage,
 					},
 				});
 			}
@@ -591,9 +604,9 @@ const registerImpacts = function (world: GameWorld) {
 			if (session.outcome !== 'active') return;
 			for (const { id, components: { drop } } of queries.drops) {
 				if (session.elapsed < drop.impact) continue;
-				const { radius, burrowDamage } = ARSENAL[drop.kind];
-				const count = takeOut(ecs, session, drop.x, drop.z, radius, hits);
-				damageBurrows(session, drop, radius, burrowDamage);
+				const { radius, burrowDamage } = drop;
+				const count = damageSwarm(ecs, session, drop.x, drop.z, radius, ARSENAL[drop.kind].damage, hits);
+				if (burrowDamage > 0) damageBurrows(session, drop, radius, burrowDamage);
 				if (drop.kind === 'bomb') {
 					session.passHits += count;
 					session.bestPass = Math.max(session.bestPass, session.passHits);
@@ -624,7 +637,7 @@ const registerLift = function (world: GameWorld) {
 		});
 };
 
-export const createGame = async function (setup: FieldSetup) {
+export const createGame = async function (setup: FieldSetup, upgradeRandom = Math.random) {
 	const session = newSession();
 	const world = buildWorld(session);
 	const spawnRng = createRandom(0x9058c3a2);
@@ -649,12 +662,32 @@ export const createGame = async function (setup: FieldSetup) {
 	});
 	return {
 		step: function (dt: number, input: FlightActions) {
+			if (session.outcome !== 'active' || session.salvage.offers.length > 0) return;
 			session.action = input;
 			// Button presses survive browser frames with no fixed step.
 			if (input.focus !== undefined) session.pendingFocus.push(input.focus);
-			session.pendingRocket ||= input.rocket;
 			session.pendingBomb ||= input.bomb;
 			world.update(dt);
+			if (session.outcome === 'active') offerUpgrades(session.salvage, session.rig.mounts, upgradeRandom);
+		},
+		chooseUpgrade: function (id: UpgradeId) {
+			const { salvage, rig, elapsed } = session;
+			if (session.outcome !== 'active') return false;
+			const choice = salvage.offers.find((offer) => offer.id === id);
+			if (!choice) return false;
+			salvage.balance -= upgradeCost(salvage.level);
+			salvage.level++;
+			salvage.offers = [];
+			if (choice.kind === 'mount') {
+				const readyAt = elapsed + (choice.family === 'cannon' ? machineGunCadence(salvage.ranks) / 2 : 0);
+				rig.mounts.push(createMount(choice.family, rig.mounts.length, rig, readyAt));
+			} else if (choice.kind === 'stat') {
+				salvage.ranks[choice.id]++;
+			} else {
+				salvage.bombUnlocked = true;
+			}
+			offerUpgrades(salvage, rig.mounts, upgradeRandom);
+			return true;
 		},
 		read: function () {
 			return {
@@ -666,7 +699,6 @@ export const createGame = async function (setup: FieldSetup) {
 		},
 		discardPresses: function () {
 			session.pendingFocus.length = 0;
-			session.pendingRocket = false;
 			session.pendingBomb = false;
 		},
 		dispose: function () { return world.dispose(); },

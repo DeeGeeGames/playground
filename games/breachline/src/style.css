@@ -171,8 +171,7 @@ button:disabled { cursor: default; }
 }
 .salvage strong { margin-left: 4px; color: #fff1b7; }
 .salvage small { color: #ddd5ab; font-size: 9px; }
-.salvage[data-ready="true"] { background: #38311a; }
-.salvage[data-ready="true"] small { color: var(--salvage); }
+.salvage #loadout { color: var(--green); }
 .callout {
 	position: absolute;
 	z-index: 1;
@@ -223,6 +222,22 @@ button:disabled { cursor: default; }
 }
 .setup small { color: var(--green); font: 700 9px var(--mono); }
 .setup strong { display: block; font-size: 13px; line-height: 1.35; margin-top: 3px; white-space: nowrap; }
+.upgrades { display: grid; gap: 6px; }
+.upgrades button {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	min-height: 47px;
+	padding: 7px 10px;
+	text-align: left;
+	background: #20343b;
+}
+.upgrades button:hover, .upgrades button[data-selected="true"] { background: #304b4e; border-color: var(--green); }
+.upgrades b { padding: 4px 6px; border: 1px solid #618280; color: var(--green); font: 700 11px var(--mono); }
+.upgrades strong, .upgrades small { display: block; }
+.upgrades strong { font-size: 14px; }
+.upgrades small { margin-top: 2px; color: #bacdcb; font-size: 11px; }
+.touch-ready .upgrades b, #app[data-input="gamepad"] .upgrades b { display: none; }
 .menu-actions { display: flex; gap: 7px; }
 .primary, .secondary { min-height: 41px; padding: 6px 14px; min-width: 90px; font-size: 13px; font-weight: 760; }
 .primary { flex: 1; background: #8adbc8; color: #102831; border-color: #8adbc8; }
@@ -271,9 +286,6 @@ button:disabled { cursor: default; }
 .bombing .key { color: var(--amber); border-color: #877354; }
 .bombing .weapon-fill { background: var(--amber); }
 .weapon[data-ready="false"] { color: #a7babc; }
-.weapon[data-install="true"] { color: #fff1b7; border-color: #b29b58; background: #38311a; }
-.weapon[data-install="true"] small { color: var(--salvage); }
-.weapon[data-install="true"] .weapon-fill { background: var(--salvage); }
 .weapon[data-busy="true"] { background: #33342b; border-color: var(--amber); }
 .weapon[data-busy="true"] small { color: var(--amber); }
 
@@ -335,8 +347,7 @@ button:disabled { cursor: default; }
 }
 .touch-ready .weapon { min-height: 42px; padding: 4px 7px 5px; }
 .touch-ready .weapon .key:empty { display: none; }
-.touch-ready .weapon[data-ready="true"]:first-child { color: #e4f4ee; }
-.touch-ready .weapon[data-ready="true"]:last-child { color: #ffdcac; }
+.touch-ready .weapon[data-ready="true"] { color: #ffdcac; }
 
 @media (max-width: 780px) {
 	.hud { grid-template-columns: minmax(150px, 1.4fr) minmax(115px, 0.8fr) minmax(105px, 0.8fr) minmax(105px, 1fr) auto; gap: 12px; }
@@ -372,6 +383,7 @@ button:disabled { cursor: default; }
 	.brief { padding: 12px 16px; }
 	.brief h1 { font-size: 25px; margin: 4px 0; }
 	.brief p { margin-bottom: 8px; font-size: 12px; }
+	.upgrades button { min-height: 38px; padding-block: 4px; }
 	.setup { margin-bottom: 8px; }
 	.primary, .secondary { min-height: 34px; }
 	.menu-keys { margin-top: 6px; }

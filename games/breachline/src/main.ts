@@ -4,14 +4,14 @@ import { burrowPhase } from './burrows';
 import { createSound } from './audio';
 import { ARSENAL, BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange } from './field';
 import { createInput } from './input';
-import type { InputMode, WeaponPress } from './input';
+import type { InputMode } from './input';
 import { createGame } from './simulation';
 import { createView } from './view';
 import { drawOverview } from './overview';
-import { nextUnlockCost } from './salvage';
+import { upgradeCost } from './salvage';
 import { wallOpenings } from './wall';
 
-type Phase = 'ready' | 'active' | 'paused' | 'saved' | 'lost' | 'loading' | 'invalid';
+type Phase = 'ready' | 'active' | 'paused' | 'upgrade' | 'saved' | 'lost' | 'loading' | 'invalid';
 
 const need = function <T extends HTMLElement>(id: string, kind: { new(): T }): T {
 	const match = document.getElementById(id);
@@ -31,13 +31,13 @@ const elements = {
 	wallKey: html('wall-key'), pressureKey: html('pressure-key'),
 	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
 	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
-	rocket: button('rocket'), bomb: button('bomb'), rocketKey: html('rocket-key'), bombKey: html('bomb-key'),
+	bomb: button('bomb'), bombKey: html('bomb-key'),
 	fireButton: button('focus-fire'),
 	fireMode: html('fire-mode'),
 	burrowStatus: html('burrow-status'),
 	salvage: html('salvage'), salvageCount: html('salvage-count'), salvageHint: html('salvage-hint'),
-	rocketState: html('rocket-state'), bombState: html('bomb-state'),
-	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
+	loadout: html('loadout'), bombState: html('bomb-state'), bombMeter: html('bomb-meter'),
+	upgrades: html('upgrades'), upgradeCards: [button('upgrade-1'), button('upgrade-2'), button('upgrade-3')],
 	legend: html('legend'), callout: html('combat-callout'),
 	approachLabel: html('approach-label'), chokeLabel: html('choke-label'), liftLabel: html('lift-label'),
 	overview: need('overview', HTMLCanvasElement), wallState: html('wall-state'),
@@ -55,7 +55,7 @@ const noView = function (message: string) {
 	elements.restart.hidden = true;
 	elements.menuKeys.hidden = true;
 	elements.pause.disabled = true;
-	elements.rocket.disabled = true;
+	elements.upgrades.hidden = true;
 	elements.bomb.disabled = true;
 	elements.fireButton.disabled = true;
 	elements.fireMode.hidden = true;
@@ -89,6 +89,7 @@ const run = async function (): Promise<StopGame> {
 	let runSetup = DEFAULT_SETUP;
 	let phase: Phase = 'ready';
 	let inputMode: InputMode = 'mouse';
+	let highlightedUpgrade = 0;
 	let dirty = true;
 	let dead = false;
 	let contextLost = false;
@@ -138,17 +139,32 @@ const run = async function (): Promise<StopGame> {
 			if (event instanceof PointerEvent && event.pointerType === 'touch') event.preventDefault();
 		}, { signal });
 
+		const renderDraft = function () {
+			const { offers } = frame.session.salvage;
+			for (const [index, card] of elements.upgradeCards.entries()) {
+				const offer = offers[index];
+				card.hidden = !offer;
+				if (!offer) continue;
+				card.dataset['selected'] = String(inputMode === 'gamepad' && index === highlightedUpgrade);
+				const title = card.querySelector('strong');
+				const detail = card.querySelector('small');
+				if (title) setText(title, offer.title);
+				if (detail) setText(detail, offer.detail);
+			}
+		};
+
 		const setMenu = function () {
 			const menuOpen = phase !== 'active';
+			const drafting = phase === 'upgrade';
 			elements.app.dataset['phase'] = phase;
 			elements.menu.hidden = !menuOpen;
-			elements.setup.hidden = phase === 'loading' || phase === 'invalid';
-			elements.play.hidden = phase === 'loading' || phase === 'invalid';
+			elements.upgrades.hidden = !drafting;
+			elements.setup.hidden = drafting || phase === 'loading' || phase === 'invalid';
+			elements.play.hidden = drafting || phase === 'loading' || phase === 'invalid';
 			elements.restart.hidden = phase !== 'paused';
 			elements.pause.disabled = phase !== 'active' && phase !== 'paused';
 			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
 			if (menuOpen) {
-				elements.rocket.disabled = true;
 				elements.bomb.disabled = true;
 				elements.salvage.hidden = true;
 			}
@@ -160,7 +176,14 @@ const run = async function (): Promise<StopGame> {
 			setText(elements.wallKey, inputMode === 'gamepad' ? 'D-PAD ←' : '↻');
 			setText(elements.pressureKey, inputMode === 'gamepad' ? 'D-PAD →' : '↻');
 			if (!menuOpen) return;
-			if (phase === 'paused') {
+			if (drafting) {
+				setText(elements.menuKicker, `SALVAGE // UPGRADE ${frame.session.salvage.level + 1}`);
+				setText(elements.menuTitle, 'Pick a power-up');
+				setText(elements.menuCopy, 'Apply one upgrade and return to the field.');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'D-PAD ← → SELECT   ·   A CONFIRM'
+					: inputMode === 'mouse' ? 'CLICK OR PRESS 1 / 2 / 3' : 'TAP AN UPGRADE');
+				renderDraft();
+			} else if (phase === 'paused') {
 				setText(elements.menuKicker, 'FIELD TRIAL // PAUSED');
 				setText(elements.menuTitle, 'On hold');
 				setText(elements.menuCopy, pauseReason || 'Resume this run, or redeploy to try a different wall strength or swarm pressure.');
@@ -180,7 +203,7 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the wall');
-				setText(elements.menuCopy, 'Hold the floodgate until the lift departs. Focus your cannons on open burrows to collapse them, or let them feed the swarm. Fly over gold salvage caches from downed enemies to install rockets or a bomb run.');
+				setText(elements.menuCopy, 'Hold the floodgate until the lift departs. Focus fire to collapse open burrows, or let them feed the swarm. Fly over gold salvage from downed enemies to earn a choice of ship upgrades.');
 				setText(elements.play, 'Deploy');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   TAP FIELD TO FOCUS');
 			}
@@ -190,7 +213,6 @@ const run = async function (): Promise<StopGame> {
 			const bindings = inputMode === 'gamepad'
 				? [['L STICK', 'fly'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
 				: [['WASD / RMB', 'fly'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
-			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
 			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
 				const item = document.createElement('span');
@@ -216,10 +238,18 @@ const run = async function (): Promise<StopGame> {
 
 		const setPhase = function (value: Phase) {
 			phase = value;
+			if (value === 'upgrade') highlightedUpgrade = 0;
 			input.clear();
 			game.discardPresses();
 			dirty = true;
 			setMenu();
+		};
+
+		const pickUpgrade = function (index: number) {
+			if (phase !== 'upgrade' || contextLost || document.hidden) return;
+			const offer = frame.session.salvage.offers[index];
+			if (!offer || !game.chooseUpgrade(offer.id)) return;
+			setPhase(frame.session.salvage.offers.length ? 'upgrade' : 'active');
 		};
 
 		const resume = function () {
@@ -301,17 +331,19 @@ const run = async function (): Promise<StopGame> {
 		}, { signal });
 		elements.wall.addEventListener('click', cycleWall, { signal });
 		elements.pressure.addEventListener('click', cyclePressure, { signal });
-		const weaponButton = function (element: HTMLButtonElement, kind: WeaponPress) {
-			let pointer = '';
-			element.addEventListener('pointerdown', (event) => { pointer = event.pointerType; }, { signal });
-			element.addEventListener('click', () => {
-				element.blur();
-				if (phase === 'active' && !element.disabled) input.fire(kind, pointer);
-				pointer = '';
+		for (const [index, card] of elements.upgradeCards.entries()) {
+			card.addEventListener('click', () => {
+				card.blur();
+				pickUpgrade(index);
 			}, { signal });
-		};
-		weaponButton(elements.rocket, 'rocket');
-		weaponButton(elements.bomb, 'bomb');
+		}
+		let bombPointer = '';
+		elements.bomb.addEventListener('pointerdown', (event) => { bombPointer = event.pointerType; }, { signal });
+		elements.bomb.addEventListener('click', () => {
+			elements.bomb.blur();
+			if (phase === 'active' && !elements.bomb.disabled) input.fireBomb(bombPointer);
+			bombPointer = '';
+		}, { signal });
 		elements.fireButton.addEventListener('click', function () {
 			elements.fireButton.blur();
 			input.clearFocus();
@@ -336,21 +368,16 @@ const run = async function (): Promise<StopGame> {
 			const display = Math.ceil(seconds);
 			return `${Math.floor(display / 60)}:${String(display % 60).padStart(2, '0')}`;
 		};
-		const refreshWeapon = function (
-			element: HTMLButtonElement, label: HTMLElement, meter: HTMLElement, kind: WeaponPress, busy: boolean,
-		) {
+		const refreshBomb = function (busy: boolean) {
 			const { salvage, elapsed, rig } = frame.session;
-			const unlocked = salvage.unlocked[kind];
-			const cost = nextUnlockCost(salvage);
-			const install = !unlocked && cost !== undefined && salvage.balance >= cost;
-			const remaining = (kind === 'rocket' ? rig.rocketReady : rig.bombReady) - elapsed;
-			element.disabled = phase !== 'active' || (!install && (!unlocked || remaining > 0));
-			element.dataset['ready'] = String(unlocked && remaining <= 0);
-			element.dataset['install'] = String(install);
-			element.dataset['busy'] = String(busy);
-			setText(label, install ? 'INSTALL' : !unlocked ? 'LOCKED'
+			const unlocked = salvage.bombUnlocked;
+			const remaining = rig.bombReady - elapsed;
+			elements.bomb.disabled = phase !== 'active' || !unlocked || remaining > 0;
+			elements.bomb.dataset['ready'] = String(unlocked && remaining <= 0);
+			elements.bomb.dataset['busy'] = String(busy);
+			setText(elements.bombState, !unlocked ? 'DRAFT TO UNLOCK'
 				: busy ? 'PASS ACTIVE' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
-			meter.style.transform = `scaleX(${install ? 1 : unlocked ? clamp(1 - remaining / ARSENAL[kind].cooldown, 0, 1) : 0})`;
+			elements.bombMeter.style.transform = `scaleX(${unlocked ? clamp(1 - remaining / ARSENAL.bomb.cooldown, 0, 1) : 0})`;
 		};
 		const updateHud = function () {
 			const { session, enemies } = frame;
@@ -381,17 +408,17 @@ const run = async function (): Promise<StopGame> {
 			const pass = session.rig.passEnd > elapsed;
 			elements.callout.hidden = !pass || phase !== 'active';
 			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
-			const cost = nextUnlockCost(salvage);
-			elements.salvage.hidden = phase !== 'active' || cost === undefined;
-			if (cost !== undefined) {
-				const affordable = salvage.balance >= cost;
-				elements.salvage.dataset['ready'] = String(affordable);
-				setText(elements.salvageCount, `${salvage.balance} / ${cost}`);
-				setText(elements.salvageHint, affordable ? 'INSTALL A WEAPON'
-					: elapsed - salvage.collectedAt < 0.75 ? 'CACHE RECOVERED' : 'FLY OVER CACHES');
-			}
-			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter, 'rocket', false);
-			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter, 'bomb', pass);
+			elements.salvage.hidden = phase !== 'active';
+			setText(elements.salvageCount, `${salvage.balance} / ${upgradeCost(salvage.level)}`);
+			setText(elements.salvageHint, elapsed - salvage.collectedAt < 0.75 ? 'CACHE RECOVERED' : 'FLY OVER CACHES');
+			const counts = { cannon: 0, rocket: 0, laser: 0 };
+			for (const { kind } of rig.mounts) counts[kind]++;
+			setText(elements.loadout, [
+				`${counts.cannon} GUN${counts.cannon === 1 ? '' : 'S'}`,
+				counts.rocket ? `${counts.rocket} RKT` : '',
+				counts.laser ? `${counts.laser} LASER${counts.laser === 1 ? '' : 'S'}` : '',
+			].filter(Boolean).join(' · '));
+			refreshBomb(pass);
 		};
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {
@@ -416,7 +443,15 @@ const run = async function (): Promise<StopGame> {
 			const controls = input.sample(frame.session.rig, frame.session.focus, view.pointAt);
 			const action = controls.menu;
 			const live = phase === 'active' && !contextLost;
-			if (action.disconnected && live) pause('Controller disconnected. Reconnect, or resume with mouse and keyboard or touch.');
+			if (phase === 'upgrade') {
+				const size = frame.session.salvage.offers.length;
+				if (inputMode === 'gamepad' && size > 0 && (action.wall || action.pressure)) {
+					highlightedUpgrade = (highlightedUpgrade + (action.wall ? size - 1 : 1)) % size;
+					renderDraft();
+				}
+				if (action.upgrade !== undefined) pickUpgrade(action.upgrade);
+				else if (inputMode === 'gamepad' && action.confirm) pickUpgrade(highlightedUpgrade);
+			} else if (action.disconnected && live) pause('Controller disconnected. Reconnect, or resume with mouse and keyboard or touch.');
 			else if (action.pause) {
 				if (live) pause();
 				else confirm();
@@ -432,6 +467,7 @@ const run = async function (): Promise<StopGame> {
 					frame = game.read();
 					sound.consume(frame.session.effects);
 					if (frame.session.outcome !== 'active') setPhase(frame.session.outcome);
+					else if (frame.session.salvage.offers.length > 0) setPhase('upgrade');
 				}
 			}
 			if (phase === 'active' || phase === 'saved' && liftTime < 3.7 || dirty) {
