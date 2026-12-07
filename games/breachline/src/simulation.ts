@@ -13,7 +13,7 @@ import { createWall } from './wall';
 import type { WallState } from './wall';
 import {
 	createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower, offerUpgrades, rocketCadence,
-	rocketRadius, SALVAGE, salvagePickupRadius, upgradeCost,
+	rocketRadius, SALVAGE, salvagePickupRadius, upgradeCost, weaponRange,
 } from './salvage';
 import type { SalvageCache, UpgradeId } from './salvage';
 import { aimFrom, createMount } from './weapons';
@@ -494,12 +494,13 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
+			const range = weaponRange(session.salvage.ranks);
 			const wantsBomb = session.pendingBomb && session.salvage.bombUnlocked;
 			for (const selection of session.pendingFocus) {
 				if (selection === 'clear' || (session.focus && distanceSquared(selection, session.focus) <= ARSENAL.focusPickRadius ** 2)) {
 					session.focus = undefined;
 				} else if (Math.abs(selection.x) <= FIELD.halfWidth && selection.z >= FIELD.far && selection.z <= FIELD.near
-					&& inFireRange(rig, selection)) {
+					&& inFireRange(rig, selection, range)) {
 					session.focus = selection;
 				}
 			}
@@ -532,7 +533,7 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.z = clamp(nextZ, FIELD.flightFar, FIELD.flightNear);
 			if (nextX !== rig.x) rig.vx = 0;
 			if (nextZ !== rig.z) rig.vz = 0;
-			const focus = session.focus && inFireRange(rig, session.focus) ? session.focus : undefined;
+			const focus = session.focus && inFireRange(rig, session.focus, range) ? session.focus : undefined;
 			let target = focus;
 			if (!target) {
 				let closestThreat = Infinity;
@@ -541,7 +542,7 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 					if (swarm.gone) continue;
 					const { x, y: z } = localTransform;
 					const point = { x, z };
-					if (!inFireRange(rig, point)) continue;
+					if (!inFireRange(rig, point, range)) continue;
 					const toWall = Math.max(0, Math.abs(z) - wallHalfDepth);
 					const toLift = Math.max(0, Math.hypot(x, z - FIELD.liftZ) - 7);
 					const threat = Math.min(toWall, toLift);

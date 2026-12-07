@@ -16,6 +16,7 @@ test('salvage in the field earns a paused draft, and redeploy starts with only t
 		game.step(CLOCK.step, { ...idle, bomb: true });
 		expect(game.read().drops).toHaveLength(0);
 		expect(rig.passEnd).toBe(0);
+		rig.z = -12;
 		for (let tick = 0; tick < 660; tick++) game.step(CLOCK.step, idle);
 		expect(game.read().caches.length).toBeGreaterThan(0);
 		expect(salvage.balance).toBe(0);
@@ -96,6 +97,7 @@ test('pickup radius drafts let the starter rig collect salvage beyond its origin
 	const game = await createGame(DEFAULT_SETUP, () => 0.999);
 	try {
 		const { rig, salvage } = game.read().session;
+		rig.z = -12;
 		for (let tick = 0; tick < 660 && game.read().caches.length === 0; tick++) game.step(CLOCK.step, idle);
 		const cache = game.read().caches[0];
 		if (!cache) throw new Error('Expected a salvage drop');

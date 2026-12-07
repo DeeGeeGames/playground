@@ -3,7 +3,7 @@ import { ARSENAL, BURROW, FIELD, WALL, clamp, createRandom, distanceSquared, inF
 import type { Point } from './field';
 import { burrowPhase } from './burrows';
 import type { Burrow } from './burrows';
-import { SALVAGE } from './salvage';
+import { SALVAGE, weaponRange } from './salvage';
 import type { Effect, GameFrame } from './simulation';
 import type { Mount } from './weapons';
 
@@ -660,7 +660,8 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		) {
 			drawWall(frame.session.wall);
 			drawBurrows(frame.session.burrows, frame.session.elapsed);
-			const { elapsed, rig: state, outcome, focus } = frame.session;
+			const { elapsed, rig: state, outcome, focus, salvage } = frame.session;
+			const range = weaponRange(salvage.ranks);
 			const flying = state.passEnd > elapsed;
 			const focusZ = state.z - 18;
 			camera.position.set(state.x, Math.sin(elevation) * 157, focusZ + Math.cos(elevation) * 157);
@@ -677,10 +678,12 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			if (cursor) focusCursor.position.set(cursor.x, 0, cursor.z);
 			rangeRing.visible = play;
 			rangeRing.position.set(state.x, 0, state.z);
+			const ringScale = range / ARSENAL.fireRange;
+			rangeRing.scale.set(ringScale, 1, ringScale);
 			focusMarker.visible = play && !!focus;
 			if (focus) {
 				focusMarker.position.set(focus.x, 0, focus.z);
-				focusPaint.color.setHex(inFireRange(state, focus) ? 0xffc177 : 0x9caaaf);
+				focusPaint.color.setHex(inFireRange(state, focus, range) ? 0xffc177 : 0x9caaaf);
 			}
 			waypoint.visible = play && !!moveTo;
 			if (moveTo) waypoint.position.set(moveTo.x, 0, moveTo.z);

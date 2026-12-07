@@ -67,7 +67,7 @@ test('focused impacts collapse an open burrow, cutting off only its future reinf
 		const { session } = game.read();
 		const [first, second] = session.burrows;
 		if (!first || !second) throw new Error('Expected two burrows');
-		Object.assign(session.rig, { x: first.point.x, z: first.point.z + 25 });
+		Object.assign(session.rig, { x: first.point.x, z: first.point.z + 18 });
 		const initialHealth = first.health;
 		game.step(CLOCK.step, { ...idle, focus: first.point });
 		while (session.elapsed < first.opensAt - 0.1) game.step(CLOCK.step, idle);
@@ -78,7 +78,7 @@ test('focused impacts collapse an open burrow, cutting off only its future reinf
 		game.step(CLOCK.step, { ...idle, focus: 'clear' });
 		while (session.elapsed < first.opensAt + 3) game.step(CLOCK.step, idle);
 		expect(game.read().enemies.length).toBeGreaterThan(0);
-		session.rig.z = first.point.z - 28;
+		session.rig.z = first.point.z - 18;
 		game.step(CLOCK.step, { ...idle, focus: first.point });
 		while (session.elapsed < second.opensAt - CLOCK.step && first.collapsedAt === undefined) game.step(CLOCK.step, idle);
 		const collapsedAt = first.collapsedAt;
