@@ -291,7 +291,7 @@ button:disabled { cursor: default; }
 
 .stick-panel { display: none; }
 .touch-ready .controls-legend { display: none; }
-.touch-ready .workspace { grid-template-columns: minmax(0, 1fr) minmax(106px, 0.86fr) minmax(0, 1fr); }
+.touch-ready .workspace { grid-template-columns: minmax(0, 1.25fr) minmax(106px, 0.86fr) minmax(98px, 1fr); }
 .touch-ready .stick-panel {
 	display: flex;
 	flex-direction: column;
@@ -309,7 +309,6 @@ button:disabled { cursor: default; }
 .move-panel { grid-area: 2 / 1; }
 .fire-panel { grid-area: 2 / 3; }
 .stick, .fire-button {
-	width: min(86px, calc(100% - 12px));
 	aspect-ratio: 1;
 	border-radius: 50%;
 	display: grid;
@@ -317,13 +316,20 @@ button:disabled { cursor: default; }
 	touch-action: none;
 }
 .stick {
+	width: min(129px, calc(100% - 12px));
 	background:
 		linear-gradient(#456366, #456366) center / 1px 93% no-repeat,
 		linear-gradient(90deg, #456366, #456366) center / 93% 1px no-repeat,
 		radial-gradient(circle, #243b42 55%, #173039 56%);
 	border: 1px solid #456869;
 }
-.fire-button { background: #203d44; border-color: #6fb5a8; color: #a5e9d9; font: 780 13px var(--mono); }
+.fire-button {
+	width: min(86px, calc(100% - 12px));
+	background: #203d44;
+	border-color: #6fb5a8;
+	color: #a5e9d9;
+	font: 780 13px var(--mono);
+}
 .fire-button:enabled { background: #8adbc8; border-color: #b0f5e4; color: #102831; }
 .fire-button:disabled { opacity: 0.5; }
 .stick-thumb {
@@ -388,12 +394,13 @@ button:disabled { cursor: default; }
 	.primary, .secondary { min-height: 34px; }
 	.menu-keys { margin-top: 6px; }
 	.touch-ready .workspace {
-		grid-template-columns: 92px minmax(0, 1fr) 111px;
+		grid-template-columns: 131px minmax(0, 1fr) 111px;
 		grid-template-rows: minmax(0, 1fr) auto;
 	}
 	.touch-ready .field { grid-area: 1 / 2 / 3 / 3; border-inline: 1px solid var(--line); }
 	.touch-ready .move-panel { grid-area: 1 / 1 / 3 / 2; border-top: 0; }
 	.touch-ready .fire-panel { grid-area: 1 / 3 / 2 / 4; border-top: 0; }
 	.touch-ready .weapons { grid-area: 2 / 3 / 3 / 4; border: 0; padding: 2px 5px 8px; }
-	.touch-ready :is(.stick, .fire-button) { width: min(78px, calc(100% - 12px)); }
+	.touch-ready .stick { width: min(117px, calc(100% - 12px)); }
+	.touch-ready .fire-button { width: min(78px, calc(100% - 12px)); }
 }
