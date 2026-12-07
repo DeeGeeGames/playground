@@ -23,6 +23,8 @@ export const WALL = {
 	widenPerDamage: 0.032,
 } as const;
 
+export const BURROW = { radius: 4.4, health: 24, warningTime: 6, collapseNotice: 2.5 } as const;
+
 export const CLOCK = {
 	step: 1 / 60,
 	duration: 180,
@@ -35,10 +37,10 @@ export const ARSENAL = {
 	focusPickRadius: 3,
 	cannon: {
 		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
-		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180,
+		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180, burrowDamage: 1,
 	},
-	rocket: { cooldown: 4.5, radius: 5.1 },
-	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7 },
+	rocket: { cooldown: 4.5, radius: 5.1, burrowDamage: 6 },
+	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7, burrowDamage: 10 },
 } as const;
 
 export const BREACH_TARGET: Point = { x: 0, z: 0 };

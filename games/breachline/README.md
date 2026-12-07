@@ -14,7 +14,7 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
 
-Each burrow gives a six-second seismic warning. Amber rings mark the site on the field and overview map, and the countdown names the sector even if it is offscreen. Once open, the burrow releases a steady stream of attackers outside the floodgate, then seals. Later openings overlap.
+Each burrow gives a six-second seismic warning. Amber rings mark the site on the field and overview map, and the countdown names the sector even if it is offscreen. Once open, the burrow releases a steady stream of attackers outside the floodgate, then seals. Collapse it early with focused cannon fire, a rocket salvo, or a bombing pass. A collapse stops that site's reinforcements for the rest of the run and leaves rubble marked with an X on the overview, but enemies already out keep attacking. A focus point on the collapsed mouth clears automatically. Later openings overlap.
 
 The wall starts completely intact. Attackers damage the sections they touch; cracks and amber panels show weakening areas. The horde redirects toward these weaknesses. A destroyed section first opens a 2.35 m hole, admitting roughly one unit abreast. Physical collisions and crowd braking keep the remaining units queued outside. Attacks against the edges widen the hole and damage neighboring sections, eventually joining openings. Clearing a queue stops its attacks; the wall does not repair itself. Player weapons damage the horde, while wall damage comes from enemy contact.
 

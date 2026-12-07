@@ -61,6 +61,45 @@ test('a warned burrow starts empty and releases only a steady stream outside the
 	}
 });
 
+test('focused impacts collapse an open burrow, cutting off only its future reinforcements', async function () {
+	const game = await createGame(DEFAULT_SETUP);
+	try {
+		const { session } = game.read();
+		const [first, second] = session.burrows;
+		if (!first || !second) throw new Error('Expected two burrows');
+		Object.assign(session.rig, { x: first.point.x, z: first.point.z + 25 });
+		const initialHealth = first.health;
+		game.step(CLOCK.step, { ...idle, focus: first.point });
+		while (session.elapsed < first.opensAt - 0.1) game.step(CLOCK.step, idle);
+		expect(burrowPhase(first, session.elapsed)).toBe('warning');
+		expect(first.health).toBe(initialHealth);
+
+		session.rig.z = first.point.z - 60;
+		game.step(CLOCK.step, { ...idle, focus: 'clear' });
+		while (session.elapsed < first.opensAt + 5) game.step(CLOCK.step, idle);
+		expect(game.read().enemies.length).toBeGreaterThan(0);
+		session.rig.z = first.point.z - 28;
+		game.step(CLOCK.step, { ...idle, focus: first.point });
+		while (session.elapsed < first.opensAt + 10 && first.collapsedAt === undefined) game.step(CLOCK.step, idle);
+		const collapsedAt = first.collapsedAt;
+		if (collapsedAt === undefined) throw new Error('Focused cannons did not collapse the burrow');
+		expect(burrowPhase(first, session.elapsed)).toBe('collapsed');
+		expect(session.focus).toBeUndefined();
+		expect(game.read().enemies.length).toBeGreaterThan(0);
+
+		while (session.elapsed < second.opensAt - CLOCK.step) {
+			game.step(CLOCK.step, idle);
+			expect(game.read().enemies.every(({ components: { swarm } }) => swarm.emergedAt <= collapsedAt)).toBe(true);
+		}
+		while (session.elapsed < second.opensAt + 2) game.step(CLOCK.step, idle);
+		expect(burrowPhase(second, session.elapsed)).toBe('open');
+		expect(game.read().enemies.some(({ components: { swarm } }) => swarm.emergedAt > second.opensAt)).toBe(true);
+		expect(burrowPhase(first, first.sealsAt + 1)).toBe('collapsed');
+	} finally {
+		await game.dispose();
+	}
+});
+
 test('an intact wall takes damage before a small breach forms, queues traffic, and widens under attack', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {

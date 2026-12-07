@@ -31,6 +31,16 @@ export const drawOverview = function (
 		const bx = x(burrow.point.x);
 		const by = z(burrow.point.z);
 		context.beginPath();
+		if (phase === 'collapsed') {
+			context.moveTo(bx - 4, by - 4);
+			context.lineTo(bx + 4, by + 4);
+			context.moveTo(bx + 4, by - 4);
+			context.lineTo(bx - 4, by + 4);
+			context.lineWidth = 2;
+			context.strokeStyle = '#9d9687';
+			context.stroke();
+			continue;
+		}
 		context.arc(bx, by, 6, 0, Math.PI * 2);
 		context.fillStyle = '#172229';
 		context.fill();

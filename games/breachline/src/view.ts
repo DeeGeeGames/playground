@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARSENAL, CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth } from './field';
+import { ARSENAL, BURROW, CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth } from './field';
 import type { Point } from './field';
 import { burrowPhase } from './burrows';
 import type { Burrow } from './burrows';
@@ -116,6 +116,10 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	const burrowInterior = flatMaterial(0x12191a);
 	const burrowEdge = flatMaterial(0x77604c);
 	const fracture = flatMaterial(0x38291f);
+	const rubbleStone = litMaterial(0x826a53);
+	const rubbleSoil = flatMaterial(0x685140);
+	const burrowHealth = flatMaterial(0xffa16c);
+	const healthWidth = 7;
 	const burrowModels = new Map<number, ReturnType<typeof makeBurrow>>();
 	function makeBurrow(burrow: Burrow) {
 		const group = new THREE.Group();
@@ -123,9 +127,10 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		scene.add(group);
 		const opening = new THREE.Group();
 		const signs = new THREE.Group();
-		group.add(opening, signs);
+		const rubble = new THREE.Group();
+		group.add(opening, signs, rubble);
 
-		disk(opening, burrowInterior, 4.4, 0.084, 11).scale.y = 0.78;
+		disk(opening, burrowInterior, BURROW.radius, 0.084, 11).scale.y = 0.78;
 		ring(opening, burrowEdge, 4.25, 4.84, 0.087, 11).scale.y = 0.8;
 		disk(signs, fracture, 2.7, 0.085, 9).scale.y = 0.21;
 		const ping = ring(signs, flatMaterial(0xffcc77, { transparent: true, depthWrite: false }), 6.1, 6.46, 0.14, 48);
@@ -138,7 +143,20 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const rock = block(opening, burrowEdge, x * 4.8, 0.18, z * 3.78, 0.7 + random() * 1.3, 0.37, 0.8);
 			rock.rotation.y = angle;
 		}
-		return { group, opening, signs, ping };
+		disk(rubble, rubbleSoil, 4.7, 0.093, 11).scale.y = 0.83;
+		for (let index = 0; index < 13; index++) {
+			const angle = index * 2.4;
+			const offset = Math.sqrt(index / 13) * 4;
+			const rock = block(rubble, rubbleStone, Math.sin(angle) * offset, 0.29, Math.cos(angle) * offset * 0.78,
+				1.1 + random(), 0.45 + random() * 0.65, 0.9 + random());
+			rock.rotation.set(random() * 0.6 - 0.3, angle, random() * 0.6 - 0.3);
+		}
+		const dust = ring(group, flatMaterial(0xc6a27c, { transparent: true, depthWrite: false }), 2.3, 4.4, 0.25, 12);
+		const health = new THREE.Group();
+		group.add(health);
+		mark(health, burrowInterior, 0, -5.2, healthWidth + 0.4, 1.05, 0, 0.13);
+		const fill = mark(health, burrowHealth, 0, -5.2, healthWidth, 0.68, 0, 0.16);
+		return { group, opening, signs, ping, rubble, dust, health, fill };
 	}
 
 	const drawBurrows = function (burrows: readonly Burrow[], elapsed: number) {
@@ -153,12 +171,25 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			model.group.visible = phase !== undefined;
 			model.signs.visible = phase === 'warning';
 			model.opening.visible = phase === 'open';
+			model.rubble.visible = phase === 'collapsed';
+			model.dust.visible = false;
+			model.health.visible = phase === 'open' && burrow.health < BURROW.health;
 			if (phase === 'warning') {
 				const pulse = ((elapsed - burrow.opensAt) % 1 + 1) % 1;
 				model.ping.scale.setScalar(0.95 + pulse * 0.45);
 				model.ping.material.opacity = 0.94 - pulse * 0.55;
 			} else if (phase === 'open') {
 				model.opening.scale.setScalar(0.45 + smooth((elapsed - burrow.opensAt) / 0.45) * 0.55);
+				model.fill.scale.x = healthWidth * burrow.health / BURROW.health;
+				model.fill.position.x = (model.fill.scale.x - healthWidth) / 2;
+			} else if (burrow.collapsedAt !== undefined) {
+				const age = elapsed - burrow.collapsedAt;
+				model.rubble.scale.y = mix(1.7, 1, smooth(age / 0.3));
+				model.dust.visible = age < 0.65;
+				if (model.dust.visible) {
+					model.dust.scale.setScalar(1 + age * 1.9);
+					model.dust.material.opacity = 0.53 * (1 - age / 0.65);
+				}
 			}
 		}
 	};

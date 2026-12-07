@@ -152,7 +152,8 @@ button:disabled { cursor: default; }
 	font: 700 11px var(--mono);
 	pointer-events: none;
 }
-.burrow-status[data-warning="true"] { color: var(--amber); border-color: var(--amber); }
+.burrow-status[data-state="warning"] { color: var(--amber); border-color: var(--amber); }
+.burrow-status[data-state="collapsed"] { color: var(--green); border-color: var(--green); }
 .callout {
 	position: absolute;
 	z-index: 1;
