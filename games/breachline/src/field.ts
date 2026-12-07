@@ -26,12 +26,13 @@ export const WALL = {
 export const CLOCK = {
 	step: 1 / 60,
 	duration: 180,
-	openingSwarm: 160,
 	baseHull: 100,
 	damagePerLeak: 0.145,
 } as const;
 
 export const ARSENAL = {
+	fireRange: 42,
+	focusPickRadius: 3,
 	cannon: {
 		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
 		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180,
@@ -76,13 +77,21 @@ export interface FieldSetup {
 export interface FlightActions {
 	readonly move: Point;
 	readonly aim: Point;
-	readonly focusFire: boolean;
+	readonly focus?: Point | 'clear';
 	readonly rocket: boolean;
 	readonly bomb: boolean;
 }
 
 export const START_AIM: Point = { x: 0, z: -22 };
 export const DEFAULT_SETUP: FieldSetup = { wall: WALL_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };
+
+export const distanceSquared = function (a: Point, b: Point): number {
+	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+};
+
+export const inFireRange = function (rig: Point, target: Point): boolean {
+	return distanceSquared(rig, target) <= ARSENAL.fireRange ** 2;
+};
 
 export const clamp = function (value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, mix, rigHeight } from './field';
+import { ARSENAL, CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth } from './field';
 import type { Point } from './field';
+import { burrowPhase } from './burrows';
+import type { Burrow } from './burrows';
 import type { Effect, GameFrame } from './simulation';
 
 type Material = THREE.Material;
@@ -109,6 +111,56 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		mesh.position.y = y;
 		parent.add(mesh);
 		return mesh;
+	};
+
+	const burrowInterior = flatMaterial(0x12191a);
+	const burrowEdge = flatMaterial(0x77604c);
+	const fracture = flatMaterial(0x38291f);
+	const burrowModels = new Map<number, ReturnType<typeof makeBurrow>>();
+	function makeBurrow(burrow: Burrow) {
+		const group = new THREE.Group();
+		group.position.set(burrow.point.x, 0, burrow.point.z);
+		scene.add(group);
+		const opening = new THREE.Group();
+		const signs = new THREE.Group();
+		group.add(opening, signs);
+
+		disk(opening, burrowInterior, 4.4, 0.084, 11).scale.y = 0.78;
+		ring(opening, burrowEdge, 4.25, 4.84, 0.087, 11).scale.y = 0.8;
+		disk(signs, fracture, 2.7, 0.085, 9).scale.y = 0.21;
+		const ping = ring(signs, flatMaterial(0xffcc77, { transparent: true, depthWrite: false }), 6.1, 6.46, 0.14, 48);
+		const random = createRandom(1237 + burrow.id);
+		for (let index = 0; index < 11; index++) {
+			const angle = index * Math.PI * 2 / 11;
+			const x = Math.sin(angle);
+			const z = Math.cos(angle);
+			mark(signs, fracture, x * 3.4, z * 2.9, 0.24, 1.6 + random() * 2.8, angle + 0.38, 0.1);
+			const rock = block(opening, burrowEdge, x * 4.8, 0.18, z * 3.78, 0.7 + random() * 1.3, 0.37, 0.8);
+			rock.rotation.y = angle;
+		}
+		return { group, opening, signs, ping };
+	}
+
+	const drawBurrows = function (burrows: readonly Burrow[], elapsed: number) {
+		for (const burrow of burrows) {
+			const phase = burrowPhase(burrow, elapsed);
+			let model = burrowModels.get(burrow.id);
+			if (!model && phase) {
+				model = makeBurrow(burrow);
+				burrowModels.set(burrow.id, model);
+			}
+			if (!model) continue;
+			model.group.visible = phase !== undefined;
+			model.signs.visible = phase === 'warning';
+			model.opening.visible = phase === 'open';
+			if (phase === 'warning') {
+				const pulse = ((elapsed - burrow.opensAt) % 1 + 1) % 1;
+				model.ping.scale.setScalar(0.95 + pulse * 0.45);
+				model.ping.material.opacity = 0.94 - pulse * 0.55;
+			} else if (phase === 'open') {
+				model.opening.scale.setScalar(0.45 + smooth((elapsed - burrow.opensAt) / 0.45) * 0.55);
+			}
+		}
 	};
 
 	const span = FIELD.near - FIELD.far;
@@ -281,6 +333,20 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		mark(reticle, aimPaint, side * 2.67, 0, 0.91, 0.18, 0, 0.143).renderOrder = 6;
 		mark(reticle, aimPaint, 0, side * 2.67, 0.18, 0.91, 0, 0.143).renderOrder = 6;
 	}
+	const rangeRing = new THREE.Group();
+	ring(rangeRing, flatMaterial(0x8de4d9, { transparent: true, opacity: 0.43, depthWrite: false }),
+		ARSENAL.fireRange - 0.17, ARSENAL.fireRange + 0.17, 0.13, 96);
+	scene.add(rangeRing);
+	const focusMarker = new THREE.Group();
+	const focusPaint = flatMaterial(0xffc177, { depthTest: false, depthWrite: false });
+	ring(focusMarker, aimOutline, 2.4, 3.3, 0.15, 4).renderOrder = 7;
+	ring(focusMarker, focusPaint, 2.61, 3.09, 0.16, 4).renderOrder = 8;
+	disk(focusMarker, focusPaint, 0.24, 0.16, 14).renderOrder = 8;
+	scene.add(focusMarker);
+	const focusCursor = new THREE.Group();
+	ring(focusCursor, aimOutline, 2.25, 3.16, 0.15, 4).renderOrder = 7;
+	ring(focusCursor, flatMaterial(0xfce3b9, { depthTest: false, depthWrite: false }), 2.48, 2.95, 0.16, 4).renderOrder = 8;
+	scene.add(focusCursor);
 	const waypoint = new THREE.Group();
 	ring(waypoint, teal, 0.87, 1.09, 0.1, 16);
 	ring(waypoint, teal, 1.49, 1.65, 0.1, 16);
@@ -375,11 +441,12 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const z = localTransform.y;
 			const yaw = swarm.banked;
 			const scale = swarm.size;
-			const height = 0.7 + Math.sin(frame.session.elapsed * (10 + scale) + swarm.phase) * 0.18;
+			const height = (0.7 + Math.sin(frame.session.elapsed * (10 + scale) + swarm.phase) * 0.18)
+				* smooth((frame.session.elapsed - swarm.emergedAt) / 0.24);
 			const color = swarm.phase < 2.1 ? 0xc85c40 : swarm.phase < 4.9 ? 0xa14639 : 0xe68c55;
 			stamp(bodies, count, x, height * 0.53, z, 1.23 * scale, height, 1.94 * scale, yaw, 1, color);
 			stamp(heads, count, x + Math.sin(yaw) * 0.61, height * 0.85, z + Math.cos(yaw) * 0.61,
-				0.53 * scale, 0.22, 0.54 * scale, yaw, 1, 0xffad6e);
+				0.53 * scale, 0.3 * height, 0.54 * scale, yaw, 1, 0xffad6e);
 			count++;
 		}
 		flush(bodies, count);
@@ -483,10 +550,11 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			return { left: (projected.x + 1) * viewWidth / 2, top: (1 - projected.y) * viewHeight / 2 };
 		},
 		draw: function (
-			frame: GameFrame, aim: Point, moveTo: Point | undefined, play: boolean, liftTime: number,
+			frame: GameFrame, aim: Point, moveTo: Point | undefined, cursor: Point | undefined, play: boolean, liftTime: number,
 		) {
 			drawWall(frame.session.wall);
-			const { elapsed, rig: state, outcome } = frame.session;
+			drawBurrows(frame.session.burrows, frame.session.elapsed);
+			const { elapsed, rig: state, outcome, focus } = frame.session;
 			const flying = state.passEnd > elapsed;
 			const focusZ = state.z - 18;
 			camera.position.set(state.x, Math.sin(elevation) * 157, focusZ + Math.cos(elevation) * 157);
@@ -506,7 +574,16 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			for (const engine of engines) engine.scale.y = flying ? 1.68 : 0.88 + Math.sin(elapsed * 19) * 0.22;
 			reticle.position.set(aim.x, 0.06, aim.z);
 			reticle.scale.setScalar(state.bombReady <= elapsed ? 1 : 0.92);
-			reticle.visible = play;
+			reticle.visible = play && (!focus || distanceSquared(focus, aim) > ARSENAL.focusPickRadius ** 2);
+			focusCursor.visible = play && cursor !== undefined && (!focus || distanceSquared(focus, cursor) > ARSENAL.focusPickRadius ** 2);
+			if (cursor) focusCursor.position.set(cursor.x, 0, cursor.z);
+			rangeRing.visible = play;
+			rangeRing.position.set(state.x, 0, state.z);
+			focusMarker.visible = play && !!focus;
+			if (focus) {
+				focusMarker.position.set(focus.x, 0, focus.z);
+				focusPaint.color.setHex(inFireRange(state, focus) ? 0xffc177 : 0x9caaaf);
+			}
 			waypoint.visible = play && !!moveTo;
 			if (moveTo) waypoint.position.set(moveTo.x, 0, moveTo.z);
 			transport.position.y = outcome === 'saved' ? Math.min(29, liftTime * liftTime * 2.8) : 0;

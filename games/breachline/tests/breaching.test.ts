@@ -1,16 +1,24 @@
 import { expect, test } from 'bun:test';
+import { burrowPhase } from '../src/burrows';
 import { CLOCK, DEFAULT_SETUP, FIELD, WALL } from '../src/field';
 import { createGame } from '../src/simulation';
 import type { Game } from '../src/simulation';
 
-const idle = { aim: { x: 0, z: -20 }, move: { x: 0, z: 0 }, focusFire: false, rocket: false, bomb: false };
+const idle = { aim: { x: 0, z: -20 }, move: { x: 0, z: 0 }, rocket: false, bomb: false };
 
 const arrangeAttack = function (game: Game) {
-	const { enemies, session } = game.read();
-	for (const [index, enemy] of enemies.entries()) {
-		enemy.components.swarm.gone = true;
-		Object.assign(enemy.components.localTransform, { x: -130 + index % 40 * 3, y: -140 - Math.floor(index / 40) * 3 });
+	const { session } = game.read();
+	for (const mount of session.rig.mounts) mount.ticksUntilShot = 100000;
+	for (let tick = 0; tick < 60 * 16 && game.read().enemies.length < 24; tick++) {
+		game.step(CLOCK.step, idle);
+		for (const [index, { components: { swarm, localTransform } }] of game.read().enemies.entries()) {
+			if (swarm.gone) continue;
+			swarm.gone = true;
+			Object.assign(localTransform, { x: -130 + index * 3, y: -140 });
+		}
 	}
+	const { enemies } = game.read();
+	if (enemies.length < 24) throw new Error('Expected at least 24 emerged attackers');
 	const attackers = enemies.slice(0, 24);
 	for (const [index, { components: { swarm, localTransform } }] of attackers.entries()) {
 		const x = 42 + (index % 3 - 1) * 2.5;
@@ -20,9 +28,38 @@ const arrangeAttack = function (game: Game) {
 		swarm.targetSection = Math.floor((x + FIELD.halfWidth) / WALL.sectionWidth);
 		swarm.retargetAt = 0;
 	}
-	for (const mount of session.rig.mounts) mount.ticksUntilShot = 100000;
 	return attackers;
 };
+
+test('a warned burrow starts empty and releases only a steady stream outside the intact floodgate', async function () {
+	const game = await createGame(DEFAULT_SETUP);
+	try {
+		const { session } = game.read();
+		const [burrow] = session.burrows;
+		if (!burrow) throw new Error('Expected a first burrow');
+		expect(burrowPhase(burrow, 0)).toBe('warning');
+		while (session.elapsed < burrow.opensAt - 0.1) game.step(CLOCK.step, idle);
+		expect(game.read().enemies).toHaveLength(0);
+		expect(burrowPhase(burrow, session.elapsed)).toBe('warning');
+		const firstDepartures = new Map<number, number>();
+		while (session.elapsed < burrow.opensAt + 2) {
+			game.step(CLOCK.step, idle);
+			for (const { id, components: { localTransform } } of game.read().enemies) {
+				if (firstDepartures.has(id)) continue;
+				expect(burrowPhase(burrow, session.elapsed)).toBe('open');
+				expect(Math.hypot(localTransform.x - burrow.point.x, localTransform.y - burrow.point.z)).toBeLessThan(4);
+				expect(localTransform.y).toBeLessThan(-FIELD.wallDepth / 2);
+				expect([...firstDepartures.values()].at(-1)).not.toBe(session.elapsed);
+				firstDepartures.set(id, session.elapsed);
+			}
+		}
+		expect(firstDepartures.size).toBeGreaterThan(3);
+		expect(firstDepartures.size).toBeLessThanOrEqual(10);
+		expect(session.wall.sections.every(({ integrity, opening }) => integrity === 1 && opening === 0)).toBe(true);
+	} finally {
+		await game.dispose();
+	}
+});
 
 test('an intact wall takes damage before a small breach forms, queues traffic, and widens under attack', async function () {
 	const game = await createGame(DEFAULT_SETUP);

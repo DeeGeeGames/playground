@@ -8,16 +8,19 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | --- | --- | --- | --- |
 | Fly | WASD / arrows, or right-click a waypoint | Left stick | Left pad |
 | Aim a stationary bomb run | Mouse | Last flight direction | Tap the field |
-| Focus the side cannons on the nearest enemy | Hold left click | Hold right stick in any direction, click and hold it, or hold right trigger | Hold FIRE |
+| Focus all cannons on a point | Left-click inside the range ring | Aim with right stick, select with right trigger or stick click | Tap inside the range ring |
+| Return to automatic fire | Click the same point again | Release right stick and press right trigger or stick click | Tap the same point again, or tap AUTO |
 | Rockets | Q or Rockets button | Right bumper | Rockets button |
 | Bomb run | Space, or click the button and then the field | Left bumper | Bomb run button |
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
 
+Each burrow gives a six-second seismic warning. Amber rings mark the site on the field and overview map, and the countdown names the sector even if it is offscreen. Once open, the burrow releases a steady stream of attackers outside the floodgate, then seals. Later openings overlap.
+
 The wall starts completely intact. Attackers damage the sections they touch; cracks and amber panels show weakening areas. The horde redirects toward these weaknesses. A destroyed section first opens a 2.35 m hole, admitting roughly one unit abreast. Physical collisions and crowd braking keep the remaining units queued outside. Attacks against the edges widen the hole and damage neighboring sections, eventually joining openings. Clearing a queue stops its attacks; the wall does not repair itself. Player weapons damage the horde, while wall damage comes from enemy contact.
 
-Both cannon pairs automatically cover the breach nearest the rig when enemies occupy it. When it is clear, they track the live enemy closest to it. Before the first breach, they track enemies near the weakest section (or the center of an intact wall). With no enemies left, they cover that section again. Hold focus to swing the teal side guns toward the live enemy closest to your rig. Rockets strike the teal guns' selected target at launch. A quarter turn takes about one second. The four barrels fire in sequence, and each shot leaves within 5° of its barrel's current aim. Shots that don't reach the ground within range miss.
+All four cannons share a 42 m targeting radius around the rig. They engage the in-range enemy closest to either the wall or the evac lift, and hold fire when there is no target. Focus locks all four cannons to a ground point. Selecting a different in-range point moves the lock. If you fly out of range, automatic fire resumes until the point is back in range. Rockets use the same target when launched. A quarter turn takes about one second. The four barrels fire in sequence, and each shot leaves within 5° of its barrel's current aim. Shots that don't reach the ground within range miss.
 
 A bombing pass follows the rig's movement or, if stationary, the aim. Steer during the pass to change where the drops land. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.
 
-Redeploy uses the same seeded approach at the selected pressure. The shared tuning knobs live in `src/field.ts`. The game uses its own ECSpresso world and a rudimentary Three.js view. It needs no runtime downloads or nested package.
+Redeploy uses the same timed burrow sequence and seeded enemy patterns at the selected pressure. The shared tuning knobs live in `src/field.ts`. The game uses its own ECSpresso world and a rudimentary Three.js view. It needs no runtime downloads or nested package.

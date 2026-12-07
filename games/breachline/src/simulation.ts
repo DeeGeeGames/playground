@@ -4,15 +4,18 @@ import { createPhysics2DPlugin, createRigidBody, physics2DSystems } from 'ecspre
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, BREACH_TARGET, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, mix, rigHeight, smooth,
+	ARSENAL, BREACH_TARGET, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
-import { createWall, wallOpenings } from './wall';
+import { burrowPhase, createBurrows } from './burrows';
+import type { Burrow } from './burrows';
+import { createWall } from './wall';
 import type { WallState } from './wall';
 
 type Outcome = 'active' | 'saved' | 'lost';
 
 interface SwarmUnit {
+	readonly emergedAt: number;
 	lane: number;
 	speed: number;
 	phase: number;
@@ -89,10 +92,11 @@ interface Session {
 	rig: Rig;
 	aim: Point;
 	action: FlightActions;
-	pendingRocket: 'focus' | 'breach' | undefined;
+	focus: Point | undefined;
+	pendingFocus: (Point | 'clear')[];
+	pendingRocket: boolean;
 	pendingBomb: boolean;
-	spawnCredit: number;
-	spawnCount: number;
+	burrows: readonly Burrow[];
 	neutralized: number;
 	leaked: number;
 	passHits: number;
@@ -121,11 +125,12 @@ const newSession = function (): Session {
 			rocketReady: 0, bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
 		},
 		aim: START_AIM,
-		action: { move: { x: 0, z: 0 }, aim: START_AIM, focusFire: false, rocket: false, bomb: false },
-		pendingRocket: undefined,
+		action: { move: { x: 0, z: 0 }, aim: START_AIM, rocket: false, bomb: false },
+		focus: undefined,
+		pendingFocus: [],
+		pendingRocket: false,
 		pendingBomb: false,
-		spawnCredit: 0,
-		spawnCount: 0,
+		burrows: createBurrows(),
 		neutralized: 0,
 		leaked: 0,
 		passHits: 0,
@@ -146,16 +151,8 @@ const buildWorld = function (session: Session) {
 
 type GameWorld = ReturnType<typeof buildWorld>;
 
-const enemyComponents = function (
-	rng: () => number, elapsed: number, opening: boolean, sequence: number,
-) {
-	// Overlapping streams arrive from across the whole shelf. Bias changes as each pulse arrives.
-	const drift = Math.sin(elapsed * 0.145) * 30;
-	const stream = opening ? 0 : sequence % 3 === 0 ? drift : sequence % 3 === 1 ? -65 : 65;
-	const x = opening
-		? (rng() * 2 - 1) * FIELD.spawnHalfWidth
-		: clamp(stream + (rng() + rng() - 1) * FIELD.spawnHalfWidth, -FIELD.spawnHalfWidth, FIELD.spawnHalfWidth);
-	const z = opening ? FIELD.far + 14 + rng() * 34 : FIELD.far + 4 + rng() * 9;
+const enemyComponents = function (rng: () => number, elapsed: number, point: Point) {
+	const { x, z } = point;
 	const size = 0.76 + rng() * 0.46;
 	return {
 		...createLocalTransform(x, z),
@@ -163,6 +160,7 @@ const enemyComponents = function (
 		...createRigidBody('dynamic', { friction: 0.05, gravityScale: 0 }),
 		...layers.swarm(),
 		swarm: {
+			emergedAt: elapsed,
 			lane: clamp(x / FIELD.spawnHalfWidth + (rng() - 0.5) * 0.29, -1, 1),
 			speed: 12.4 + rng() * 6.3,
 			phase: rng() * 2 * Math.PI,
@@ -170,35 +168,33 @@ const enemyComponents = function (
 			banked: 0,
 			gone: false,
 			targetSection: Math.floor((x + FIELD.halfWidth) / WALL.sectionWidth),
-			retargetAt: rng() * 0.4,
+			retargetAt: elapsed + rng() * 0.4,
 			wallContact: undefined,
 		},
 	};
 };
 
-const waveRate = function (elapsed: number): number {
-	const stage = elapsed < 46 ? 0 : elapsed < 113 ? 1 : 2;
-	const cycle = (elapsed + 3.5) % 11.8;
-	const pulse = smooth((cycle - 2) / 1.3) * (1 - smooth((cycle - 7.1) / 2.2));
-	return (stage === 0 ? 18 : stage === 1 ? 22 : 28) + pulse * (stage === 2 ? 36 : 27);
-};
-
 const registerArrival = function (world: GameWorld, setup: FieldSetup, rng: () => number) {
-	world.addSystem('clock and exterior waves').inPhase('fixedUpdate').setPriority(100)
+	world.addSystem('warn and stream enemies out of burrows').inPhase('fixedUpdate').setPriority(100)
 		.withResources(['session'])
-		.addQuery('swarm', { with: ['swarm'] })
+		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: [] })
 		.runWhenEmpty()
 		.setProcess(({ ecs, queries, resources: { session }, dt }) => {
 			if (session.outcome !== 'active') return;
 			session.elapsed = Math.min(CLOCK.duration, session.elapsed + dt);
-			// Keep the first advance visible. The first reinforcement pulse follows it out of the distance.
-			if (session.elapsed > 3) {
-				session.spawnCredit += waveRate(session.elapsed) * setup.pressure.multiplier * dt;
-				while (session.spawnCredit >= 1) {
-					session.spawnCredit -= 1;
-					if (queries.swarm.length + 3 >= FIELD.maxSwarm) continue;
-					ecs.commands.spawn(enemyComponents(rng, session.elapsed, false, ++session.spawnCount));
-				}
+			let remaining = FIELD.maxSwarm - queries.swarm.length;
+			for (const burrow of session.burrows) {
+				if (burrowPhase(burrow, session.elapsed) !== 'open') continue;
+				// Hold at most one release in reserve so a blocked mouth cannot build up a burst.
+				burrow.credit = Math.min(1, burrow.credit + burrow.rate * setup.pressure.multiplier * dt);
+				if (burrow.credit < 1 || remaining <= 0) continue;
+				const x = burrow.point.x + (rng() - 0.5) * 5;
+				const z = burrow.point.z + (rng() - 0.5) * 2;
+				if (queries.swarm.some(({ components: { swarm, localTransform } }) =>
+					!swarm.gone && (localTransform.x - x) ** 2 + (localTransform.y - z) ** 2 < 2.3 ** 2)) continue;
+				burrow.credit = 0;
+				remaining--;
+				ecs.commands.spawn(enemyComponents(rng, session.elapsed, { x, z }));
 			}
 			session.effects = session.effects.filter((effect) => session.elapsed - effect.born < effect.life);
 		});
@@ -409,10 +405,18 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
 			const wantsBomb = session.pendingBomb;
-			const rocketMode = session.pendingRocket;
-			const needsFocusTarget = action.focusFire || rocketMode === 'focus';
+			const wantsRocket = session.pendingRocket;
+			for (const selection of session.pendingFocus) {
+				if (selection === 'clear' || (session.focus && distanceSquared(selection, session.focus) <= ARSENAL.focusPickRadius ** 2)) {
+					session.focus = undefined;
+				} else if (Math.abs(selection.x) <= FIELD.halfWidth && selection.z >= FIELD.far && selection.z <= FIELD.near
+					&& inFireRange(rig, selection)) {
+					session.focus = selection;
+				}
+			}
+			session.pendingFocus.length = 0;
 			session.pendingBomb = false;
-			session.pendingRocket = undefined;
+			session.pendingRocket = false;
 			const move = Math.hypot(action.move.x, action.move.z);
 			let directedX = action.move.x;
 			let directedZ = action.move.z;
@@ -445,88 +449,56 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
 			session.aim = action.aim;
 
-			const openings = wallOpenings(session.wall);
-			const opening = openings.reduce<(typeof openings)[number] | undefined>(function (nearest, candidate) {
-				const center = (candidate.left + candidate.right) / 2;
-				return !nearest || Math.abs(center - rig.x) < Math.abs((nearest.left + nearest.right) / 2 - rig.x) ? candidate : nearest;
-			}, undefined);
-			let anchor = BREACH_TARGET;
-			if (opening) anchor = { x: (opening.left + opening.right) / 2, z: 0 };
-			else {
-				let weakness = 0;
-				for (const section of session.wall.sections) {
-					const score = 1 - section.integrity;
-					if (score <= weakness) continue;
-					weakness = score;
-					anchor = { x: section.x, z: -wallHalfDepth };
+			let target = session.focus && inFireRange(rig, session.focus) ? session.focus : undefined;
+			if (!target) {
+				let closestThreat = Infinity;
+				let closestToLift = Infinity;
+				for (const { components: { swarm, localTransform } } of queries.swarm) {
+					if (swarm.gone) continue;
+					const { x, y: z } = localTransform;
+					const point = { x, z };
+					if (!inFireRange(rig, point)) continue;
+					const toWall = Math.max(0, Math.abs(z) - wallHalfDepth);
+					const toLift = Math.max(0, Math.hypot(x, z - FIELD.liftZ) - 7);
+					const threat = Math.min(toWall, toLift);
+					if (threat > closestThreat || (threat === closestThreat && toLift >= closestToLift)) continue;
+					target = point;
+					closestThreat = threat;
+					closestToLift = toLift;
 				}
 			}
-			let breachTarget = anchor;
-			let breachOccupied = false;
-			let nearestToBreach = Infinity;
-			let nearestToRig = Infinity;
-			let focusTarget: Point | undefined;
-			for (const { components: { swarm, localTransform } } of queries.swarm) {
-				if (swarm.gone) continue;
-				const { x, y: z } = localTransform;
-				if (!breachOccupied) {
-					const dx = x - anchor.x;
-					const dz = z - anchor.z;
-					if (opening && x >= opening.left && x <= opening.right && Math.abs(z) <= wallHalfDepth) {
-						breachOccupied = true;
-						breachTarget = anchor;
-						if (!needsFocusTarget) break;
-					} else {
-						const distanceSquared = dx * dx + dz * dz;
-						if (distanceSquared < nearestToBreach) {
-							nearestToBreach = distanceSquared;
-							breachTarget = { x, z };
-						}
-					}
-				}
-				if (needsFocusTarget) {
-					const dx = x - rig.x;
-					const dz = z - rig.z;
-					const distanceSquared = dx * dx + dz * dz;
-					if (distanceSquared < nearestToRig) {
-						nearestToRig = distanceSquared;
-						focusTarget = { x, z };
-					}
-				}
-			}
-			const sideTarget = action.focusFire && focusTarget ? focusTarget : breachTarget;
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			const turn = ARSENAL.cannon.turnSpeed * dt;
 			const rangeStep = ARSENAL.cannon.rangeSpeed * dt;
 			for (const mount of rig.mounts) {
-				const target = mount.layout.auxiliary ? sideTarget : breachTarget;
 				const pivotX = rig.x + lateralX * mount.layout.x;
 				const pivotZ = rig.z + lateralZ * mount.layout.x;
-				const dx = target.x - pivotX;
-				const dz = target.z - pivotZ;
-				const range = Math.hypot(dx, dz);
-				if (range > 0) mount.yaw += clamp(angleDelta(mount.yaw, aimYaw(dx, dz)), -turn, turn);
-				// Traverse and ground aim both lag the target, so impacts sweep even when its range jumps.
-				mount.range += clamp(range - mount.range, -rangeStep, rangeStep);
+				if (target) {
+					const dx = target.x - pivotX;
+					const dz = target.z - pivotZ;
+					const range = Math.hypot(dx, dz);
+					if (range > 0) mount.yaw += clamp(angleDelta(mount.yaw, aimYaw(dx, dz)), -turn, turn);
+					// Traverse and ground aim both lag the target, so impacts sweep even when its range jumps.
+					mount.range += clamp(range - mount.range, -rangeStep, rangeStep);
+				}
 				if (mount.ticksUntilShot > 0) {
 					mount.ticksUntilShot--;
 					continue;
 				}
-				fireCannon(ecs, session, mount, pivotX, pivotZ);
+				if (target) fireCannon(ecs, session, mount, pivotX, pivotZ);
 				mount.ticksUntilShot = ARSENAL.cannon.cadenceTicks - 1;
 			}
-			if (rocketMode && elapsed >= rig.rocketReady) {
-				const rocketTarget = rocketMode === 'focus' && focusTarget ? focusTarget : breachTarget;
+			if (wantsRocket && target && elapsed >= rig.rocketReady) {
 				rig.rocketReady = elapsed + ARSENAL.rocket.cooldown;
-				const travel = clamp(Math.hypot(rocketTarget.x - rig.x, rocketTarget.z - rig.z) / 145, 0.2, 0.82);
+				const travel = clamp(Math.hypot(target.x - rig.x, target.z - rig.z) / 145, 0.2, 0.82);
 				for (let i = 0; i < 5; i++) {
 					const fan = i - 2;
 					ecs.commands.spawn({
 						drop: {
 							kind: 'rocket', fromX: rig.x + fan * 0.62, fromZ: rig.z,
-							x: clamp(rocketTarget.x + fan * 2.6 + rng() - 0.5, -FIELD.halfWidth, FIELD.halfWidth),
-							z: rocketTarget.z + Math.sin(i * 2.2) * 2.9,
+							x: clamp(target.x + fan * 2.6 + rng() - 0.5, -FIELD.halfWidth, FIELD.halfWidth),
+							z: target.z + Math.sin(i * 2.2) * 2.9,
 							departure: elapsed + i * 0.052, impact: elapsed + travel + i * 0.073,
 						},
 					});
@@ -613,13 +585,12 @@ export const createGame = async function (setup: FieldSetup) {
 		...createLocalTransform(side * (FIELD.halfWidth + 1), (FIELD.far + FIELD.near) / 2),
 		...createAABBCollider(2, FIELD.near - FIELD.far + 20), ...createRigidBody('static'), ...layers.barrier(),
 	});
-	const openingCount = Math.round(CLOCK.openingSwarm * setup.pressure.multiplier);
-	for (let index = 0; index < openingCount; index++) world.spawn(enemyComponents(spawnRng, 0, true, index));
 	return {
 		step: function (dt: number, input: FlightActions) {
 			session.action = input;
 			// Button presses survive browser frames with no fixed step.
-			if (input.rocket) session.pendingRocket ??= input.focusFire ? 'focus' : 'breach';
+			if (input.focus !== undefined) session.pendingFocus.push(input.focus);
+			session.pendingRocket ||= input.rocket;
 			session.pendingBomb ||= input.bomb;
 			world.update(dt);
 		},
@@ -631,7 +602,8 @@ export const createGame = async function (setup: FieldSetup) {
 			};
 		},
 		discardPresses: function () {
-			session.pendingRocket = undefined;
+			session.pendingFocus.length = 0;
+			session.pendingRocket = false;
 			session.pendingBomb = false;
 		},
 		dispose: function () { return world.dispose(); },

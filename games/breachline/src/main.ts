@@ -1,7 +1,8 @@
 import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
+import { burrowPhase } from './burrows';
 import { createSound } from './audio';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp } from './field';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp, inFireRange } from './field';
 import type { Point } from './field';
 import { createInput } from './input';
 import type { InputMode, WeaponPress } from './input';
@@ -32,6 +33,8 @@ const elements = {
 	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
 	rocket: button('rocket'), bomb: button('bomb'), rocketKey: html('rocket-key'), bombKey: html('bomb-key'),
 	fireButton: button('focus-fire'),
+	fireMode: html('fire-mode'),
+	burrowStatus: html('burrow-status'),
 	rocketState: html('rocket-state'), bombState: html('bomb-state'),
 	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
 	legend: html('legend'), callout: html('combat-callout'),
@@ -54,6 +57,8 @@ const noView = function (message: string) {
 	elements.rocket.disabled = true;
 	elements.bomb.disabled = true;
 	elements.fireButton.disabled = true;
+	elements.fireMode.hidden = true;
+	elements.burrowStatus.hidden = true;
 	elements.callout.hidden = true;
 	setText(elements.menuKicker, 'UNABLE TO DEPLOY');
 	setText(elements.menuTitle, 'Field unavailable');
@@ -142,7 +147,8 @@ const run = async function (): Promise<StopGame> {
 			elements.pause.textContent = phase === 'paused' ? '▶' : 'Ⅱ';
 			elements.rocket.disabled = phase !== 'active';
 			elements.bomb.disabled = phase !== 'active';
-			elements.fireButton.disabled = phase !== 'active';
+			elements.fireButton.disabled = phase !== 'active' || !frame.session.focus;
+			elements.fireMode.hidden = phase !== 'active';
 			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
 			setText(elements.wallValue, selectedSetup.wall.label);
 			setText(elements.crowdValue, selectedSetup.pressure.label);
@@ -169,16 +175,16 @@ const run = async function (): Promise<StopGame> {
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
 				setText(elements.menuTitle, 'Hold the wall');
-				setText(elements.menuCopy, 'Patrol the wall as the horde attacks and gathers at weak sections. Small breaches widen under pressure. Cannons cover nearby breaches; hold fire to focus the teal guns on the nearest enemy. Keep the evac lift intact until departure.');
+				setText(elements.menuCopy, 'Seismic alerts show where enemies will emerge. Stop them before they breach the floodgate and reach the evac lift. Cannons fire automatically inside the range ring. Select a point to focus fire, then select it again to return to auto.');
 				setText(elements.play, 'Deploy');
-				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD FIRE TO FOCUS');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   TAP FIELD TO FOCUS');
 			}
 		};
 
 		const renderLegend = function () {
 			const bindings = inputMode === 'gamepad'
-				? [['L STICK', 'fly'], ['R STICK / RT', 'hold to focus'], ['START', 'pause']]
-				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim bomb run'], ['LMB', 'hold to focus'], ['ESC', 'pause']];
+				? [['L STICK', 'fly'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
+				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim bomb run'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
 			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
 			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
@@ -199,7 +205,7 @@ const run = async function (): Promise<StopGame> {
 			setMenu();
 		};
 
-		const input = createInput({ canvas, movePad: html('move-pad'), fireButton: elements.fireButton }, signal, modeChanged);
+		const input = createInput({ canvas, movePad: html('move-pad') }, signal, modeChanged);
 		clearInput = input.clear;
 		coarse.addEventListener('change', () => modeChanged(inputMode), { signal });
 
@@ -304,6 +310,10 @@ const run = async function (): Promise<StopGame> {
 		};
 		weaponButton(elements.rocket, 'rocket');
 		weaponButton(elements.bomb, 'bomb');
+		elements.fireButton.addEventListener('click', function () {
+			elements.fireButton.blur();
+			input.clearFocus();
+		}, { signal });
 
 		window.addEventListener('pointerdown', sound.unlock, { signal, passive: true });
 		window.addEventListener('keydown', sound.unlock, { signal });
@@ -335,13 +345,24 @@ const run = async function (): Promise<StopGame> {
 		};
 		const updateHud = function (bombArmed: boolean) {
 			const { session, enemies } = frame;
-			const { elapsed, hull } = session;
+			const { elapsed, hull, focus, rig, burrows } = session;
+			const focusActive = focus !== undefined && inFireRange(rig, focus);
+			elements.fireButton.disabled = phase !== 'active' || !focus;
+			elements.fireMode.dataset['focused'] = String(focusActive);
+			setText(elements.fireMode, focusActive ? 'FOCUS FIRE' : focus ? 'AUTO / FOCUS OUT OF RANGE' : `AUTO FIRE / ${ARSENAL.fireRange} M`);
 			setText(elements.time, clockLabel(CLOCK.duration - elapsed));
 			setText(elements.hull, `${Math.ceil(hull)}%`);
 			if (elements.integrity) elements.integrity.dataset['low'] = String(hull < 26);
 			elements.timeMeter.style.transform = `scaleX(${elapsed / CLOCK.duration})`;
 			elements.hullMeter.style.transform = `scaleX(${hull / CLOCK.baseHull})`;
-			setText(elements.stage, elapsed < 5 ? 'APPROACH' : elapsed < 46 ? 'FIRST CONTACT' : elapsed < 113 ? 'SURGE' : 'LAST LIFT');
+			const warning = burrows.find((burrow) => burrowPhase(burrow, elapsed) === 'warning');
+			const openBurrows = burrows.filter((burrow) => burrowPhase(burrow, elapsed) === 'open').length;
+			elements.burrowStatus.hidden = phase !== 'active' || (!warning && openBurrows === 0);
+			elements.burrowStatus.dataset['warning'] = String(!!warning);
+			const sector = warning && (warning.point.x < -25 ? 'WEST' : warning.point.x > 25 ? 'EAST' : 'CENTER');
+			if (warning) setText(elements.burrowStatus, `BURROW ${warning.id} · ${sector} · ${Math.ceil(warning.opensAt - elapsed)} s`);
+			else setText(elements.burrowStatus, openBurrows === 1 ? '1 BURROW OPEN' : `${openBurrows} BURROWS OPEN`);
+			setText(elements.stage, warning ? 'SEISMIC ALERT' : openBurrows ? 'BURROWS OPEN' : 'SCANNING');
 			setText(elements.contacts, String(enemies.length));
 			const breaches = wallOpenings(session.wall).length;
 			setText(elements.wallState, breaches ? `${breaches} BREACH${breaches === 1 ? '' : 'ES'}`
@@ -376,7 +397,7 @@ const run = async function (): Promise<StopGame> {
 			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
 			lastTime = now;
 			if (dirty && !contextLost) view.resize();
-			const controls = input.sample(frame.session.rig, view.pointAt);
+			const controls = input.sample(frame.session.rig, frame.session.focus, view.pointAt);
 			const action = controls.menu;
 			const live = phase === 'active' && !contextLost;
 			if (action.disconnected && live) pause('Controller disconnected. Reconnect, or resume with mouse and keyboard or touch.');
@@ -401,7 +422,7 @@ const run = async function (): Promise<StopGame> {
 			if (phase === 'active' || phase === 'saved' && liftTime < 3.7 || dirty) {
 				if (phase === 'saved') liftTime += dt;
 				if (!contextLost) {
-					view.draw(frame, aim, controls.waypoint, phase === 'active', liftTime);
+					view.draw(frame, aim, controls.waypoint, controls.cursor, phase === 'active', liftTime);
 					drawOverview(elements.overview, frame, view.footprint());
 					labels();
 				}
