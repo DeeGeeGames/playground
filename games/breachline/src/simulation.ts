@@ -13,7 +13,7 @@ import { createWall } from './wall';
 import type { WallState } from './wall';
 import {
 	createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower, offerUpgrades, rocketCadence,
-	rocketRadius, SALVAGE, upgradeCost,
+	rocketRadius, SALVAGE, salvagePickupRadius, upgradeCost,
 } from './salvage';
 import type { SalvageCache, UpgradeId } from './salvage';
 import { aimFrom, createMount } from './weapons';
@@ -361,9 +361,10 @@ const registerSalvage = function (world: GameWorld) {
 		.setProcess(({ ecs, queries, resources: { session } }) => {
 			if (session.outcome !== 'active') return;
 			const { rig, elapsed, salvage } = session;
+			const pickupRadiusSquared = salvagePickupRadius(salvage.ranks) ** 2;
 			for (const { id, components: { salvageCache } } of queries.caches) {
 				if (elapsed < salvageCache.expiresAt) {
-					if (distanceSquared(rig, salvageCache) > SALVAGE.pickupRadius ** 2) continue;
+					if (distanceSquared(rig, salvageCache) > pickupRadiusSquared) continue;
 					salvage.balance++;
 					salvage.collectedAt = elapsed;
 				}

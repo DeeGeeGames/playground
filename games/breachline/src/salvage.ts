@@ -6,6 +6,7 @@ export const SALVAGE = {
 	dropChance: 0.18,
 	maxKillsBetweenDrops: 8,
 	pickupRadius: 6.5,
+	pickupRadiusBonus: 2,
 	lifetime: 24,
 	firstCost: 3,
 	color: 0xffe782,
@@ -27,11 +28,12 @@ const UPGRADES = [
 	{ id: 'laserRadius', kind: 'stat', family: 'laser', title: 'Laser width', detail: '+0.65 m to the impact radius' },
 	{ id: 'laserPower', kind: 'stat', family: 'laser', title: 'Laser damage', detail: '+35% base damage per second' },
 	{ id: 'bomb', kind: 'utility', title: 'Bomb run', detail: 'Unlock the manual bombing pass' },
+	{ id: 'pickupRadius', kind: 'stat', title: 'Salvage pickup radius', detail: `+${SALVAGE.pickupRadiusBonus} m to salvage collection range` },
 ] as const;
 
 export type Upgrade = (typeof UPGRADES)[number];
 export type UpgradeId = Upgrade['id'];
-export type WeaponRanks = Record<Extract<Upgrade, { kind: 'stat' }>['id'], number>;
+type UpgradeRanks = Record<Extract<Upgrade, { kind: 'stat' }>['id'], number>;
 
 interface Salvage {
 	balance: number;
@@ -39,7 +41,7 @@ interface Salvage {
 	level: number;
 	offers: readonly Upgrade[];
 	bombUnlocked: boolean;
-	ranks: WeaponRanks;
+	ranks: UpgradeRanks;
 }
 
 export const createSalvage = function (): Salvage {
@@ -49,7 +51,7 @@ export const createSalvage = function (): Salvage {
 		level: 0,
 		offers: [],
 		bombUnlocked: false,
-		ranks: { cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0, laserRadius: 0, laserPower: 0 },
+		ranks: { cannonRate: 0, cannonPower: 0, rocketRate: 0, rocketRadius: 0, rocketCount: 0, laserRadius: 0, laserPower: 0, pickupRadius: 0 },
 	};
 };
 
@@ -61,7 +63,7 @@ export const offerUpgrades = function (salvage: Salvage, mounts: readonly { kind
 	if (salvage.offers.length > 0 || salvage.balance < upgradeCost(salvage.level)) return;
 	const available = UPGRADES.filter(function (upgrade) {
 		if (upgrade.kind === 'utility') return !salvage.bombUnlocked;
-		return upgrade.kind === 'mount' || mounts.some(({ kind }) => kind === upgrade.family);
+		return upgrade.kind === 'mount' || !('family' in upgrade) || mounts.some(({ kind }) => kind === upgrade.family);
 	});
 	const offers: Upgrade[] = [];
 	for (let i = 0; i < 3; i++) {
@@ -71,27 +73,31 @@ export const offerUpgrades = function (salvage: Salvage, mounts: readonly { kind
 	salvage.offers = offers;
 };
 
-export const machineGunCadence = function (ranks: WeaponRanks) {
+export const salvagePickupRadius = function (ranks: UpgradeRanks) {
+	return SALVAGE.pickupRadius + ranks.pickupRadius * SALVAGE.pickupRadiusBonus;
+};
+
+export const machineGunCadence = function (ranks: UpgradeRanks) {
 	return ARSENAL.cannon.cadenceTicks * CLOCK.step / (1 + ranks.cannonRate * 0.25);
 };
 
-export const machineGunPower = function (ranks: WeaponRanks) {
+export const machineGunPower = function (ranks: UpgradeRanks) {
 	return 1 + ranks.cannonPower * 0.5;
 };
 
-export const rocketCadence = function (ranks: WeaponRanks) {
+export const rocketCadence = function (ranks: UpgradeRanks) {
 	return ARSENAL.rocket.cooldown / (1 + ranks.rocketRate * 0.25);
 };
 
-export const rocketRadius = function (ranks: WeaponRanks) {
+export const rocketRadius = function (ranks: UpgradeRanks) {
 	return ARSENAL.rocket.radius + ranks.rocketRadius * 1.25;
 };
 
-export const laserRadius = function (ranks: WeaponRanks) {
+export const laserRadius = function (ranks: UpgradeRanks) {
 	return ARSENAL.laser.radius + ranks.laserRadius * 0.65;
 };
 
-export const laserPower = function (ranks: WeaponRanks) {
+export const laserPower = function (ranks: UpgradeRanks) {
 	return 1 + ranks.laserPower * 0.35;
 };
 

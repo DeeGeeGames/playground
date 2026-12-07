@@ -91,3 +91,25 @@ test('the draft keeps offering mixed mounts past the original rack and balances 
 		await game.dispose();
 	}
 });
+
+test('pickup radius drafts let the starter rig collect salvage beyond its original reach', async function () {
+	const game = await createGame(DEFAULT_SETUP, () => 0.999);
+	try {
+		const { rig, salvage } = game.read().session;
+		for (let tick = 0; tick < 660 && game.read().caches.length === 0; tick++) game.step(CLOCK.step, idle);
+		const cache = game.read().caches[0];
+		if (!cache) throw new Error('Expected a salvage drop');
+		const distance = SALVAGE.pickupRadius + SALVAGE.pickupRadiusBonus / 2;
+		rig.x = cache.components.salvageCache.x + distance;
+		rig.z = cache.components.salvageCache.z;
+		salvage.balance = upgradeCost(salvage.level);
+		game.step(CLOCK.step, idle);
+		expect(game.read().caches.some(({ id }) => id === cache.id)).toBe(true);
+		expect(game.chooseUpgrade('pickupRadius')).toBe(true);
+		game.step(CLOCK.step, idle);
+		expect(game.read().caches.some(({ id }) => id === cache.id)).toBe(false);
+		expect(salvage.balance).toBe(1);
+	} finally {
+		await game.dispose();
+	}
+});
