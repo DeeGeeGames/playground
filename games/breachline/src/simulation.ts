@@ -17,7 +17,7 @@ import {
 } from './salvage';
 import type { SalvageCache, UpgradeId } from './salvage';
 import { aimFrom, createMount } from './weapons';
-import type { Mount } from './weapons';
+import type { Mount, RocketMount } from './weapons';
 
 type Outcome = 'active' | 'saved' | 'lost';
 
@@ -444,14 +444,26 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			strength: count, auxiliary: mount.x !== 0,
 		});
 	};
-	const fireRockets = function (
-		ecs: GameWorld, session: Session, mount: Mount, pivot: Point, pivotY: number, target: Point, focused: boolean,
+	const operateRocketLauncher = function (
+		ecs: GameWorld, session: Session, mount: RocketMount, pivot: Point, pivotY: number, target: Point | undefined,
+		focused: boolean,
 	) {
 		const { elapsed, salvage: { ranks } } = session;
-		const cadence = rocketCadence(ranks);
-		mount.readyAt = elapsed + cadence;
-		const count = 1 + ranks.rocketCount;
-		const radius = rocketRadius(ranks);
+		const aimTarget = mount.volley?.target ?? target;
+		if (!aimTarget) return;
+		const aim = aimFrom(pivot, aimTarget);
+		mount.yaw = aim.yaw;
+		mount.range = aim.range;
+		if (!mount.volley) {
+			if (elapsed + 1e-9 < mount.readyAt) return;
+			mount.readyAt = elapsed + rocketCadence(ranks);
+			// Keep the volley aimed at its original target, even if that contact disappears.
+			mount.volley = { target: aimTarget, focused, radius: rocketRadius(ranks), count: 1 + ranks.rocketCount, nextRound: 0, nextAt: elapsed };
+		}
+		const volley = mount.volley;
+		if (elapsed + 1e-9 < volley.nextAt) return;
+
+		const { count, nextRound, radius } = volley;
 		const travel = clamp(mount.range / 145, 0.2, 0.82);
 		const pitch = mountPitch(pivotY, mount.range, 0.35);
 		const forward = mount.barrel * Math.cos(pitch);
@@ -460,17 +472,20 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		const fromX = pivot.x + sin * forward;
 		const fromY = pivotY - Math.sin(pitch) * mount.barrel;
 		const fromZ = pivot.z + cos * forward;
-		for (let i = 0; i < count; i++) {
-			const fan = count <= 1 ? 0 : (2 * i / (count - 1) - 1) * Math.min((count - 1) * 1.2, radius * 0.8);
-			ecs.commands.spawn({
-				drop: {
-					kind: 'rocket', fromX, fromY, fromZ, radius, burrowDamage: focused ? ARSENAL.rocket.burrowDamage : 0,
-					x: clamp(target.x + fan * cos, -FIELD.halfWidth, FIELD.halfWidth),
-					z: clamp(target.z - fan * sin, FIELD.far, FIELD.near),
-					departure: elapsed, impact: elapsed + travel,
-				},
-			});
-		}
+		const fan = count <= 1 ? 0 : (2 * nextRound / (count - 1) - 1) * Math.min((count - 1) * 1.2, radius * 0.8);
+		ecs.commands.spawn({
+			drop: {
+				kind: 'rocket', fromX, fromY, fromZ, radius, burrowDamage: volley.focused ? ARSENAL.rocket.burrowDamage : 0,
+				x: clamp(aimTarget.x + fan * cos, -FIELD.halfWidth, FIELD.halfWidth),
+				z: clamp(aimTarget.z - fan * sin, FIELD.far, FIELD.near),
+				departure: elapsed, impact: elapsed + travel,
+			},
+		});
+		volley.nextRound++;
+		volley.nextAt = elapsed + ARSENAL.rocket.volleyInterval;
+		if (volley.nextRound < count) return;
+		mount.volley = undefined;
+		mount.readyAt = Math.max(mount.readyAt, volley.nextAt);
 	};
 	world.addSystem('fly the rig and operate weapons').inPhase('fixedUpdate').setPriority(60)
 		.withResources(['session'])
@@ -546,16 +561,14 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
 			for (const mount of rig.mounts) {
 				mount.beam = undefined;
-				if (!target) continue;
 				const pivot = { x: rig.x + lateralX * mount.x, z: rig.z + lateralZ * mount.x };
 				const pivotY = rigHeight(elapsed) + mount.height;
-				const aim = aimFrom(pivot, target);
 				if (mount.kind === 'rocket') {
-					mount.yaw = aim.yaw;
-					mount.range = aim.range;
-					if (elapsed + 1e-9 >= mount.readyAt) fireRockets(ecs, session, mount, pivot, pivotY, target, focus !== undefined);
+					operateRocketLauncher(ecs, session, mount, pivot, pivotY, target, focus !== undefined);
 					continue;
 				}
+				if (!target) continue;
+				const aim = aimFrom(pivot, target);
 				const { turnSpeed, rangeSpeed } = ARSENAL[mount.kind];
 				const turn = turnSpeed * dt;
 				const rangeStep = rangeSpeed * dt;

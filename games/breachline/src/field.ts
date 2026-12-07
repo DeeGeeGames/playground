@@ -39,7 +39,7 @@ export const ARSENAL = {
 		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
 		spreadHalfAngle: 5 * Math.PI / 180, maxTravel: 180, damage: 1, burrowDamage: 1,
 	},
-	rocket: { cooldown: 4.5, radius: 5.1, damage: 3, burrowDamage: 6 },
+	rocket: { cooldown: 4.5, volleyInterval: 0.15, radius: 5.1, damage: 3, burrowDamage: 6 },
 	laser: { radius: 0.92, damagePerSecond: 3.5, turnSpeed: 2.5, rangeSpeed: 62, impactHeight: 0.5, burrowDamagePerSecond: 4 },
 	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7, damage: 3, burrowDamage: 10 },
 } as const;
