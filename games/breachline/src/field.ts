@@ -76,6 +76,7 @@ export interface FieldSetup {
 
 export interface FlightActions {
 	readonly move: Point;
+	readonly facing?: Point;
 	readonly focus?: Point | 'clear';
 }
 

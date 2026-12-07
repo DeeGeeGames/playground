@@ -41,8 +41,7 @@ test('before the first breach, automatic fire covers the closest in-range threat
 		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, idle);
 		expectRocketAt(game, { x: 9, z: -4 });
-		// Face the selected wall threat to the right, rather than the contact behind the rig.
-		expect(session.rig.yaw).toBeLessThan(previousYaw);
+		expect(session.rig.yaw).toBe(previousYaw);
 
 		const impacts = session.effects.filter((effect) => effect.kind === 'cannon').filter((effect) => effect.born === session.elapsed);
 		expect(impacts).toHaveLength(1);
@@ -110,16 +109,17 @@ test('focus commands survive a short frame, direct every weapon to a point, and 
 			if (previous === undefined) throw new Error('Expected a previous mount range');
 			expect(mount.range).toBeLessThan(previous);
 		}
-		game.step(CLOCK.step, { ...idle, focus: { x: 90, z: 18 } });
+		game.step(CLOCK.step, { ...idle, focus: { x: 90, z: 18 }, facing: { x: -1, z: 0 } });
 		expect(session.focus).toEqual(point);
-		for (let tick = 0; tick < 30; tick++) game.step(CLOCK.step, idle);
-		expect(Math.cos(session.rig.yaw)).toBeCloseTo(1, 4);
+		// Even after release, the hull settles toward the commanded heading, not the locked target.
+		for (let tick = 0; tick < 60; tick++) game.step(CLOCK.step, idle);
+		expect(Math.sin(session.rig.yaw)).toBeCloseTo(-1, 6);
 		const focusedYaw = session.rig.yaw;
 		const rangesBeforeClear = session.rig.mounts.map(({ range }) => range);
 		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, { ...idle, focus: { x: point.x + 0.4, z: point.z } });
 		expect(session.focus).toBeUndefined();
-		expect(session.rig.yaw).toBe(focusedYaw);
+		expect(session.rig.yaw).toBeCloseTo(focusedYaw, 5);
 		expect(session.rig.mounts.map(({ range }) => range)).toEqual(rangesBeforeClear);
 		expect(session.effects.some(({ kind, born }) => kind === 'cannon' && born === session.elapsed)).toBe(false);
 	} finally {
@@ -152,7 +152,7 @@ test('laser damage follows the sweeping endpoint, and width admits nearby target
 		const [primary, neighbor, intervening] = advanceUntilThreeContacts(game);
 		const target = { x: rig.x + 4, z: rig.z + 19 };
 		const previous = { x: rig.x - 16, z: rig.z + 10 };
-		rig.yaw = aimFrom(rig, previous).yaw;
+		rig.yaw = rig.facingYaw = aimFrom(rig, previous).yaw;
 		const laser = createMount('laser', 1, rig, 0);
 		rig.mounts.push(laser);
 		const mountAim = aimFrom({

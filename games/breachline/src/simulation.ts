@@ -81,6 +81,7 @@ interface Rig {
 	vx: number;
 	vz: number;
 	yaw: number;
+	facingYaw: number;
 	bank: number;
 	mounts: Mount[];
 }
@@ -112,7 +113,7 @@ const newSession = function (): Session {
 		elapsed: 0,
 		hull: CLOCK.baseHull,
 		outcome: 'active',
-		rig: { x, z, vx: 0, vz: 0, yaw, bank: 0, mounts },
+		rig: { x, z, vx: 0, vz: 0, yaw, facingYaw: yaw, bank: 0, mounts },
 		salvage: createSalvage(),
 		action: { move: { x: 0, z: 0 } },
 		focus: undefined,
@@ -532,6 +533,9 @@ const registerFlight = function (world: GameWorld) {
 			rig.z = clamp(nextZ, FIELD.flightFar, FIELD.flightNear);
 			if (nextX !== rig.x) rig.vx = 0;
 			if (nextZ !== rig.z) rig.vz = 0;
+			const { facing } = action;
+			if (facing && (facing.x || facing.z)) rig.facingYaw = aimYaw(facing.x, facing.z);
+			rig.yaw = turnTo(rig.yaw, rig.facingYaw, dt * 11.5);
 			const focus = session.focus && inFireRange(rig, session.focus, range) ? session.focus : undefined;
 			let target = focus;
 			if (!target) {
@@ -561,10 +565,6 @@ const registerFlight = function (world: GameWorld) {
 					pickedPastWall = pastWall;
 				}
 			}
-			const dx = target ? target.x - rig.x : 0;
-			const dz = target ? target.z - rig.z : 0;
-			// Face the shared firing target, not the spread or traverse of an individual barrel.
-			if (dx || dz) rig.yaw = turnTo(rig.yaw, aimYaw(dx, dz), dt * 11.5);
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);

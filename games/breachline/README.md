@@ -7,6 +7,7 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Action | Mouse and keyboard | Controller | Touch |
 | --- | --- | --- | --- |
 | Fly | WASD / arrows, or right-click a waypoint | Left stick | Left pad |
+| Face | Point the mouse over the field | Left stick, in the direction of flight | Right pad |
 | Focus weapons on a point | Left-click inside the range ring | Aim with right stick, select with right trigger or stick click | Tap inside the range ring |
 | Return to automatic fire | Click the same point again | Release right stick and press right trigger or stick click | Tap the same point again, or tap AUTO |
 | Pick a power-up | Click a card or press 1–3 | D-pad left/right, then A | Tap a card |
@@ -30,6 +31,6 @@ Additional mounts alternate sides and extend outward without a slot cap. Power-u
 | Laser emitter | Sweeps between targets. Its narrow beam damages enemies around the impact point, not enemies along the beam. The impact leaves a burning trail that does no extra damage. Spots fade after 2.5 seconds, plus 35% of that base time per Laser damage upgrade. | Impact radius and damage per second |
 | Bomb rack | Automatically drops one bomb straight below the rack every 4.5 seconds, even without a target. Extra bombs drop 0.15 seconds apart. | Drop rate, blast radius, and bombs per volley |
 
-The rig turns toward the active weapon target, whether selected automatically or by focus fire. Without a target it keeps its heading. Fly over targets to line up bomb drops. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.
+Facing controls the hull independently of automatic targeting and focus fire. The rig keeps its last heading when the facing stick is centered or the mouse leaves the field. Fly over targets to line up bomb drops. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.
 
 Redeploy uses the same timed burrow sequence and seeded enemy patterns at the selected pressure, with fresh upgrade draws. The shared combat tuning lives in `src/field.ts` and power-up scaling in `src/salvage.ts`. The game uses its own ECSpresso world and a rudimentary Three.js view. It needs no runtime downloads or nested package.

@@ -16,6 +16,7 @@ interface MenuActions {
 interface InputElements {
 	canvas: HTMLCanvasElement;
 	movePad: HTMLElement;
+	facingPad: HTMLElement;
 }
 
 interface GamepadSample {
@@ -117,6 +118,7 @@ export const createInput = function (
 	let mode: InputMode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
 	const initialAim: Point = { x: 0, z: -0.62 };
 	let controllerAim = initialAim;
+	let mousePosition: { x: number; y: number } | undefined;
 	let fieldPress: { x: number; y: number } | undefined;
 	let focusPressed = false;
 	let clearFocus = false;
@@ -131,6 +133,7 @@ export const createInput = function (
 		if (mode === next) return;
 		mode = next;
 		if (next !== 'mouse') {
+			mousePosition = undefined;
 			fieldPress = undefined;
 			waypoint = undefined;
 			waypointPress = undefined;
@@ -140,11 +143,14 @@ export const createInput = function (
 	};
 	const touch = function () { setMode('touch'); };
 	const moveStick = bindStick(elements.movePad, signal, touch);
+	const facingStick = bindStick(elements.facingPad, signal, touch);
 	onMode(mode);
 
 	const clear = function () {
 		keys.clear();
 		moveStick.clear();
+		facingStick.clear();
+		mousePosition = undefined;
 		waypoint = undefined;
 		waypointPress = undefined;
 		fieldPress = undefined;
@@ -171,8 +177,15 @@ export const createInput = function (
 	}, { signal });
 	window.addEventListener('keyup', (event) => keys.delete(event.code), { signal });
 	const { canvas } = elements;
+	const trackMouse = function (event: PointerEvent) {
+		setMode('mouse');
+		mousePosition = { x: event.clientX, y: event.clientY };
+	};
 	canvas.addEventListener('pointermove', (event) => {
-		if (event.pointerType === 'mouse') setMode('mouse');
+		if (event.pointerType === 'mouse') trackMouse(event);
+	}, { signal });
+	canvas.addEventListener('pointerleave', (event) => {
+		if (event.pointerType === 'mouse') mousePosition = undefined;
 	}, { signal });
 	canvas.addEventListener('pointerdown', (event) => {
 		if (event.pointerType === 'touch' || event.pointerType === 'pen') {
@@ -181,7 +194,7 @@ export const createInput = function (
 			fieldPress = { x: event.clientX, y: event.clientY };
 			return;
 		}
-		setMode('mouse');
+		trackMouse(event);
 		if (event.button === 2) {
 			event.preventDefault();
 			waypointPress = { x: event.clientX, y: event.clientY };
@@ -232,17 +245,19 @@ export const createInput = function (
 
 	return {
 		sample: function (
-			rig: Point, focus: Point | undefined, range: number, project: (x: number, y: number) => Point | undefined,
+			rig: Point, focus: Point | undefined, range: number, rigHeight: number,
+			project: (x: number, y: number, height?: number) => Point | undefined,
 		): { flight: FlightActions; menu: MenuActions; waypoint: Point | undefined; cursor: Point | undefined } {
 			const controller = pollPad();
-			const screenPoint = function (client: { x: number; y: number } | undefined) {
-				return client ? project(client.x, client.y) : undefined;
+			const screenPoint = function (client: { x: number; y: number } | undefined, height?: number) {
+				return client ? project(client.x, client.y, height) : undefined;
 			};
 			const point = screenPoint(waypointPress);
 			let selection = screenPoint(fieldPress);
 			waypointPress = undefined;
 			fieldPress = undefined;
 			let move = ZERO;
+			let facing = ZERO;
 			let cursor: Point | undefined;
 			if (mode === 'mouse') {
 				if (point) {
@@ -260,10 +275,19 @@ export const createInput = function (
 					if (Math.hypot(dx, dz) < 0.54) waypoint = undefined;
 					else move = unitVector(dx / 2.6, dz / 2.6);
 				}
+				// Project at hull height so the on-screen nose tracks the pointer, not the ground below it.
+				const aim = screenPoint(mousePosition, rigHeight);
+				if (aim) {
+					const dx = aim.x - rig.x;
+					const dz = aim.z - rig.z;
+					if (Math.hypot(dx, dz) > 0.65) facing = { x: dx, z: dz };
+				}
 			} else if (mode === 'touch') {
 				move = moveStick.read();
+				facing = facingStick.read();
 			} else {
 				move = controller?.move ?? ZERO;
+				facing = move;
 				const stick = controller?.aim ?? ZERO;
 				const reach = range - 0.25;
 				if (stick !== ZERO) controllerAim = stick;
@@ -272,7 +296,7 @@ export const createInput = function (
 			}
 			const focusOrder = clearFocus ? 'clear' : selection;
 			const flight: FlightActions = focusOrder === undefined
-				? { move } : { move, focus: focusOrder };
+				? { move, facing } : { move, facing, focus: focusOrder };
 			clearFocus = false;
 			focusPressed = false;
 			const pressed = menu;
