@@ -7,11 +7,10 @@ Run `bun run dev` from the Playground root and choose Breachline from the launch
 | Action | Mouse and keyboard | Controller | Touch |
 | --- | --- | --- | --- |
 | Fly | WASD / arrows, or right-click a waypoint | Left stick | Left pad |
-| Aim a stationary bomb run | Mouse | Last flight direction | Tap the field |
 | Focus all cannons on a point | Left-click inside the range ring | Aim with right stick, select with right trigger or stick click | Tap inside the range ring |
 | Return to automatic fire | Click the same point again | Release right stick and press right trigger or stick click | Tap the same point again, or tap AUTO |
 | Rockets | Q or Rockets button | Right bumper | Rockets button |
-| Bomb run | Space, or click the button and then the field | Left bumper | Bomb run button |
+| Bomb run | Space or Bomb run button | Left bumper | Bomb run button |
 | Deploy / resume | Enter or menu button | A | Menu button |
 | Pause | Esc or pause button | Start | Pause button |
 
@@ -21,6 +20,6 @@ The wall starts completely intact. Attackers damage the sections they touch; cra
 
 All four cannons share a 42 m targeting radius around the rig. They engage the in-range enemy closest to either the wall or the evac lift, and hold fire when there is no target. Focus locks all four cannons to a ground point. Selecting a different in-range point moves the lock. If you fly out of range, automatic fire resumes until the point is back in range. Rockets use the same target when launched. A quarter turn takes about one second. The four barrels fire in sequence, and each shot leaves within 5° of its barrel's current aim. Shots that don't reach the ground within range miss.
 
-A bombing pass follows the rig's movement or, if stationary, the aim. Steer during the pass to change where the drops land. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.
+The rig turns toward the active weapon target, whether selected automatically or by focus fire. Without a target it keeps its heading, or faces along an active bombing pass. A bombing pass starts in the direction of movement or, if stationary, in the direction the rig is facing. Steer during the pass to change where the drops land. Cycle wall strength and swarm pressure before deployment or pause and redeploy. D-pad left and right cycle the settings, and Y redeploys from pause. Each redeployment restores the entire wall. Enemies that get through converge on the lift and damage it on arrival.
 
 Redeploy uses the same timed burrow sequence and seeded enemy patterns at the selected pressure. The shared tuning knobs live in `src/field.ts`. The game uses its own ECSpresso world and a rudimentary Three.js view. It needs no runtime downloads or nested package.

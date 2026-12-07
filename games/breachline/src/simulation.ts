@@ -4,7 +4,7 @@ import { createPhysics2DPlugin, createRigidBody, physics2DSystems } from 'ecspre
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, BREACH_TARGET, BURROW, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
+	ARSENAL, BREACH_TARGET, BURROW, CANNON_MOUNTS, CLOCK, FIELD, WALL, cannonPitch, clamp, createRandom, distanceSquared, inFireRange, mix, rigHeight, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
 import { burrowPhase, createBurrows } from './burrows';
@@ -90,7 +90,6 @@ interface Session {
 	hull: number;
 	outcome: Outcome;
 	rig: Rig;
-	aim: Point;
 	action: FlightActions;
 	focus: Point | undefined;
 	pendingFocus: (Point | 'clear')[];
@@ -124,8 +123,7 @@ const newSession = function (): Session {
 			x, z, vx: 0, vz: 0, yaw, bank: 0, mounts,
 			rocketReady: 0, bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
 		},
-		aim: START_AIM,
-		action: { move: { x: 0, z: 0 }, aim: START_AIM, rocket: false, bomb: false },
+		action: { move: { x: 0, z: 0 }, rocket: false, bomb: false },
 		focus: undefined,
 		pendingFocus: [],
 		pendingRocket: false,
@@ -438,10 +436,9 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			const move = Math.hypot(action.move.x, action.move.z);
 			let directedX = action.move.x;
 			let directedZ = action.move.z;
-			const groundYaw = aimYaw(action.aim.x - rig.x, action.aim.z - rig.z);
 			if (wantsBomb && elapsed >= rig.bombReady) {
 				const speed = Math.hypot(rig.vx, rig.vz);
-				rig.passYaw = move > 0.18 ? aimYaw(directedX, directedZ) : speed > 6 ? aimYaw(rig.vx, rig.vz) : groundYaw;
+				rig.passYaw = move > 0.18 ? aimYaw(directedX, directedZ) : speed > 6 ? aimYaw(rig.vx, rig.vz) : rig.yaw;
 				rig.bombReady = elapsed + ARSENAL.bomb.cooldown;
 				rig.passEnd = elapsed + ARSENAL.bomb.duration;
 				rig.nextDrop = elapsed;
@@ -463,10 +460,6 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			rig.z = clamp(nextZ, FIELD.flightFar, FIELD.flightNear);
 			if (nextX !== rig.x) rig.vx = 0;
 			if (nextZ !== rig.z) rig.vz = 0;
-			rig.yaw = turnTo(rig.yaw, inPass ? rig.passYaw : groundYaw, dt * 11.5);
-			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
-			session.aim = action.aim;
-
 			let target = session.focus && inFireRange(rig, session.focus) ? session.focus : undefined;
 			if (!target) {
 				let closestThreat = Infinity;
@@ -485,8 +478,14 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 					closestToLift = toLift;
 				}
 			}
+			const dx = target ? target.x - rig.x : 0;
+			const dz = target ? target.z - rig.z : 0;
+			// Face the shared firing target, not the spread or traverse of an individual barrel.
+			if (dx || dz) rig.yaw = turnTo(rig.yaw, aimYaw(dx, dz), dt * 11.5);
+			else if (inPass) rig.yaw = turnTo(rig.yaw, rig.passYaw, dt * 11.5);
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
+			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
 			const turn = ARSENAL.cannon.turnSpeed * dt;
 			const rangeStep = ARSENAL.cannon.rangeSpeed * dt;
 			for (const mount of rig.mounts) {

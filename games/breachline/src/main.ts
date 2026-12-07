@@ -2,8 +2,7 @@ import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
 import { burrowPhase } from './burrows';
 import { createSound } from './audio';
-import { ARSENAL, BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp, inFireRange } from './field';
-import type { Point } from './field';
+import { ARSENAL, BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange } from './field';
 import { createInput } from './input';
 import type { InputMode, WeaponPress } from './input';
 import { createGame } from './simulation';
@@ -184,7 +183,7 @@ const run = async function (): Promise<StopGame> {
 		const renderLegend = function () {
 			const bindings = inputMode === 'gamepad'
 				? [['L STICK', 'fly'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
-				: [['WASD / RMB', 'fly'], ['MOUSE', 'aim bomb run'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
+				: [['WASD / RMB', 'fly'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
 			setText(elements.rocketKey, inputMode === 'gamepad' ? 'RB' : inputMode === 'mouse' ? 'Q' : '');
 			setText(elements.bombKey, inputMode === 'gamepad' ? 'LB' : inputMode === 'mouse' ? 'SPACE' : '');
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
@@ -249,12 +248,11 @@ const run = async function (): Promise<StopGame> {
 				if (dead) return;
 				runSetup = chosen;
 				frame = game.read();
-				aim = START_AIM;
 				liftTime = 0;
 				sound.reset();
 				input.reset();
 				pauseReason = '';
-				updateHud(false);
+				updateHud();
 				if (contextLost || document.hidden) {
 					pauseReason = contextLost ? 'Graphics paused. Resume once your browser restores the view.' : 'The field paused while the browser was away.';
 					setPhase('paused');
@@ -336,14 +334,14 @@ const run = async function (): Promise<StopGame> {
 		};
 		const refreshWeapon = function (
 			element: HTMLElement, label: HTMLElement, meter: HTMLElement, remaining: number, cooldown: number,
-			busy: boolean, armed: boolean,
+			busy: boolean,
 		) {
 			element.dataset['ready'] = String(remaining <= 0);
-			element.dataset['busy'] = String(busy || armed);
-			setText(label, busy ? 'PASS ACTIVE' : armed ? 'ARMED' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
+			element.dataset['busy'] = String(busy);
+			setText(label, busy ? 'PASS ACTIVE' : remaining > 0 ? `${remaining.toFixed(1)} s` : 'READY');
 			meter.style.transform = `scaleX(${clamp(1 - remaining / cooldown, 0, 1)})`;
 		};
-		const updateHud = function (bombArmed: boolean) {
+		const updateHud = function () {
 			const { session, enemies } = frame;
 			const { elapsed, hull, focus, rig, burrows } = session;
 			const focusActive = focus !== undefined && inFireRange(rig, focus);
@@ -370,13 +368,12 @@ const run = async function (): Promise<StopGame> {
 			setText(elements.wallState, breaches ? `${breaches} BREACH${breaches === 1 ? '' : 'ES'}`
 				: session.wall.sections.some(({ integrity }) => integrity < 1) ? 'WALL UNDER ATTACK' : 'WALL INTACT');
 			const pass = session.rig.passEnd > elapsed;
-			elements.callout.hidden = (!pass && !bombArmed) || phase !== 'active';
+			elements.callout.hidden = !pass || phase !== 'active';
 			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
-			else if (bombArmed) setText(elements.callout, 'AIM + CLICK TO START PASS');
 			refreshWeapon(elements.rocket, elements.rocketState, elements.rocketMeter,
-				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false, false);
+				session.rig.rocketReady - elapsed, ARSENAL.rocket.cooldown, false);
 			refreshWeapon(elements.bomb, elements.bombState, elements.bombMeter,
-				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass, bombArmed);
+				session.rig.bombReady - elapsed, ARSENAL.bomb.cooldown, pass);
 		};
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {
@@ -393,7 +390,6 @@ const run = async function (): Promise<StopGame> {
 			positionNote(elements.liftLabel, 11.7, 0, FIELD.liftZ);
 		};
 
-		let aim: Point = START_AIM;
 		const tick = function (now: number) {
 			if (dead) return;
 			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
@@ -414,7 +410,6 @@ const run = async function (): Promise<StopGame> {
 				if (action.wall) cycleWall();
 				if (action.pressure) cyclePressure();
 				if (live && phase === 'active') {
-					aim = controls.flight.aim;
 					game.step(dt, controls.flight);
 					frame = game.read();
 					sound.consume(frame.session.effects);
@@ -424,11 +419,11 @@ const run = async function (): Promise<StopGame> {
 			if (phase === 'active' || phase === 'saved' && liftTime < 3.7 || dirty) {
 				if (phase === 'saved') liftTime += dt;
 				if (!contextLost) {
-					view.draw(frame, aim, controls.waypoint, controls.cursor, phase === 'active', liftTime);
+					view.draw(frame, controls.waypoint, controls.cursor, phase === 'active', liftTime);
 					drawOverview(elements.overview, frame, view.footprint());
 					labels();
 				}
-			updateHud(phase === 'active' && controls.bombArmed);
+				updateHud();
 				dirty = false;
 			}
 			loopId = requestAnimationFrame(tick);
