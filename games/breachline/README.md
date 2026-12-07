@@ -20,7 +20,7 @@ The wall starts completely intact. Attackers damage the sections they touch; cra
 
 The rig deploys with one center-mounted machine gun. All mounted weapons automatically engage the in-range enemy closest to either the wall or the evac lift. Targeting extends 42 m around the rig. Focus locks the weapons to a ground point. Selecting the same point again returns to auto. If you fly out of range, automatic targeting resumes until that point is back in range. Automatic fire can intercept attackers near a burrow without damaging its mouth.
 
-Destroyed enemies have an 18% chance to drop a gold salvage cache, with a guaranteed drop after seven misses. Enemies that reach the lift do not drop salvage. Fly within 6.5 m to collect a cache before it expires after 24 seconds. Collect 3 salvage to pause and choose one of three random power-ups. Each later draft costs one more salvage. Extra salvage carries toward the next choice, but none of the run's upgrades or salvage carries over on redeploy.
+Destroyed enemies have an 18% chance to drop a gold salvage cache, with a guaranteed drop after seven misses. Enemies that reach the lift do not drop salvage. Fly within 6.5 m to collect a cache before it expires after 24 seconds. Collect 3 salvage to pause and choose one of three random power-ups. Salvage pickup radius is a repeatable choice that adds 2 m to collection range each time. Each later draft costs one more salvage. Extra salvage carries toward the next choice, but none of the run's upgrades or salvage carries over on redeploy.
 
 Additional mounts alternate sides and extend outward without a slot cap. Power-ups for a weapon family start appearing once you have that weapon. They apply to current and future mounts in the family.
 
