@@ -8,7 +8,7 @@ interface MenuActions {
 	confirm: boolean;
 	pause: boolean;
 	redeploy: boolean;
-	gap: boolean;
+	wall: boolean;
 	pressure: boolean;
 	disconnected: boolean;
 }
@@ -30,7 +30,7 @@ const ZERO: Point = { x: 0, z: 0 };
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 const controlKeys = new Set([...movementKeys, 'KeyQ', 'Space', 'Escape', 'KeyP', 'Enter', 'KeyR']);
 const emptyMenu = function (): MenuActions {
-	return { confirm: false, pause: false, redeploy: false, gap: false, pressure: false, disconnected: false };
+	return { confirm: false, pause: false, redeploy: false, wall: false, pressure: false, disconnected: false };
 };
 
 const analog = function (x: number, z: number, deadzone: number): Point {
@@ -296,7 +296,7 @@ export const createInput = function (
 			menu.confirm ||= !!justPressed(0);
 			menu.pause ||= !!justPressed(1);
 			menu.redeploy ||= !!justPressed(2);
-			menu.gap ||= !!justPressed(3);
+			menu.wall ||= !!justPressed(3);
 			menu.pressure ||= !!justPressed(4);
 			rocket ||= !!justPressed(5);
 			bomb ||= !!justPressed(6);

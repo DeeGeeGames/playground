@@ -4,16 +4,23 @@ export interface Point {
 }
 
 export const FIELD = {
-	halfWidth: 48,
-	far: -105,
-	near: 48,
+	halfWidth: 144,
+	far: -156,
+	near: 96,
 	wallDepth: 5.4,
-	liftZ: 39,
-	spawnHalfWidth: 42,
-	flightFar: -69,
-	flightNear: 36,
+	liftZ: 78,
+	spawnHalfWidth: 132,
+	flightFar: -142,
+	flightNear: 87,
 	height: 8.5,
-	maxSwarm: 720,
+	maxSwarm: 1000,
+} as const;
+
+export const WALL = {
+	sectionWidth: 4,
+	firstOpening: 2.35,
+	damagePerSecond: 2.2,
+	widenPerDamage: 0.032,
 } as const;
 
 export const CLOCK = {
@@ -49,10 +56,10 @@ export const cannonPitch = function (pivotHeight: number, groundRange: number): 
 	return Math.atan2(pivotHeight - ARSENAL.cannon.impactHeight, groundRange);
 };
 
-export const GAP_OPTIONS = [
-	{ label: 'Tight', width: 10 },
-	{ label: 'Standard', width: 14 },
-	{ label: 'Wide', width: 21 },
+export const WALL_OPTIONS = [
+	{ label: 'Brittle', health: 24 },
+	{ label: 'Standard', health: 38 },
+	{ label: 'Reinforced', health: 56 },
 ] as const;
 
 export const PRESSURE_OPTIONS = [
@@ -62,7 +69,7 @@ export const PRESSURE_OPTIONS = [
 ] as const;
 
 export interface FieldSetup {
-	readonly gap: (typeof GAP_OPTIONS)[number];
+	readonly wall: (typeof WALL_OPTIONS)[number];
 	readonly pressure: (typeof PRESSURE_OPTIONS)[number];
 }
 
@@ -75,7 +82,7 @@ export interface FlightActions {
 }
 
 export const START_AIM: Point = { x: 0, z: -22 };
-export const DEFAULT_SETUP: FieldSetup = { gap: GAP_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };
+export const DEFAULT_SETUP: FieldSetup = { wall: WALL_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };
 
 export const clamp = function (value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
