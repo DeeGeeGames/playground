@@ -26,8 +26,8 @@
 					<div class="meter"><i id="hull-meter"></i></div>
 				</div>
 				<div class="readout pressure">
-					<span id="stage">APPROACH</span>
-					<strong id="contacts">160</strong><small> CONTACTS</small>
+					<span id="stage">SCANNING</span>
+					<strong id="contacts">0</strong><small> CONTACTS</small>
 				</div>
 				<div class="utility">
 					<button id="audio" class="utility-button" type="button" title="Toggle sound">SND</button>
@@ -48,12 +48,14 @@
 					<div id="choke-label" class="map-note choke-note">02 / FLOODGATE</div>
 					<div id="lift-label" class="map-note lift-note">03 / EVAC LIFT</div>
 					<div class="overview"><span id="wall-state">WALL INTACT</span><canvas id="overview" width="288" height="252"></canvas></div>
+					<div id="fire-mode" class="fire-mode" hidden></div>
+					<div id="burrow-status" class="burrow-status" hidden></div>
 					<div id="combat-callout" class="callout" hidden></div>
 					<div id="menu" class="menu">
 						<div class="brief">
 							<span id="menu-kicker" class="kicker">FLOODGATE // LIVE FIRE TRIAL</span>
 							<h1 id="menu-title">Hold the wall</h1>
-							<p id="menu-copy">Patrol the wall. The horde attacks weak sections and squeezes through growing breaches. Keep the evac lift intact until departure.</p>
+							<p id="menu-copy">Watch for seismic alerts and intercept the streams of enemies before they breach the floodgate. Keep the evac lift intact until departure.</p>
 							<div id="setup" class="setup">
 								<button id="wall" type="button"><span>WALL <small id="wall-key">↻</small></span><strong id="wall-value">Standard</strong></button>
 								<button id="pressure" type="button"><span>PRESSURE <small id="pressure-key">↻</small></span><strong id="pressure-value">Standard</strong></button>
@@ -72,8 +74,8 @@
 					<span>FLY</span>
 				</div>
 				<div class="stick-panel fire-panel">
-					<button id="focus-fire" class="fire-button" type="button" disabled>FIRE</button>
-					<span>HOLD TO FOCUS</span>
+					<button id="focus-fire" class="fire-button" type="button" disabled>AUTO</button>
+					<span>TAP FIELD TO FOCUS</span>
 				</div>
 				<div class="controls-legend" id="legend"></div>
 				<div class="weapons">

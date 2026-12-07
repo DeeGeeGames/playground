@@ -1,3 +1,4 @@
+import { burrowPhase } from './burrows';
 import { FIELD, WALL } from './field';
 import type { Point } from './field';
 import type { GameFrame } from './simulation';
@@ -23,6 +24,22 @@ export const drawOverview = function (
 	context.fillStyle = '#d97c53';
 	for (const { components: { swarm, localTransform } } of frame.enemies) {
 		if (!swarm.gone) context.fillRect(x(localTransform.x), z(localTransform.y), 1.5, 1.5);
+	}
+	for (const burrow of frame.session.burrows) {
+		const phase = burrowPhase(burrow, frame.session.elapsed);
+		if (!phase) continue;
+		const bx = x(burrow.point.x);
+		const by = z(burrow.point.z);
+		context.beginPath();
+		context.arc(bx, by, 6, 0, Math.PI * 2);
+		context.fillStyle = '#172229';
+		context.fill();
+		context.lineWidth = 2;
+		context.strokeStyle = phase === 'warning' ? '#ffc874' : '#f27f50';
+		context.stroke();
+		context.fillStyle = context.strokeStyle;
+		context.font = 'bold 14px monospace';
+		context.fillText(String(burrow.id), bx + 9, by + 4);
 	}
 	context.strokeStyle = '#91b9b999';
 	context.lineWidth = 1.5;

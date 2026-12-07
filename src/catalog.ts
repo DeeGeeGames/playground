@@ -13,7 +13,7 @@ export const experiments: readonly Experiment[] = [
 	{
 		title: 'Breachline',
 		href: './games/breachline/',
-		description: 'Patrol a sprawling floodgate as the horde attacks weak sections, forces narrow breaches, and widens them under pressure.',
+		description: 'Track seismic warnings, intercept enemies emerging from burrows, and hold the floodgate until the evac lift departs.',
 		controls: 'Mouse · Keyboard · Gamepad · Touch',
 		category: 'Aerial defense prototype',
 	},
