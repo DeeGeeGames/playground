@@ -15,6 +15,7 @@ test('salvage in the field earns a paused draft, and redeploy starts with only t
 		expect(rig.mounts.map(({ kind, x }) => [kind, x])).toEqual([['cannon', 0]]);
 		game.step(CLOCK.step, idle);
 		expect(game.read().drops).toHaveLength(0);
+		rig.z = -12;
 		for (let tick = 0; tick < 660; tick++) game.step(CLOCK.step, idle);
 		expect(game.read().caches.length).toBeGreaterThan(0);
 		expect(salvage.balance).toBe(0);
@@ -116,11 +117,11 @@ test('a drafted bomb rack releases vertical volleys from its moving mount, indep
 		expect(stock.radius).toBe(ARSENAL.bomb.radius);
 		expect(rack.readyAt - stock.departure).toBeCloseTo(ARSENAL.bomb.cooldown);
 
-		draft('bombRate', 0.65);
-		draft('bombRadius', 0.999);
-		draft('bombCount', 0.999);
+		draft('bombRate', 0.58);
+		draft('bombRadius', 0.69);
+		draft('bombCount', 0.76);
 		const flight = { move: { x: 1, z: 0 } };
-		const focus = { x: rig.x, z: rig.z - 25 };
+		const focus = { x: rig.x, z: rig.z - 16 };
 		game.step(CLOCK.step, { ...flight, focus });
 		const nextVolley = rack.readyAt;
 		const ticksUntilVolley = Math.round((nextVolley - session.elapsed) / CLOCK.step);
@@ -155,7 +156,7 @@ test('a drafted bomb rack releases vertical volleys from its moving mount, indep
 		const blasts = session.effects.filter(({ kind }) => kind === 'bomb');
 		expect(blasts.map(({ x, z }) => ({ x, z }))).toEqual([{ x: first.x, z: first.z }, { x: second.x, z: second.z }]);
 
-		draft('add-bomb', 0.35);
+		draft('add-bomb', 0.31);
 		expect(rig.mounts.filter(({ kind }) => kind === 'bomb')).toHaveLength(2);
 		game.step(CLOCK.step, idle);
 		expect(bombs().map(({ radius }) => radius)).toEqual([ARSENAL.bomb.radius + 1.25]);
@@ -168,6 +169,7 @@ test('pickup radius drafts let the starter rig collect salvage beyond its origin
 	const game = await createGame(DEFAULT_SETUP, () => 0.999);
 	try {
 		const { rig, salvage } = game.read().session;
+		rig.z = -12;
 		for (let tick = 0; tick < 660 && game.read().caches.length === 0; tick++) game.step(CLOCK.step, idle);
 		const cache = game.read().caches[0];
 		if (!cache) throw new Error('Expected a salvage drop');

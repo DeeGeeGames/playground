@@ -2,13 +2,13 @@ import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
 import { burrowPhase } from './burrows';
 import { createSound } from './audio';
-import { ARSENAL, BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange } from './field';
+import { BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange } from './field';
 import { createInput } from './input';
 import type { InputMode } from './input';
 import { createGame } from './simulation';
 import { createView } from './view';
 import { drawOverview } from './overview';
-import { upgradeCost } from './salvage';
+import { upgradeCost, weaponRange } from './salvage';
 import { wallOpenings } from './wall';
 
 type Phase = 'ready' | 'active' | 'paused' | 'upgrade' | 'saved' | 'lost' | 'loading' | 'invalid';
@@ -357,10 +357,11 @@ const run = async function (): Promise<StopGame> {
 		const updateHud = function () {
 			const { session, enemies } = frame;
 			const { elapsed, hull, focus, rig, burrows, salvage } = session;
-			const focusActive = focus !== undefined && inFireRange(rig, focus);
+			const range = weaponRange(salvage.ranks);
+			const focusActive = focus !== undefined && inFireRange(rig, focus, range);
 			elements.fireButton.disabled = phase !== 'active' || !focus;
 			elements.fireMode.dataset['focused'] = String(focusActive);
-			setText(elements.fireMode, focusActive ? 'FOCUS FIRE' : focus ? 'AUTO / FOCUS OUT OF RANGE' : `AUTO FIRE / ${ARSENAL.fireRange} M`);
+			setText(elements.fireMode, focusActive ? 'FOCUS FIRE' : focus ? 'AUTO / FOCUS OUT OF RANGE' : `AUTO FIRE / ${range} M`);
 			setText(elements.time, clockLabel(CLOCK.duration - elapsed));
 			setText(elements.hull, `${Math.ceil(hull)}%`);
 			if (elements.integrity) elements.integrity.dataset['low'] = String(hull < 26);
@@ -412,7 +413,8 @@ const run = async function (): Promise<StopGame> {
 			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
 			lastTime = now;
 			if (dirty && !contextLost) view.resize();
-			const controls = input.sample(frame.session.rig, frame.session.focus, view.pointAt);
+			const { rig, focus, salvage } = frame.session;
+			const controls = input.sample(rig, focus, weaponRange(salvage.ranks), view.pointAt);
 			const action = controls.menu;
 			const live = phase === 'active' && !contextLost;
 			if (phase === 'upgrade') {

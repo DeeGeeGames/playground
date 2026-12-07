@@ -33,7 +33,7 @@ export const CLOCK = {
 } as const;
 
 export const ARSENAL = {
-	fireRange: 42,
+	fireRange: 21,
 	focusPickRadius: 3,
 	cannon: {
 		cadenceTicks: 16, radius: 2.15, turnSpeed: 1.6, rangeSpeed: 45, impactHeight: 0.25,
@@ -82,8 +82,8 @@ export const distanceSquared = function (a: Point, b: Point): number {
 	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 };
 
-export const inFireRange = function (rig: Point, target: Point): boolean {
-	return distanceSquared(rig, target) <= ARSENAL.fireRange ** 2;
+export const inFireRange = function (rig: Point, target: Point, range: number): boolean {
+	return distanceSquared(rig, target) <= range ** 2;
 };
 
 export const clamp = function (value: number, min: number, max: number): number {
