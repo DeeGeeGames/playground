@@ -41,7 +41,7 @@ export const ARSENAL = {
 	},
 	rocket: { cooldown: 4.5, volleyInterval: 0.15, radius: 5.1, damage: 3, burrowDamage: 6 },
 	laser: { radius: 0.92, damagePerSecond: 3.5, turnSpeed: 2.5, rangeSpeed: 62, impactHeight: 0.5, burrowDamagePerSecond: 4 },
-	bomb: { cooldown: 18, duration: 2.45, interval: 0.115, radius: 6.7, damage: 3, burrowDamage: 10 },
+	bomb: { cooldown: 4.5, volleyInterval: 0.15, fallTime: 0.46, radius: 6.7, damage: 3, burrowDamage: 10 },
 } as const;
 
 export const BREACH_TARGET: Point = { x: 0, z: 0 };
@@ -74,7 +74,6 @@ export interface FieldSetup {
 export interface FlightActions {
 	readonly move: Point;
 	readonly focus?: Point | 'clear';
-	readonly bomb: boolean;
 }
 
 export const DEFAULT_SETUP: FieldSetup = { wall: WALL_OPTIONS[1], pressure: PRESSURE_OPTIONS[1] };

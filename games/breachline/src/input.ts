@@ -28,7 +28,7 @@ interface GamepadSample {
 const ZERO: Point = { x: 0, z: 0 };
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 const upgradeKeys = ['Digit1', 'Digit2', 'Digit3'];
-const controlKeys = new Set([...movementKeys, ...upgradeKeys, 'Space', 'Escape', 'KeyP', 'Enter', 'KeyR']);
+const controlKeys = new Set([...movementKeys, ...upgradeKeys, 'Escape', 'KeyP', 'Enter', 'KeyR']);
 const emptyMenu = function (): MenuActions {
 	return { confirm: false, pause: false, redeploy: false, wall: false, pressure: false, disconnected: false, upgrade: undefined };
 };
@@ -55,7 +55,7 @@ const readPad = function (pad: Gamepad): GamepadSample {
 		index: pad.index,
 		move: analog(axis(pad, 0), axis(pad, 1), 0.18),
 		aim: analog(axis(pad, 2), axis(pad, 3), 0.2),
-		keys: [down(pad, 0), down(pad, 9), down(pad, 3), down(pad, 14), down(pad, 15), down(pad, 4), down(pad, 11) || down(pad, 7)],
+		keys: [down(pad, 0), down(pad, 9), down(pad, 3), down(pad, 14), down(pad, 15), down(pad, 11) || down(pad, 7)],
 	};
 };
 
@@ -122,7 +122,6 @@ export const createInput = function (
 	let clearFocus = false;
 	let waypoint: Point | undefined;
 	let waypointPress: { x: number; y: number } | undefined;
-	let bomb = false;
 	let menu = emptyMenu();
 	let padIndex: number | undefined;
 	let lastPads = new Map<number, GamepadSample>();
@@ -148,7 +147,6 @@ export const createInput = function (
 		moveStick.clear();
 		waypoint = undefined;
 		waypointPress = undefined;
-		bomb = false;
 		fieldPress = undefined;
 		menu = emptyMenu();
 		focusPressed = false;
@@ -159,7 +157,7 @@ export const createInput = function (
 		if (!controlKeys.has(event.code) || event.altKey || event.ctrlKey || event.metaKey) return;
 		const target = event.target;
 		if (event.code === 'Enter' && target instanceof HTMLAnchorElement) return;
-		if (target instanceof HTMLButtonElement && (event.code === 'Enter' || event.code === 'Space')) return;
+		if (target instanceof HTMLButtonElement && event.code === 'Enter') return;
 		event.preventDefault();
 		setMode('mouse');
 		keys.add(event.code);
@@ -167,7 +165,6 @@ export const createInput = function (
 		if (event.repeat) return;
 		const upgrade = upgradeKeys.indexOf(event.code);
 		if (upgrade >= 0) menu.upgrade = upgrade;
-		if (event.code === 'Space') bomb = true;
 		if (event.code === 'Escape' || event.code === 'KeyP') menu.pause = true;
 		if (event.code === 'Enter') menu.confirm = true;
 		if (event.code === 'KeyR') menu.redeploy = true;
@@ -227,8 +224,7 @@ export const createInput = function (
 			menu.redeploy ||= !!justPressed(2);
 			menu.wall ||= !!justPressed(3);
 			menu.pressure ||= !!justPressed(4);
-			bomb ||= !!justPressed(5);
-			focusPressed ||= !!justPressed(6);
+			focusPressed ||= !!justPressed(5);
 		}
 		lastPads = current;
 		return pad;
@@ -276,20 +272,14 @@ export const createInput = function (
 			}
 			const focusOrder = clearFocus ? 'clear' : selection;
 			const flight: FlightActions = focusOrder === undefined
-				? { move, bomb } : { move, focus: focusOrder, bomb };
+				? { move } : { move, focus: focusOrder };
 			clearFocus = false;
 			focusPressed = false;
-			bomb = false;
 			const pressed = menu;
 			menu = emptyMenu();
 			return { flight, menu: pressed, waypoint, cursor };
 		},
 		clearFocus: function () { touch(); clearFocus = true; },
-		fireBomb: function (pointer: string) {
-			if (pointer === 'touch' || pointer === 'pen') touch();
-			else if (pointer === 'mouse') setMode('mouse');
-			bomb = true;
-		},
 		reset: function () {
 			clear();
 			controllerAim = initialAim;

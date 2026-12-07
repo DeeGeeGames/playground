@@ -12,12 +12,13 @@ import type { Burrow } from './burrows';
 import { createWall } from './wall';
 import type { WallState } from './wall';
 import {
-	createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower, offerUpgrades, rocketCadence,
+	bombCadence, bombRadius, createSalvage, createSalvageRoll, laserPower, laserRadius, machineGunCadence, machineGunPower,
+	offerUpgrades, rocketCadence,
 	rocketRadius, SALVAGE, salvagePickupRadius, upgradeCost, weaponRange,
 } from './salvage';
 import type { SalvageCache, UpgradeId } from './salvage';
 import { aimFrom, createMount } from './weapons';
-import type { Mount, RocketMount } from './weapons';
+import type { BombMount, Mount, RocketMount } from './weapons';
 
 type Outcome = 'active' | 'saved' | 'lost';
 
@@ -80,11 +81,6 @@ interface Rig {
 	yaw: number;
 	bank: number;
 	mounts: Mount[];
-	bombReady: number;
-	passEnd: number;
-	passYaw: number;
-	nextDrop: number;
-	bombSide: number;
 }
 
 interface Session {
@@ -97,12 +93,9 @@ interface Session {
 	action: FlightActions;
 	focus: Point | undefined;
 	pendingFocus: (Point | 'clear')[];
-	pendingBomb: boolean;
 	burrows: readonly Burrow[];
 	neutralized: number;
 	leaked: number;
-	passHits: number;
-	bestPass: number;
 	effects: Effect[];
 }
 
@@ -116,20 +109,14 @@ const newSession = function (): Session {
 		elapsed: 0,
 		hull: CLOCK.baseHull,
 		outcome: 'active',
-		rig: {
-			x, z, vx: 0, vz: 0, yaw, bank: 0, mounts,
-			bombReady: 0, passEnd: 0, passYaw: Math.PI, nextDrop: 0, bombSide: 1,
-		},
+		rig: { x, z, vx: 0, vz: 0, yaw, bank: 0, mounts },
 		salvage: createSalvage(),
-		action: { move: { x: 0, z: 0 }, bomb: false },
+		action: { move: { x: 0, z: 0 } },
 		focus: undefined,
 		pendingFocus: [],
-		pendingBomb: false,
 		burrows: createBurrows(),
 		neutralized: 0,
 		leaked: 0,
-		passHits: 0,
-		bestPass: 0,
 		effects: [],
 	};
 };
@@ -399,7 +386,7 @@ const turnTo = function (from: number, to: number, factor: number): number {
 	return from + angleDelta(from, to) * factor;
 };
 
-const registerFlight = function (world: GameWorld, rng: () => number) {
+const registerFlight = function (world: GameWorld) {
 	const hits: number[] = [];
 	const wallHalfDepth = FIELD.wallDepth / 2;
 	const spreadRng = createRandom(0x621d3e1b);
@@ -487,6 +474,31 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 		mount.volley = undefined;
 		mount.readyAt = Math.max(mount.readyAt, volley.nextAt);
 	};
+	const operateBombRack = function (ecs: GameWorld, session: Session, mount: BombMount, pivot: Point, pivotY: number) {
+		const { elapsed, salvage: { ranks } } = session;
+		if (!mount.volley) {
+			if (elapsed + 1e-9 < mount.readyAt) return;
+			mount.readyAt = elapsed + bombCadence(ranks);
+			mount.volley = { radius: bombRadius(ranks), remaining: 1 + ranks.bombCount, nextAt: elapsed };
+		}
+		const volley = mount.volley;
+		if (elapsed + 1e-9 < volley.nextAt) return;
+
+		// Each bomb keeps its own release point, even if the rig moves or turns during the fall.
+		const { x, z } = pivot;
+		ecs.commands.spawn({
+			drop: {
+				kind: 'bomb', fromX: x, fromY: pivotY - mount.barrel, fromZ: z, x, z,
+				departure: elapsed, impact: elapsed + ARSENAL.bomb.fallTime,
+				radius: volley.radius, burrowDamage: ARSENAL.bomb.burrowDamage,
+			},
+		});
+		volley.remaining--;
+		volley.nextAt = elapsed + ARSENAL.bomb.volleyInterval;
+		if (volley.remaining > 0) return;
+		mount.volley = undefined;
+		mount.readyAt = Math.max(mount.readyAt, volley.nextAt);
+	};
 	world.addSystem('fly the rig and operate weapons').inPhase('fixedUpdate').setPriority(60)
 		.withResources(['session'])
 		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: [] })
@@ -495,7 +507,6 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			if (session.outcome !== 'active') return;
 			const { action, rig, elapsed } = session;
 			const range = weaponRange(session.salvage.ranks);
-			const wantsBomb = session.pendingBomb && session.salvage.bombUnlocked;
 			for (const selection of session.pendingFocus) {
 				if (selection === 'clear' || (session.focus && distanceSquared(selection, session.focus) <= ARSENAL.focusPickRadius ** 2)) {
 					session.focus = undefined;
@@ -505,28 +516,10 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 				}
 			}
 			session.pendingFocus.length = 0;
-			session.pendingBomb = false;
-			const move = Math.hypot(action.move.x, action.move.z);
-			let directedX = action.move.x;
-			let directedZ = action.move.z;
-			if (wantsBomb && elapsed >= rig.bombReady) {
-				const speed = Math.hypot(rig.vx, rig.vz);
-				rig.passYaw = move > 0.18 ? aimYaw(directedX, directedZ) : speed > 6 ? aimYaw(rig.vx, rig.vz) : rig.yaw;
-				rig.bombReady = elapsed + ARSENAL.bomb.cooldown;
-				rig.passEnd = elapsed + ARSENAL.bomb.duration;
-				rig.nextDrop = elapsed;
-				session.passHits = 0;
-			}
-			const inPass = elapsed < rig.passEnd;
-			if (inPass) {
-				if (move > 0.18) rig.passYaw = turnTo(rig.passYaw, aimYaw(directedX, directedZ), dt * 4.3);
-				directedX = Math.sin(rig.passYaw);
-				directedZ = Math.cos(rig.passYaw);
-			}
-			const speed = inPass ? 28.5 : 25.5;
-			const follow = 1 - Math.exp(-dt * (inPass ? 7.8 : 8.8));
-			rig.vx = mix(rig.vx, directedX * speed, follow);
-			rig.vz = mix(rig.vz, directedZ * speed, follow);
+			const speed = 25.5;
+			const follow = 1 - Math.exp(-dt * 8.8);
+			rig.vx = mix(rig.vx, action.move.x * speed, follow);
+			rig.vz = mix(rig.vz, action.move.z * speed, follow);
 			const nextX = rig.x + rig.vx * dt;
 			const nextZ = rig.z + rig.vz * dt;
 			rig.x = clamp(nextX, -FIELD.halfWidth + 2.5, FIELD.halfWidth - 2.5);
@@ -556,7 +549,6 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 			const dz = target ? target.z - rig.z : 0;
 			// Face the shared firing target, not the spread or traverse of an individual barrel.
 			if (dx || dz) rig.yaw = turnTo(rig.yaw, aimYaw(dx, dz), dt * 11.5);
-			else if (inPass) rig.yaw = turnTo(rig.yaw, rig.passYaw, dt * 11.5);
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
@@ -564,6 +556,10 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 				mount.beam = undefined;
 				const pivot = { x: rig.x + lateralX * mount.x, z: rig.z + lateralZ * mount.x };
 				const pivotY = rigHeight(elapsed) + mount.height;
+				if (mount.kind === 'bomb') {
+					operateBombRack(ecs, session, mount, pivot, pivotY);
+					continue;
+				}
 				if (mount.kind === 'rocket') {
 					operateRocketLauncher(ecs, session, mount, pivot, pivotY, target, focus !== undefined);
 					continue;
@@ -591,22 +587,6 @@ const registerFlight = function (world: GameWorld, rng: () => number) {
 					mount.readyAt = (elapsed - mount.readyAt >= CLOCK.step - 1e-9 ? elapsed : mount.readyAt) + cadence;
 				}
 			}
-			if (inPass && elapsed >= rig.nextDrop) {
-				rig.nextDrop += ARSENAL.bomb.interval;
-				rig.bombSide *= -1;
-				const lateral = rig.bombSide * (2.4 + rng());
-				const x = rig.x + Math.cos(rig.passYaw) * lateral;
-				const z = rig.z - Math.sin(rig.passYaw) * lateral;
-				ecs.commands.spawn({
-					drop: {
-					kind: 'bomb', fromX: x, fromY: rigHeight(elapsed), fromZ: z,
-						x: clamp(x + rig.vx * 0.14, -FIELD.halfWidth, FIELD.halfWidth),
-						z: clamp(z + rig.vz * 0.14, FIELD.far, FIELD.near),
-						departure: elapsed, impact: elapsed + 0.43 + rng() * 0.06,
-					radius: ARSENAL.bomb.radius, burrowDamage: ARSENAL.bomb.burrowDamage,
-					},
-				});
-			}
 		});
 };
 
@@ -620,12 +600,8 @@ const registerImpacts = function (world: GameWorld) {
 			for (const { id, components: { drop } } of queries.drops) {
 				if (session.elapsed < drop.impact) continue;
 				const { radius, burrowDamage } = drop;
-				const count = damageSwarm(ecs, session, drop.x, drop.z, radius, ARSENAL[drop.kind].damage, hits);
+				damageSwarm(ecs, session, drop.x, drop.z, radius, ARSENAL[drop.kind].damage, hits);
 				if (burrowDamage > 0) damageBurrows(session, drop, radius, burrowDamage);
-				if (drop.kind === 'bomb') {
-					session.passHits += count;
-					session.bestPass = Math.max(session.bestPass, session.passHits);
-				}
 				addEffect(session, drop.kind, drop.fromX, drop.fromZ, drop.x, drop.z, 0.98, radius);
 				ecs.commands.removeEntity(id);
 			}
@@ -659,7 +635,7 @@ export const createGame = async function (setup: FieldSetup, upgradeRandom = Mat
 	registerArrival(world, setup, spawnRng);
 	registerFlow(world);
 	registerWall(world, setup);
-	registerFlight(world, createRandom(0x47dd0635));
+	registerFlight(world);
 	registerImpacts(world);
 	registerSalvage(world);
 	registerLift(world);
@@ -679,9 +655,8 @@ export const createGame = async function (setup: FieldSetup, upgradeRandom = Mat
 		step: function (dt: number, input: FlightActions) {
 			if (session.outcome !== 'active' || session.salvage.offers.length > 0) return;
 			session.action = input;
-			// Button presses survive browser frames with no fixed step.
+			// Focus orders survive browser frames with no fixed step.
 			if (input.focus !== undefined) session.pendingFocus.push(input.focus);
-			session.pendingBomb ||= input.bomb;
 			world.update(dt);
 			if (session.outcome === 'active') offerUpgrades(session.salvage, session.rig.mounts, upgradeRandom);
 		},
@@ -696,10 +671,8 @@ export const createGame = async function (setup: FieldSetup, upgradeRandom = Mat
 			if (choice.kind === 'mount') {
 				const readyAt = elapsed + (choice.family === 'cannon' ? machineGunCadence(salvage.ranks) / 2 : 0);
 				rig.mounts.push(createMount(choice.family, rig.mounts.length, rig, readyAt));
-			} else if (choice.kind === 'stat') {
-				salvage.ranks[choice.id]++;
 			} else {
-				salvage.bombUnlocked = true;
+				salvage.ranks[choice.id]++;
 			}
 			offerUpgrades(salvage, rig.mounts, upgradeRandom);
 			return true;
@@ -714,7 +687,6 @@ export const createGame = async function (setup: FieldSetup, upgradeRandom = Mat
 		},
 		discardPresses: function () {
 			session.pendingFocus.length = 0;
-			session.pendingBomb = false;
 		},
 		dispose: function () { return world.dispose(); },
 	};
