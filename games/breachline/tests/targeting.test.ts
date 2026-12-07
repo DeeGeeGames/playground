@@ -178,7 +178,7 @@ test('laser damage follows the sweeping endpoint, and width admits nearby target
 	}
 });
 
-test('extra rockets, blast radius and fire rate all apply to automatic launcher volleys', async function () {
+test('upgraded launchers fire sequential volleys without changing their cooldown', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
@@ -200,12 +200,30 @@ test('extra rockets, blast radius and fire rate all apply to automatic launcher 
 		}
 		Object.assign(salvage.ranks, { rocketRate: 1, rocketRadius: 1, rocketCount: 1 });
 		game.step(CLOCK.step, idle);
-		expect(rockets()).toHaveLength(2);
-		expect(rockets().every(({ radius }) => radius === ARSENAL.rocket.radius + 1.25)).toBe(true);
-		expect(rockets().every(({ departure }) => departure === session.elapsed)).toBe(true);
 		expect(launcher.readyAt - session.elapsed).toBeCloseTo(3.6, 7);
+		const [first] = rockets();
+		expect(rockets()).toHaveLength(1);
+		if (!first) throw new Error('Missing the first rocket');
+		expect(first.departure).toBe(session.elapsed);
+		const cooldownEnd = launcher.readyAt;
+		const right = { ...idle, move: { x: 1, z: 0 } };
+		for (let tick = 1; tick < 9; tick++) {
+			game.step(CLOCK.step, right);
+			expect(rockets()).toEqual([first]);
+		}
+		game.step(CLOCK.step, right);
+		const volley = rockets();
+		expect(volley).toHaveLength(2);
+		const second = volley.find(({ departure }) => departure > first.departure);
+		if (!second) throw new Error('Missing the follow-up rocket');
+		expect(second.departure - first.departure).toBeCloseTo(0.15, 7);
+		expect(second.fromX).toBeGreaterThan(first.fromX + 1);
+		expect(volley.every(({ radius }) => radius === ARSENAL.rocket.radius + 1.25)).toBe(true);
+		expect(launcher.readyAt).toBe(cooldownEnd);
 		for (let i = 0; i < 90 && rockets().length; i++) game.step(CLOCK.step, idle);
-		expect(session.effects.some(({ kind, strength }) => kind === 'rocket' && strength === ARSENAL.rocket.radius + 1.25)).toBe(true);
+		const impacts = session.effects.filter(({ kind, strength }) => kind === 'rocket' && strength === ARSENAL.rocket.radius + 1.25);
+		expect(impacts).toHaveLength(2);
+		expect(new Set(impacts.map(({ born }) => born)).size).toBe(2);
 	} finally {
 		await game.dispose();
 	}

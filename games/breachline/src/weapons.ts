@@ -12,8 +12,7 @@ export interface Beam extends Point {
 	readonly radius: number;
 }
 
-export interface Mount {
-	readonly kind: MountKind;
+interface MountBase {
 	readonly x: number;
 	readonly height: number;
 	readonly barrel: number;
@@ -22,6 +21,22 @@ export interface Mount {
 	readyAt: number;
 	beam: Beam | undefined;
 }
+
+interface RocketVolley {
+	readonly target: Point;
+	readonly focused: boolean;
+	readonly radius: number;
+	readonly count: number;
+	nextRound: number;
+	nextAt: number;
+}
+
+export interface RocketMount extends MountBase {
+	readonly kind: 'rocket';
+	volley: RocketVolley | undefined;
+}
+
+export type Mount = RocketMount | (MountBase & { readonly kind: 'cannon' | 'laser' });
 
 export const aimFrom = function (from: Point, to: Point): Aim {
 	const dx = to.x - from.x;
@@ -38,5 +53,6 @@ export const createMount = function (
 	const height = index === 0 ? 1.5 : 1.16;
 	const barrel = kind === 'cannon' ? (index === 0 ? 1.3 : 1.6) : kind === 'rocket' ? 1.55 : 1.3;
 	const pivot = { x: rig.x + Math.cos(rig.yaw) * x, z: rig.z - Math.sin(rig.yaw) * x };
-	return { kind, x, height, barrel, ...aimFrom(pivot, BREACH_TARGET), readyAt, beam: undefined };
+	const base = { x, height, barrel, ...aimFrom(pivot, BREACH_TARGET), readyAt, beam: undefined };
+	return kind === 'rocket' ? { ...base, kind, volley: undefined } : { ...base, kind };
 };
