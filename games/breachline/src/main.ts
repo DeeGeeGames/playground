@@ -1,12 +1,14 @@
 import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
 import { createSound } from './audio';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, GAP_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp } from './field';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, START_AIM, clamp } from './field';
 import type { Point } from './field';
 import { createInput } from './input';
 import type { InputMode, WeaponPress } from './input';
 import { createGame } from './simulation';
 import { createView } from './view';
+import { drawOverview } from './overview';
+import { wallOpenings } from './wall';
 
 type Phase = 'ready' | 'active' | 'paused' | 'saved' | 'lost' | 'loading' | 'invalid';
 
@@ -24,8 +26,8 @@ const elements = {
 	menuTitle: html('menu-title'), menuCopy: html('menu-copy'), setup: html('setup'), menuKeys: html('menu-keys'),
 	play: button('confirm'), restart: button('redeploy'), pause: button('pause'), audio: button('audio'),
 	fullscreen: button('fullscreen'),
-	gap: button('gap'), pressure: button('pressure'), gapValue: html('gap-value'), crowdValue: html('pressure-value'),
-	gapKey: html('gap-key'), pressureKey: html('pressure-key'),
+	wall: button('wall'), pressure: button('pressure'), wallValue: html('wall-value'), crowdValue: html('pressure-value'),
+	wallKey: html('wall-key'), pressureKey: html('pressure-key'),
 	hull: html('hull'), integrity: document.querySelector<HTMLElement>('.integrity'), time: html('clock'),
 	hullMeter: html('hull-meter'), timeMeter: html('time-meter'), stage: html('stage'), contacts: html('contacts'),
 	rocket: button('rocket'), bomb: button('bomb'), rocketKey: html('rocket-key'), bombKey: html('bomb-key'),
@@ -34,6 +36,7 @@ const elements = {
 	rocketMeter: html('rocket-meter'), bombMeter: html('bomb-meter'),
 	legend: html('legend'), callout: html('combat-callout'),
 	approachLabel: html('approach-label'), chokeLabel: html('choke-label'), liftLabel: html('lift-label'),
+	overview: need('overview', HTMLCanvasElement), wallState: html('wall-state'),
 };
 
 const setText = function (element: HTMLElement, text: string) {
@@ -141,15 +144,15 @@ const run = async function (): Promise<StopGame> {
 			elements.bomb.disabled = phase !== 'active';
 			elements.fireButton.disabled = phase !== 'active';
 			elements.menuKeys.hidden = phase === 'loading' || phase === 'invalid';
-			setText(elements.gapValue, `${selectedSetup.gap.label} / ${selectedSetup.gap.width} m`);
+			setText(elements.wallValue, selectedSetup.wall.label);
 			setText(elements.crowdValue, selectedSetup.pressure.label);
-			setText(elements.gapKey, inputMode === 'gamepad' ? 'D-PAD ←' : '↻');
+			setText(elements.wallKey, inputMode === 'gamepad' ? 'D-PAD ←' : '↻');
 			setText(elements.pressureKey, inputMode === 'gamepad' ? 'D-PAD →' : '↻');
 			if (!menuOpen) return;
 			if (phase === 'paused') {
 				setText(elements.menuKicker, 'FIELD TRIAL // PAUSED');
 				setText(elements.menuTitle, 'On hold');
-				setText(elements.menuCopy, pauseReason || 'Resume this run, or redeploy to try a different gap or swarm pressure.');
+				setText(elements.menuCopy, pauseReason || 'Resume this run, or redeploy to try a different wall strength or swarm pressure.');
 				setText(elements.play, 'Resume');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START RESUME   ·   Y REDEPLOY' : inputMode === 'mouse' ? 'ENTER RESUME   ·   R REDEPLOY' : 'FIELD CHANGES APPLY ON REDEPLOY');
 			} else if (phase === 'saved' || phase === 'lost') {
@@ -165,8 +168,8 @@ const run = async function (): Promise<StopGame> {
 				setText(elements.menuCopy, 'Resetting the field.');
 			} else if (phase === 'ready') {
 				setText(elements.menuKicker, 'FLOODGATE // FIELD TRIAL');
-				setText(elements.menuTitle, 'Hold the breach');
-				setText(elements.menuCopy, 'Cannons track the breach and sweep as they turn. Hold focus fire to swing the teal guns toward the nearest enemy. Rockets strike the teal guns’ target. Keep the evac lift intact until departure.');
+				setText(elements.menuTitle, 'Hold the wall');
+				setText(elements.menuCopy, 'Patrol the wall as the horde attacks and gathers at weak sections. Small breaches widen under pressure. Cannons cover nearby breaches; hold fire to focus the teal guns on the nearest enemy. Keep the evac lift intact until departure.');
 				setText(elements.play, 'Deploy');
 				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   HOLD FIRE TO FOCUS');
 			}
@@ -257,10 +260,10 @@ const run = async function (): Promise<StopGame> {
 			}
 		};
 
-		const cycleGap = function () {
+		const cycleWall = function () {
 			if (phase === 'active' || phase === 'loading' || phase === 'invalid') return;
-			const index = GAP_OPTIONS.indexOf(selectedSetup.gap);
-			selectedSetup = { ...selectedSetup, gap: GAP_OPTIONS[(index + 1) % GAP_OPTIONS.length] ?? GAP_OPTIONS[0] };
+			const index = WALL_OPTIONS.indexOf(selectedSetup.wall);
+			selectedSetup = { ...selectedSetup, wall: WALL_OPTIONS[(index + 1) % WALL_OPTIONS.length] ?? WALL_OPTIONS[0] };
 			dirty = true;
 			setMenu();
 		};
@@ -286,7 +289,7 @@ const run = async function (): Promise<StopGame> {
 			elements.audio.blur();
 			elements.audio.dataset['off'] = String(sound.toggle());
 		}, { signal });
-		elements.gap.addEventListener('click', cycleGap, { signal });
+		elements.wall.addEventListener('click', cycleWall, { signal });
 		elements.pressure.addEventListener('click', cyclePressure, { signal });
 		const weaponButton = function (element: HTMLButtonElement, kind: WeaponPress) {
 			let pointer = '';
@@ -340,6 +343,9 @@ const run = async function (): Promise<StopGame> {
 			elements.hullMeter.style.transform = `scaleX(${hull / CLOCK.baseHull})`;
 			setText(elements.stage, elapsed < 5 ? 'APPROACH' : elapsed < 46 ? 'FIRST CONTACT' : elapsed < 113 ? 'SURGE' : 'LAST LIFT');
 			setText(elements.contacts, String(enemies.length));
+			const breaches = wallOpenings(session.wall).length;
+			setText(elements.wallState, breaches ? `${breaches} BREACH${breaches === 1 ? '' : 'ES'}`
+				: session.wall.sections.some(({ integrity }) => integrity < 1) ? 'WALL UNDER ATTACK' : 'WALL INTACT');
 			const pass = session.rig.passEnd > elapsed;
 			elements.callout.hidden = (!pass && !bombArmed) || phase !== 'active';
 			if (pass) setText(elements.callout, 'BOMB RUN / STEER');
@@ -352,13 +358,15 @@ const run = async function (): Promise<StopGame> {
 
 		const positionNote = function (note: HTMLElement, x: number, y: number, z: number) {
 			const point = view.project(x, y, z);
+			note.hidden = point.left < 0 || point.left > elements.field.clientWidth || point.top < 0 || point.top > elements.field.clientHeight;
+			if (note.hidden) return;
 			const left = clamp(point.left, 4, Math.max(4, elements.field.clientWidth - note.offsetWidth - 4));
 			const top = clamp(point.top, 4, Math.max(4, elements.field.clientHeight - note.offsetHeight - 4));
 			note.style.translate = `${left.toFixed(1)}px ${top.toFixed(1)}px`;
 		};
 		const labels = function () {
-			positionNote(elements.approachLabel, -45.3, 0, -104);
-			positionNote(elements.chokeLabel, -44.6, 5.1, 0);
+			positionNote(elements.approachLabel, -10, 0, FIELD.far + 3);
+			positionNote(elements.chokeLabel, -10, 5.1, 0);
 			positionNote(elements.liftLabel, 11.7, 0, FIELD.liftZ);
 		};
 
@@ -380,7 +388,7 @@ const run = async function (): Promise<StopGame> {
 			} else if (action.confirm && !live) {
 				confirm();
 			} else {
-				if (action.gap) cycleGap();
+				if (action.wall) cycleWall();
 				if (action.pressure) cyclePressure();
 				if (live && phase === 'active') {
 					aim = controls.flight.aim;
@@ -392,10 +400,10 @@ const run = async function (): Promise<StopGame> {
 			}
 			if (phase === 'active' || phase === 'saved' && liftTime < 3.7 || dirty) {
 				if (phase === 'saved') liftTime += dt;
-				const gap = phase === 'ready' ? selectedSetup.gap.width : runSetup.gap.width;
 				if (!contextLost) {
-					view.draw(frame, aim, controls.waypoint, gap, phase === 'active', liftTime);
-					if (dirty) labels();
+					view.draw(frame, aim, controls.waypoint, phase === 'active', liftTime);
+					drawOverview(elements.overview, frame, view.footprint());
+					labels();
 				}
 			updateHud(phase === 'active' && controls.bombArmed);
 				dirty = false;

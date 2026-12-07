@@ -1,11 +1,14 @@
 import ECSpresso from 'ecspresso';
-import { createCircleCollider } from 'ecspresso/plugins/physics/collision';
+import { createAABBCollider, createCircleCollider, defineCollisionLayers } from 'ecspresso/plugins/physics/collision';
+import { createPhysics2DPlugin, createRigidBody, physics2DSystems } from 'ecspresso/plugins/physics/physics2D';
 import { createSpatialIndexPlugin } from 'ecspresso/plugins/spatial/spatial-index';
 import { createLocalTransform } from 'ecspresso/plugins/spatial/transform';
 import {
-	ARSENAL, BREACH_TARGET, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, cannonPitch, clamp, createRandom, mix, rigHeight, smooth,
+	ARSENAL, BREACH_TARGET, CANNON_MOUNTS, CLOCK, FIELD, START_AIM, WALL, cannonPitch, clamp, createRandom, mix, rigHeight, smooth,
 } from './field';
 import type { FieldSetup, FlightActions, Point } from './field';
+import { createWall, wallOpenings } from './wall';
+import type { WallState } from './wall';
 
 type Outcome = 'active' | 'saved' | 'lost';
 
@@ -16,7 +19,17 @@ interface SwarmUnit {
 	size: number;
 	banked: number;
 	gone: boolean;
+	targetSection: number;
+	retargetAt: number;
+	wallContact: number | undefined;
 }
+
+interface WallPiece {
+	section: number;
+	side: number;
+}
+
+const layers = defineCollisionLayers({ swarm: ['swarm', 'barrier'], barrier: ['swarm'] });
 
 interface Drop {
 	kind: 'rocket' | 'bomb';
@@ -69,6 +82,7 @@ interface Rig {
 }
 
 interface Session {
+	wall: WallState;
 	elapsed: number;
 	hull: number;
 	outcome: Outcome;
@@ -98,6 +112,7 @@ const newSession = function (): Session {
 		return { layout, yaw: aimYaw(dx, dz), range: Math.hypot(dx, dz), ticksUntilShot };
 	});
 	return {
+		wall: createWall(),
 		elapsed: 0,
 		hull: CLOCK.baseHull,
 		outcome: 'active',
@@ -122,7 +137,8 @@ const newSession = function (): Session {
 const buildWorld = function (session: Session) {
 	return ECSpresso.create()
 		.withPlugin(createSpatialIndexPlugin({ phases: ['fixedUpdate'], cellSize: 3.5, priority: 70 }))
-		.withComponentTypes<{ swarm: SwarmUnit; drop: Drop }>()
+		.withPlugin(createPhysics2DPlugin({ layers, integrationPriority: 80, collisionPriority: 65 }))
+		.withComponentTypes<{ swarm: SwarmUnit; drop: Drop; wallPiece: WallPiece }>()
 		.withResource('session', session)
 		.withFixedTimestep(CLOCK.step)
 		.build();
@@ -134,22 +150,28 @@ const enemyComponents = function (
 	rng: () => number, elapsed: number, opening: boolean, sequence: number,
 ) {
 	// Overlapping streams arrive from across the whole shelf. Bias changes as each pulse arrives.
-	const drift = Math.sin(elapsed * 0.145) * 9;
-	const stream = opening ? 0 : sequence % 3 === 0 ? drift : sequence % 3 === 1 ? -19 : 19;
+	const drift = Math.sin(elapsed * 0.145) * 30;
+	const stream = opening ? 0 : sequence % 3 === 0 ? drift : sequence % 3 === 1 ? -65 : 65;
 	const x = opening
 		? (rng() * 2 - 1) * FIELD.spawnHalfWidth
 		: clamp(stream + (rng() + rng() - 1) * FIELD.spawnHalfWidth, -FIELD.spawnHalfWidth, FIELD.spawnHalfWidth);
-	const z = opening ? -92 + rng() * 26 : -101 + rng() * 9;
+	const z = opening ? FIELD.far + 14 + rng() * 34 : FIELD.far + 4 + rng() * 9;
+	const size = 0.76 + rng() * 0.46;
 	return {
 		...createLocalTransform(x, z),
-		...createCircleCollider(0.48),
+		...createCircleCollider(0.9 * size),
+		...createRigidBody('dynamic', { friction: 0.05, gravityScale: 0 }),
+		...layers.swarm(),
 		swarm: {
 			lane: clamp(x / FIELD.spawnHalfWidth + (rng() - 0.5) * 0.29, -1, 1),
 			speed: 12.4 + rng() * 6.3,
 			phase: rng() * 2 * Math.PI,
-			size: 0.76 + rng() * 0.46,
+			size,
 			banked: 0,
 			gone: false,
+			targetSection: Math.floor((x + FIELD.halfWidth) / WALL.sectionWidth),
+			retargetAt: rng() * 0.4,
+			wallContact: undefined,
 		},
 	};
 };
@@ -182,59 +204,124 @@ const registerArrival = function (world: GameWorld, setup: FieldSetup, rng: () =
 		});
 };
 
-const registerFlow = function (world: GameWorld, gap: number) {
+const registerFlow = function (world: GameWorld) {
 	const wall = FIELD.wallDepth / 2;
-	const insideGap = gap / 2 - 0.62;
 	const neighbors: number[] = [];
-	world.addSystem('funnel and pack the swarm').inPhase('fixedUpdate').setPriority(80)
+	world.addSystem('seek weak wall sections and queue for openings').inPhase('fixedUpdate').setPriority(90)
 		.withResources(['session', 'spatialIndex'])
-		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: ['swarm', 'localTransform'] })
-		.setProcess(({ queries, resources: { session, spatialIndex }, dt }) => {
-			if (session.outcome !== 'active') return;
-			for (const entity of queries.swarm) {
-				const { localTransform: position, swarm } = entity.components;
-				if (swarm.gone) continue;
+		.addQuery('swarm', { with: ['swarm', 'localTransform', 'velocity', 'circleCollider'], mutates: ['swarm', 'velocity'] })
+		.setProcess(({ ecs, queries, resources: { session, spatialIndex }, dt }) => {
+			for (const { id, components: { localTransform: position, swarm, velocity, circleCollider } } of queries.swarm) {
+				velocity.x = 0;
+				velocity.y = 0;
+				swarm.wallContact = undefined;
+				if (session.outcome !== 'active' || swarm.gone) continue;
 				const x = position.x;
 				const z = position.y;
-				const interior = z > wall + 0.7;
-				const far = smooth((-z - wall - 3) / 54);
-				const corridor = mix(insideGap * 0.94, FIELD.spawnHalfWidth, far);
-				const interiorFan = smooth((z - wall) / 17) * (1 - smooth((z - 21) / 15));
-				const targetX = swarm.lane * (interior ? 4.5 + interiorFan * 8 : corridor);
-				const weaving = Math.sin(swarm.phase + session.elapsed * 5.4) * (0.36 + far * 1.25);
-				let vx = clamp((targetX - x) * 2.6 + weaving, -16, 16);
-				let vz = interior ? swarm.speed * 0.82 : mix(6.4 + swarm.size, swarm.speed, far);
-				let brake = 1;
-				neighbors.length = 0;
-				// This is last tick's rebuild. Neighbor positions are frozen while this loop moves each unit.
-				spatialIndex.queryRadiusInto(x, z, 1.63, neighbors);
-				for (const id of neighbors) {
-					if (id === entity.id) continue;
-					const neighbor = spatialIndex.getEntry(id);
-					if (!neighbor) continue;
-					const dx = x - neighbor.x;
-					const dz = neighbor.y - z;
-					if (Math.abs(dx) < 1.05 && dz > 0 && dz < 1.58) {
-						const crowd = 1 - smooth(dz / 1.58) * (1 - Math.abs(dx) / 1.05);
-						brake = Math.min(brake, 1 - crowd * 0.68);
+				const interior = z > wall + 1.2;
+				if (!interior && session.elapsed >= swarm.retargetAt) {
+					let best = -Infinity;
+					let target = swarm.targetSection;
+					for (const [index, section] of session.wall.sections.entries()) {
+						// Damage attracts nearby attackers first; a breach eventually draws the distant horde too.
+						const score = (1 - section.integrity) * 65 + (section.opening > 0 ? 65 : 0)
+							- Math.abs(section.x - x) * 0.25 + (index === swarm.targetSection ? 2 : 0);
+						if (score <= best) continue;
+						best = score;
+						target = index;
 					}
-					const distance = Math.hypot(dx, dz);
-					if (distance < 1.32 && distance > 0.0001) vx += dx / distance * (1.32 - distance) * 8.8;
+					swarm.targetSection = target;
+					swarm.retargetAt = session.elapsed + 0.35 + swarm.size * 0.1;
 				}
-				vx = clamp(vx, -18, 18);
-				vz *= brake;
-				let nextX = clamp(x + vx * dt, -FIELD.halfWidth, FIELD.halfWidth);
-				let nextZ = z + vz * dt;
-				// Swept front edge, then side edges of the single physical opening.
-				if (nextZ > -wall - 0.56 && z <= -wall - 0.56 && Math.abs(nextX) > insideGap) {
-					nextZ = -wall - 0.56;
+				const section = session.wall.sections[swarm.targetSection];
+				if (!section) continue;
+				const far = smooth((-z - wall - 3) / 90);
+				const targetX = interior ? swarm.lane * 3 : mix(section.x, swarm.lane * FIELD.spawnHalfWidth, far);
+				const dx = targetX - x;
+				const dz = interior ? Math.max(1, FIELD.liftZ - z) : 15;
+				const distance = Math.hypot(dx, dz);
+				const speed = interior ? swarm.speed * 0.82 : mix(5.2, swarm.speed, far);
+				velocity.x = interior ? dx / distance * speed : clamp(dx * 2.6, -17, 17);
+				velocity.y = interior ? dz / distance * speed : speed;
+				// Brake before contact instead of continually driving through the bodies ahead.
+				// Physics resolves the remaining contacts, including newly spawned or converging units.
+				neighbors.length = 0;
+				spatialIndex.queryRadiusInto(x, z, 3.2, neighbors);
+				for (const neighborId of neighbors) {
+					if (neighborId === id) continue;
+					const other = ecs.getEntity(neighborId);
+					if (!other?.components.swarm || other.components.swarm.gone) continue;
+					const otherPosition = other.components.localTransform;
+					const otherRadius = other.components.circleCollider?.radius;
+					if (!otherPosition || otherRadius === undefined) continue;
+					const nx = otherPosition.x - x;
+					const nz = otherPosition.y - z;
+					const distance = Math.hypot(nx, nz);
+					if (distance < 0.001) continue;
+					const allowed = Math.max(0, distance - circleCollider.radius - otherRadius - 0.04) / (2 * dt);
+					const toward = (velocity.x * nx + velocity.y * nz) / distance;
+					if (toward <= allowed) continue;
+					velocity.x -= nx / distance * (toward - allowed);
+					velocity.y -= nz / distance * (toward - allowed);
 				}
-				if (nextZ > -wall - 0.56 && nextZ < wall + 0.56) {
-					nextX = clamp(nextX, -insideGap, insideGap);
+				swarm.banked = Math.atan2(velocity.x, velocity.y);
+			}
+		});
+};
+
+const registerWall = function (world: GameWorld, setup: FieldSetup) {
+	const contacts = new Map<number, number>();
+	world.addSystem('match solid wall pieces to growing openings').inPhase('fixedUpdate').setPriority(85)
+		.withResources(['session'])
+		.addQuery('pieces', { with: ['wallPiece', 'aabbCollider', 'localTransform'], mutates: ['aabbCollider', 'localTransform'] })
+		.setProcess(({ ecs, queries, resources: { session } }) => {
+			for (const { id, components: { wallPiece, aabbCollider, localTransform } } of queries.pieces) {
+				const section = session.wall.sections[wallPiece.section];
+				if (!section) continue;
+				const width = (WALL.sectionWidth - section.opening) / 2;
+				if (width <= 0) {
+					ecs.commands.removeEntity(id);
+					continue;
 				}
-				position.x = nextX;
-				position.y = nextZ;
-				swarm.banked = mix(swarm.banked, Math.atan2(vx * 0.52, Math.max(vz, 2)), dt * 9);
+				aabbCollider.width = width;
+				localTransform.x = section.x + wallPiece.side * (section.opening / 2 + width / 2);
+			}
+		});
+	world.addSystem('attack contacted wall sections').inPhase('fixedUpdate').setPriority(62)
+		.after(physics2DSystems.collide)
+		.withResources(['session'])
+		.addQuery('swarm', { with: ['swarm', 'localTransform'], mutates: [] })
+		.setEventHandlers({
+			physicsCollision: ({ data, ecs }) => {
+				const wallA = ecs.getComponent(data.entityA, 'wallPiece');
+				const wallB = ecs.getComponent(data.entityB, 'wallPiece');
+				const piece = wallA ?? wallB;
+				if (!piece) return;
+				const id = wallA ? data.entityB : data.entityA;
+				const swarm = ecs.getComponent(id, 'swarm');
+				if (!swarm || swarm.gone) return;
+				swarm.wallContact = piece.section;
+				ecs.markChanged(id, 'swarm');
+			},
+		})
+		.setProcess(({ queries, resources: { session }, dt }) => {
+			if (session.outcome !== 'active') return;
+			contacts.clear();
+			for (const { components: { swarm } } of queries.swarm) {
+				if (swarm.gone || swarm.wallContact === undefined) continue;
+				contacts.set(swarm.wallContact, (contacts.get(swarm.wallContact) ?? 0) + 1);
+			}
+			for (const [index, count] of contacts) {
+				const section = session.wall.sections[index];
+				if (!section) continue;
+				const damage = count * WALL.damagePerSecond * dt;
+				if (section.integrity > 0) {
+					section.integrity = Math.max(0, section.integrity - damage / setup.wall.health);
+					if (section.integrity === 0) section.opening = WALL.firstOpening;
+				} else {
+					section.opening = Math.min(WALL.sectionWidth, section.opening + damage * WALL.widenPerDamage);
+				}
+				session.wall.revision++;
 			}
 		});
 };
@@ -275,9 +362,8 @@ const turnTo = function (from: number, to: number, factor: number): number {
 	return from + angleDelta(from, to) * factor;
 };
 
-const registerFlight = function (world: GameWorld, gap: number, rng: () => number) {
+const registerFlight = function (world: GameWorld, rng: () => number) {
 	const hits: number[] = [];
-	const gapHalfWidth = gap / 2;
 	const wallHalfDepth = FIELD.wallDepth / 2;
 	const spreadRng = createRandom(0x621d3e1b);
 	const minSpreadCos = Math.cos(ARSENAL.cannon.spreadHalfAngle);
@@ -359,7 +445,23 @@ const registerFlight = function (world: GameWorld, gap: number, rng: () => numbe
 			rig.bank = mix(rig.bank, (rig.vx * Math.cos(rig.yaw) - rig.vz * Math.sin(rig.yaw)) * 0.011, dt * 7);
 			session.aim = action.aim;
 
-			let breachTarget = BREACH_TARGET;
+			const openings = wallOpenings(session.wall);
+			const opening = openings.reduce<(typeof openings)[number] | undefined>(function (nearest, candidate) {
+				const center = (candidate.left + candidate.right) / 2;
+				return !nearest || Math.abs(center - rig.x) < Math.abs((nearest.left + nearest.right) / 2 - rig.x) ? candidate : nearest;
+			}, undefined);
+			let anchor = BREACH_TARGET;
+			if (opening) anchor = { x: (opening.left + opening.right) / 2, z: 0 };
+			else {
+				let weakness = 0;
+				for (const section of session.wall.sections) {
+					const score = 1 - section.integrity;
+					if (score <= weakness) continue;
+					weakness = score;
+					anchor = { x: section.x, z: -wallHalfDepth };
+				}
+			}
+			let breachTarget = anchor;
 			let breachOccupied = false;
 			let nearestToBreach = Infinity;
 			let nearestToRig = Infinity;
@@ -368,11 +470,11 @@ const registerFlight = function (world: GameWorld, gap: number, rng: () => numbe
 				if (swarm.gone) continue;
 				const { x, y: z } = localTransform;
 				if (!breachOccupied) {
-					const dx = x - BREACH_TARGET.x;
-					const dz = z - BREACH_TARGET.z;
-					if (Math.abs(dx) <= gapHalfWidth && Math.abs(dz) <= wallHalfDepth) {
+					const dx = x - anchor.x;
+					const dz = z - anchor.z;
+					if (opening && x >= opening.left && x <= opening.right && Math.abs(z) <= wallHalfDepth) {
 						breachOccupied = true;
-						breachTarget = BREACH_TARGET;
+						breachTarget = anchor;
 						if (!needsFocusTarget) break;
 					} else {
 						const distanceSquared = dx * dx + dz * dz;
@@ -477,7 +579,7 @@ const registerLift = function (world: GameWorld) {
 		.setProcess(({ ecs, queries, resources: { session } }) => {
 			if (session.outcome !== 'active') return;
 			for (const { id, components: { swarm, localTransform } } of queries.swarm) {
-				if (swarm.gone || localTransform.y < FIELD.liftZ - 3.4) continue;
+				if (swarm.gone || Math.hypot(localTransform.x, localTransform.y - FIELD.liftZ) > 7) continue;
 				swarm.gone = true;
 				session.leaked++;
 				session.hull = Math.max(0, CLOCK.baseHull - session.leaked * CLOCK.damagePerLeak);
@@ -494,11 +596,23 @@ export const createGame = async function (setup: FieldSetup) {
 	const world = buildWorld(session);
 	const spawnRng = createRandom(0x9058c3a2);
 	registerArrival(world, setup, spawnRng);
-	registerFlow(world, setup.gap.width);
-	registerFlight(world, setup.gap.width, createRandom(0x47dd0635));
+	registerFlow(world);
+	registerWall(world, setup);
+	registerFlight(world, createRandom(0x47dd0635));
 	registerImpacts(world);
 	registerLift(world);
 	await world.initialize();
+	for (const [index, section] of session.wall.sections.entries()) {
+		for (const side of [-1, 1]) world.spawn({
+			...createLocalTransform(section.x + side * WALL.sectionWidth / 4, 0),
+			...createAABBCollider(WALL.sectionWidth / 2, FIELD.wallDepth),
+			...createRigidBody('static'), ...layers.barrier(), wallPiece: { section: index, side },
+		});
+	}
+	for (const side of [-1, 1]) world.spawn({
+		...createLocalTransform(side * (FIELD.halfWidth + 1), (FIELD.far + FIELD.near) / 2),
+		...createAABBCollider(2, FIELD.near - FIELD.far + 20), ...createRigidBody('static'), ...layers.barrier(),
+	});
 	const openingCount = Math.round(CLOCK.openingSwarm * setup.pressure.multiplier);
 	for (let index = 0; index < openingCount; index++) world.spawn(enemyComponents(spawnRng, 0, true, index));
 	return {

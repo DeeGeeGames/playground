@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CANNON_MOUNTS, FIELD, cannonPitch, clamp, createRandom, mix, rigHeight } from './field';
+import { CANNON_MOUNTS, FIELD, WALL, cannonPitch, clamp, createRandom, mix, rigHeight } from './field';
 import type { Point } from './field';
 import type { Effect, GameFrame } from './simulation';
 
@@ -19,7 +19,7 @@ const setFlat = function (mesh: THREE.Mesh) {
 
 const MAX_TRACERS = 196;
 const ELEVATION = Math.PI * 46 / 180;
-const CENTER_Z = (FIELD.far + FIELD.near) / 2 - 1;
+const CENTER_Z = (FIELD.far + FIELD.near) / 2;
 const water = 0x101e28;
 const iron = 0x47636b;
 const trim = 0x293d47;
@@ -39,7 +39,6 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	const box = new THREE.BoxGeometry(1, 1, 1);
 	const gunMetal = litMaterial(iron);
 	const deep = litMaterial(trim);
-	const wallTop = litMaterial(0x55737a);
 	const steel = litMaterial(0x94abb0);
 	const orange = flatMaterial(0xf0b86a);
 	const teal = flatMaterial(aqua);
@@ -112,45 +111,45 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		return mesh;
 	};
 
+	const span = FIELD.near - FIELD.far;
 	const terrain = new THREE.Group();
 	scene.add(terrain);
 	const seabed = flatMaterial(0x152b36);
-	block(terrain, seabed, 0, -1.05, -25, 390, 1, 380);
+	block(terrain, seabed, 0, -1.05, -25, 700, 1, 650);
 	const random = createRandom(0x72d183a1);
 	const ripples = [flatMaterial(0x1b3641), flatMaterial(0x182f39), flatMaterial(0x213d47)];
 	for (let i = 0; i < 62; i++) {
 		const side = i % 2 === 0 ? 1 : -1;
 		const color = ripples[i % ripples.length] ?? seabed;
-		mark(terrain, color, side * (51 + random() * 65), -111 + random() * 170, 2 + random() * 10, 0.1 + random() * 0.19, 0, -0.526);
+		mark(terrain, color, side * (FIELD.halfWidth + 3 + random() * 65), FIELD.far + random() * span, 2 + random() * 10, 0.1 + random() * 0.19, 0, -0.526);
 	}
 
 	const outerFloor = flatMaterial(0x263a40);
 	const innerFloor = flatMaterial(0x35494d);
 	const base = flatMaterial(0x43535a);
 	const darker = flatMaterial(0x22333a);
-	const span = FIELD.near - FIELD.far;
-	block(terrain, base, 0, -0.25, CENTER_Z + 1, 98.1, 0.51, span + 2.2);
-	block(terrain, outerFloor, 0, 0.001, FIELD.far / 2, 96, 0.014, -FIELD.far);
-	block(terrain, innerFloor, 0, 0.001, FIELD.near / 2, 96, 0.014, FIELD.near);
-	for (let i = -90; i < 47; i += 10) mark(terrain, i < 0 ? darker : platformPaint, 0, i, 94.7, 0.105);
-	for (let i = -40; i <= 40; i += 10) mark(terrain, darker, i, -27.9, 0.11, 150, 0, 0.041);
+	block(terrain, base, 0, -0.25, CENTER_Z, FIELD.halfWidth * 2 + 2.1, 0.51, span + 2.2);
+	block(terrain, outerFloor, 0, 0.001, FIELD.far / 2, FIELD.halfWidth * 2, 0.014, -FIELD.far);
+	block(terrain, innerFloor, 0, 0.001, FIELD.near / 2, FIELD.halfWidth * 2, 0.014, FIELD.near);
+	for (let i = FIELD.far + 6; i < FIELD.near; i += 10) mark(terrain, i < 0 ? darker : platformPaint, 0, i, FIELD.halfWidth * 2 - 1.3, 0.105);
+	for (let i = -FIELD.halfWidth + 4; i < FIELD.halfWidth; i += 10) mark(terrain, darker, i, CENTER_Z, 0.11, span, 0, 0.041);
 	for (const side of [-1, 1]) {
-		mark(terrain, paintWorn, side * 47.3, CENTER_Z + 1, 0.25, span);
-		for (let i = -100; i < 48; i += 7.4) {
-			mark(terrain, paintWorn, side * 45.6, i, 1.9, 0.19);
+		mark(terrain, paintWorn, side * (FIELD.halfWidth - 0.7), CENTER_Z, 0.25, span);
+		for (let i = FIELD.far + 5; i < FIELD.near; i += 7.4) {
+			mark(terrain, paintWorn, side * (FIELD.halfWidth - 2.4), i, 1.9, 0.19);
 		}
 		for (let i = 0; i < 11; i++) {
 			const flow = i / 10;
-			mark(terrain, platformPaint, side * mix(35, 10, flow), -88 + flow * 69, 0.31, 3.1, -side * 0.35);
+			mark(terrain, platformPaint, side * mix(110, 38, flow), -135 + flow * 109, 0.31, 3.1, -side * 0.35);
 		}
 		// Catwalk hardware remains outside the simulated opening.
 		for (let i = 0; i < 4; i++) {
 			const z = 10 + i * 9.7;
-			block(terrain, deep, side * 47, 0.35, z, 1.5, 0.7, 4.1);
-			block(terrain, gunMetal, side * 46.9, 0.86, z, 1.05, 0.35, 3.4);
+			block(terrain, deep, side * (FIELD.halfWidth - 1), 0.35, z, 1.5, 0.7, 4.1);
+			block(terrain, gunMetal, side * (FIELD.halfWidth - 1.1), 0.86, z, 1.05, 0.35, 3.4);
 		}
 	}
-	for (let i = -43; i <= 43; i += 4.7) mark(terrain, paintWorn, i, -102.4, 2.35, 0.19);
+	for (let i = -FIELD.halfWidth + 5; i < FIELD.halfWidth; i += 4.7) mark(terrain, paintWorn, i, FIELD.far + 2.6, 2.35, 0.19);
 	batchScenery(terrain);
 	const lift = new THREE.Group();
 	lift.position.z = FIELD.liftZ;
@@ -177,35 +176,55 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	}
 	const gate = new THREE.Group();
 	scene.add(gate);
-	let lastGap = 0;
-	const rebuildGate = function (width: number) {
-		if (width === lastGap) return;
-		lastGap = width;
-		for (const child of gate.children) if (child instanceof THREE.InstancedMesh) child.dispose();
-		gate.clear();
-		const edge = width / 2;
-		const length = 48.7 - edge;
-		for (const side of [-1, 1]) {
-			const x = side * (edge + length / 2);
-			block(gate, deep, x, 0.63, 0, length, 1.26, FIELD.wallDepth + 0.12);
-			block(gate, gunMetal, x, 2.25, 0, length, 3.08, FIELD.wallDepth - 0.3);
-			block(gate, wallTop, x, 3.91, 0, length, 0.65, FIELD.wallDepth + 0.15);
-			block(gate, deep, x, 3.6, 2.79, length, 0.24, 0.26);
-			for (let rib = edge + 4.4; rib <= 48; rib += 5.4) {
-				block(gate, deep, side * rib, 1.8, 2.6, 0.46, 3.5, 0.66);
-				block(gate, wallTop, side * rib, 4.38, 0, 0.68, 0.31, FIELD.wallDepth - 0.3);
+	const wallCapacity = FIELD.halfWidth * 2 / WALL.sectionWidth * 2;
+	const wallBlocks = new THREE.InstancedMesh(box, litMaterial(0xffffff), wallCapacity * 3);
+	const cracks = new THREE.InstancedMesh(box, flatMaterial(0x30241f), wallCapacity * 3);
+	const rubble = new THREE.InstancedMesh(box, gunMetal, wallCapacity * 2);
+	for (const mesh of [wallBlocks, cracks, rubble]) {
+		mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+		mesh.frustumCulled = false;
+		gate.add(mesh);
+	}
+	let lastWall: GameFrame['session']['wall'] | undefined;
+	let lastRevision = -1;
+	const drawWall = function (wall: GameFrame['session']['wall']) {
+		if (wall === lastWall && wall.revision === lastRevision) return;
+		lastWall = wall;
+		lastRevision = wall.revision;
+		let blocks = 0;
+		let splits = 0;
+		let debris = 0;
+		for (const section of wall.sections) {
+			const damage = 1 - section.integrity;
+			const width = (WALL.sectionWidth - section.opening) / 2;
+			for (const side of [-1, 1]) {
+				const x = section.x + side * (section.opening / 2 + width / 2);
+				if (width > 0.001) {
+					const height = 4.2 - damage * 0.6;
+					stamp(wallBlocks, blocks++, x, 0.5, 0, width, 1, FIELD.wallDepth + 0.1, 0, 1, trim);
+					stamp(wallBlocks, blocks++, x, 1 + (height - 1.4) / 2, 0, width, height - 1.4, FIELD.wallDepth - 0.3, 0, 1,
+						damage > 0.15 ? 0x88674f : iron);
+					stamp(wallBlocks, blocks++, x, height - 0.2, 0, width, 0.4, FIELD.wallDepth + 0.15, 0, 1,
+						damage > 0.45 ? 0xe0a061 : 0x55737a);
+					if (damage > 0.08) {
+						for (const face of [-1, 1]) {
+							model.position.set(x, 2.1, face * (FIELD.wallDepth / 2 + 0.065));
+							model.rotation.set(0, 0, side * (0.3 + damage * 0.35));
+							model.scale.set(0.08 + damage * 0.13, damage * 3.2, 0.1);
+							model.updateMatrix();
+							cracks.setMatrixAt(splits++, model.matrix);
+						}
+					}
+				}
+				if (section.opening > 0) {
+					stamp(rubble, debris++, section.x + side * section.opening * 0.36, 0.18, side * 3.5,
+						0.7, 0.35, 1.3, section.x + side, 1, iron);
+				}
 			}
-			const tower = side * (edge + 1.34);
-			block(gate, deep, tower, 2.6, 0, 2.67, 5.2, 7.2);
-			block(gate, steel, tower, 5.27, 0, 2.48, 0.52, 6.62);
-			block(gate, orange, tower, 5.57, 0, 1.24, 0.13, 2.75);
-			block(gate, orange, tower, 2.84, 3.64, 1.1, 0.32, 0.065);
-			for (let i = -12; i <= 10; i += 2.25) {
-				mark(gate, orange, side * (edge - 0.38), i, 0.16, 0.9, 0, 0.086);
-			}
-			mark(gate, brightPaint, side * (edge + 2.2), 7.7, 4.8, 0.23, 0, 0.086);
 		}
-		batchScenery(gate);
+		flush(wallBlocks, blocks);
+		flush(cracks, splits);
+		flush(rubble, debris);
 	};
 	const shadow = disk(scene, flatMaterial(0x111e24, { opacity: 0.63, transparent: true, depthWrite: false }), 4.8, 0.081);
 	shadow.scale.y = 0.73;
@@ -306,6 +325,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 
 	let viewWidth = 0;
 	let viewHeight = 0;
+	let elevation = ELEVATION;
 	const resize = function () {
 		const width = canvas.clientWidth;
 		const height = canvas.clientHeight;
@@ -316,11 +336,11 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		renderer.setPixelRatio(ratio);
 		renderer.setSize(width, height, false);
 		const aspect = width / height;
-		const elevation = mix(ELEVATION, Math.PI * 0.35, clamp((0.92 - aspect) / 0.37, 0, 1));
+		elevation = mix(ELEVATION, Math.PI * 0.35, clamp((0.92 - aspect) / 0.37, 0, 1));
 		camera.position.set(0, Math.sin(elevation) * 157, CENTER_Z + Math.cos(elevation) * 157);
 		camera.lookAt(0, 0, CENTER_Z);
 		camera.updateMatrixWorld();
-		const vertical = Math.max(span * Math.sin(elevation) + 12, 101 / aspect);
+		const vertical = Math.max(82, 100 / aspect);
 		camera.top = vertical / 2;
 		camera.bottom = -camera.top;
 		camera.right = camera.top * aspect;
@@ -449,16 +469,29 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const point = ray.ray.intersectPlane(ground, centered);
 			return point ? { x: point.x, z: point.z } : undefined;
 		},
+		footprint: function () {
+			const corner = function (x: number, y: number): Point {
+				pointer.set(x, y);
+				ray.setFromCamera(pointer, camera);
+				const point = ray.ray.intersectPlane(ground, centered);
+				return point ? { x: point.x, z: point.z } : { x: 0, z: 0 };
+			};
+			return { far: corner(-1, 1), near: corner(1, -1) };
+		},
 		project: function (x: number, y: number, z: number) {
 			projected.set(x, y, z).project(camera);
 			return { left: (projected.x + 1) * viewWidth / 2, top: (1 - projected.y) * viewHeight / 2 };
 		},
 		draw: function (
-			frame: GameFrame, aim: Point, moveTo: Point | undefined, gap: number, play: boolean, liftTime: number,
+			frame: GameFrame, aim: Point, moveTo: Point | undefined, play: boolean, liftTime: number,
 		) {
-			rebuildGate(gap);
+			drawWall(frame.session.wall);
 			const { elapsed, rig: state, outcome } = frame.session;
 			const flying = state.passEnd > elapsed;
+			const focusZ = state.z - 18;
+			camera.position.set(state.x, Math.sin(elevation) * 157, focusZ + Math.cos(elevation) * 157);
+			camera.lookAt(state.x, 0, focusZ);
+			camera.updateMatrixWorld();
 			rig.position.set(state.x, rigHeight(elapsed), state.z);
 			rig.rotation.y = state.yaw;
 			for (const mount of state.mounts) {

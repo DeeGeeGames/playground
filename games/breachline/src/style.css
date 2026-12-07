@@ -126,6 +126,9 @@ button:disabled { cursor: default; }
 }
 .choke-note { border-color: #d6ab71; color: #efd5ad; }
 .lift-note { border-color: #86c3b8; color: #c2e8db; }
+.overview { position: absolute; bottom: 10px; right: 10px; width: 170px; border: 1px solid #65837c; background: #13232bea; padding: 6px; pointer-events: none; }
+.overview span { display: block; color: var(--amber); font: 700 9px var(--mono); letter-spacing: 0.08em; padding-bottom: 5px; }
+.overview canvas { display: block; width: 100%; height: 108px; }
 .callout {
 	position: absolute;
 	z-index: 1;
@@ -292,6 +295,9 @@ button:disabled { cursor: default; }
 	.hud { grid-template-columns: minmax(150px, 1.4fr) minmax(115px, 0.8fr) minmax(105px, 0.8fr) minmax(105px, 1fr) auto; gap: 12px; }
 }
 @media (max-width: 700px) {
+	.overview { width: 122px; bottom: 6px; right: 6px; padding: 4px; }
+	.overview canvas { height: 81px; }
+	.overview span { font-size: 8px; }
 	.hud { grid-template-columns: minmax(102px, 1fr) minmax(74px, 0.8fr) minmax(73px, 0.8fr) auto; gap: 9px; min-height: 54px; padding: 4px 9px 6px; }
 	.pressure { display: none; }
 	.identity { gap: 5px; }

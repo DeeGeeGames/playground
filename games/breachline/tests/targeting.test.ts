@@ -1,6 +1,15 @@
 import { expect, test } from 'bun:test';
-import { ARSENAL, CLOCK, DEFAULT_SETUP, cannonPitch, rigHeight } from '../src/field';
+import { ARSENAL, CLOCK, DEFAULT_SETUP, WALL, cannonPitch, rigHeight } from '../src/field';
 import { createGame } from '../src/simulation';
+import type { Game } from '../src/simulation';
+
+const openCentralBreach = function (game: Game) {
+	for (const section of game.read().session.wall.sections) {
+		if (Math.abs(section.x) >= WALL.sectionWidth) continue;
+		section.integrity = 0;
+		section.opening = WALL.sectionWidth;
+	}
+};
 
 test.each([
 	{ scenario: 'a clear breach', occupied: false, focusFire: false, mainRange: 1, sideRange: 1 },
@@ -9,6 +18,7 @@ test.each([
 ])('sweeps the cannons and launches rockets at the side guns’ target with $scenario', async function ({ occupied, focusFire, mainRange, sideRange }) {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
+		openCentralBreach(game);
 		const { enemies, session } = game.read();
 		const { rig } = session;
 		const [approaching, nearRig, atGate] = enemies;
@@ -67,6 +77,7 @@ test.each([
 test('releasing focus before the next simulation tick preserves the rocket press target', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
+		openCentralBreach(game);
 		const { enemies, session } = game.read();
 		const [atGate, nearRig] = enemies;
 		if (!atGate || !nearRig) throw new Error('Expected opening swarm');
