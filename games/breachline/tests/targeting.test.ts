@@ -24,7 +24,7 @@ const expectRocketAt = function (game: Game, target: Point) {
 	}
 };
 
-test('the starter faces the top-priority wall threat while a side mount attacks its own flank', async function () {
+test('the starter tracks the top wall threat without turning the hull while a side mount attacks its flank', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const [atWall, nearRig, outsideRange] = advanceUntilThreeContacts(game);
@@ -41,8 +41,7 @@ test('the starter faces the top-priority wall threat while a side mount attacks 
 		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, idle);
 		expectRocketAt(game, { x: -10, z: -10 });
-		// Face the selected wall threat to the right, rather than the contact behind the rig.
-		expect(session.rig.yaw).toBeLessThan(previousYaw);
+		expect(session.rig.yaw).toBe(previousYaw);
 
 		const impacts = session.effects.filter((effect) => effect.kind === 'cannon').filter((effect) => effect.born === session.elapsed);
 		expect(impacts).toHaveLength(1);
@@ -52,6 +51,7 @@ test('the starter faces the top-priority wall threat while a side mount attacks 
 			if (!shot || !start) throw new Error('Expected a shot from each mount');
 			expect(shot.auxiliary).toBe(mount.x !== 0);
 			expect(mount.range).toBeGreaterThan(start.range);
+			expect(mount.yaw).toBeGreaterThan(start.yaw);
 			expect(Math.abs(mount.yaw - start.yaw)).toBeLessThanOrEqual(ARSENAL.cannon.turnSpeed * CLOCK.step + 1e-9);
 			const pitch = mountPitch(rigHeight(session.elapsed) + mount.height, mount.range, ARSENAL.cannon.impactHeight);
 			const dx = shot.x - shot.fromX;
@@ -81,7 +81,8 @@ test.each([
 		wall.revision++;
 		Object.assign(rig, { x: 3, z: 3 });
 		// Keep the intended target inside the launcher's arc while testing priority.
-		rig.yaw = aimFrom(rig, target).yaw - Math.PI / 2;
+		rig.facingYaw = aimFrom(rig, target).yaw - Math.PI / 2;
+		rig.yaw = rig.facingYaw;
 		rig.mounts.push(createMount('rocket', 1, rig, 0));
 		for (const [index, [x, z]] of points.entries()) {
 			const contact = contacts[index];
@@ -95,12 +96,12 @@ test.each([
 	}
 });
 
-test('rear focus survives a short frame and reaches the starter but not an obstructed side mount', async function () {
+test('rear focus survives a short frame and reaches a side mount only once the player turns its arc toward it', async function () {
 	const game = await createGame(DEFAULT_SETUP);
 	try {
 		const { session } = game.read();
 		session.rig.mounts.push(createMount('rocket', 1, session.rig, 0));
-		const point = { x: session.rig.x, z: session.rig.z + 4 };
+		const point = { x: session.rig.x, z: session.rig.z + 9 };
 		const [gun, launcher] = session.rig.mounts;
 		if (!gun || !launcher) throw new Error('Expected the starter and side mount');
 		const gunRange = gun.range;
@@ -113,16 +114,19 @@ test('rear focus survives a short frame and reaches the starter but not an obstr
 		expect(session.effects.some((effect) => effect.kind === 'cannon' && effect.born === session.elapsed && !effect.auxiliary)).toBe(true);
 		expect(gun.range).toBeLessThan(gunRange);
 		expect(launcher.range).toBe(launcherRange);
-		game.step(CLOCK.step, { ...idle, focus: { x: 90, z: 18 } });
+		game.step(CLOCK.step, { ...idle, focus: { x: 90, z: 18 }, facing: { x: -1, z: 0 } });
 		expect(session.focus).toEqual(point);
-		for (let tick = 0; tick < 30; tick++) game.step(CLOCK.step, idle);
-		expect(Math.cos(session.rig.yaw)).toBeCloseTo(1, 4);
+		for (let tick = 0; tick < 12 && game.read().drops.length === 0; tick++) game.step(CLOCK.step, idle);
+		expectRocketAt(game, point);
+		// Even after release, the hull settles toward the commanded heading, not the locked target.
+		for (let tick = 0; tick < 60; tick++) game.step(CLOCK.step, idle);
+		expect(Math.sin(session.rig.yaw)).toBeCloseTo(-1, 6);
 		const focusedYaw = session.rig.yaw;
 		const rangesBeforeClear = session.rig.mounts.map(({ range }) => range);
 		for (const mount of session.rig.mounts) mount.readyAt = 0;
 		game.step(CLOCK.step, { ...idle, focus: { x: point.x + 0.4, z: point.z } });
 		expect(session.focus).toBeUndefined();
-		expect(session.rig.yaw).toBe(focusedYaw);
+		expect(session.rig.yaw).toBeCloseTo(focusedYaw, 5);
 		expect(session.rig.mounts.map(({ range }) => range)).toEqual(rangesBeforeClear);
 		expect(session.effects.some(({ kind, born }) => kind === 'cannon' && born === session.elapsed)).toBe(false);
 	} finally {
@@ -135,7 +139,7 @@ test('both side launchers independently cover their flanks when the focus point 
 	try {
 		const contacts = advanceUntilThreeContacts(game);
 		const { rig } = game.read().session;
-		Object.assign(rig, { x: 0, z: 15, yaw: Math.PI });
+		Object.assign(rig, { x: 0, z: 15 });
 		rig.mounts.push(createMount('rocket', 1, rig, 0), createMount('rocket', 2, rig, 0));
 		for (const [index, { components: { swarm, localTransform } }] of contacts.entries()) {
 			Object.assign(localTransform, { x: (index - 1) * 11, y: index === 1 ? 9 : 5 });
@@ -161,6 +165,7 @@ test('a side launcher includes 105 degrees from outward aim but stops the volley
 	try {
 		const { rig, salvage } = game.read().session;
 		rig.yaw = 0;
+		rig.facingYaw = rig.yaw;
 		const rocket = createMount('rocket', 1, rig, 0);
 		if (rocket.kind !== 'rocket') throw new Error('Expected a rocket launcher');
 		rig.mounts.push(rocket);
@@ -205,6 +210,7 @@ test('laser damage follows the sweeping endpoint, and width admits nearby target
 		const target = { x: rig.x + 4, z: rig.z + 19 };
 		const previous = { x: rig.x + 15, z: rig.z + 10 };
 		rig.yaw = aimFrom(rig, target).yaw;
+		rig.facingYaw = rig.yaw;
 		const laser = createMount('laser', 1, rig, 0);
 		rig.mounts.push(laser);
 		const mountAim = aimFrom({
@@ -383,6 +389,7 @@ test('drafted weapon range stacks and extends both automatic targeting and manua
 		const { rig, salvage } = session;
 		const target = { x: rig.x, z: rig.z + 24 };
 		rig.yaw = -Math.PI / 2;
+		rig.facingYaw = rig.yaw;
 		Object.assign(contact.components.localTransform, { x: target.x, y: target.z });
 		contact.components.swarm.speed = 0;
 		other.components.swarm.gone = true;

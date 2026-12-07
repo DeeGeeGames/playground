@@ -2,7 +2,7 @@ import { mountGame } from '../../../shared/lifecycle';
 import type { StopGame } from '../../../shared/lifecycle';
 import { burrowPhase } from './burrows';
 import { createSound } from './audio';
-import { BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange } from './field';
+import { BURROW, CLOCK, DEFAULT_SETUP, FIELD, WALL_OPTIONS, PRESSURE_OPTIONS, clamp, inFireRange, rigHeight } from './field';
 import { createInput } from './input';
 import type { InputMode } from './input';
 import { createGame } from './simulation';
@@ -199,14 +199,14 @@ const run = async function (): Promise<StopGame> {
 				setText(elements.menuTitle, 'Hold the wall');
 				setText(elements.menuCopy, 'Hold the floodgate until the lift departs. Focus fire to collapse open burrows, or let them feed the swarm. Fly over gold salvage from downed enemies to earn a choice of ship upgrades.');
 				setText(elements.play, 'Deploy');
-				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   TAP FIELD TO FOCUS');
+				setText(elements.menuKeys, inputMode === 'gamepad' ? 'A / START TO DEPLOY' : inputMode === 'mouse' ? 'ENTER TO DEPLOY   ·   PRESS A TO JOIN ON CONTROLLER' : 'LEFT PAD TO FLY   ·   RIGHT PAD TO FACE   ·   TAP FIELD TO FOCUS');
 			}
 		};
 
 		const renderLegend = function () {
 			const bindings = inputMode === 'gamepad'
-				? [['L STICK', 'fly'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
-				: [['WASD / RMB', 'fly'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
+				? [['L STICK', 'fly / face'], ['R STICK', 'aim focus'], ['RT', 'select / clear'], ['START', 'pause']]
+				: [['WASD / RMB', 'fly'], ['MOUSE', 'face'], ['LMB', 'select / clear focus'], ['ESC', 'pause']];
 			elements.legend.replaceChildren(...bindings.map(([key, action]) => {
 				const item = document.createElement('span');
 				const badge = document.createElement('b');
@@ -225,7 +225,7 @@ const run = async function (): Promise<StopGame> {
 			setMenu();
 		};
 
-		const input = createInput({ canvas, movePad: html('move-pad') }, signal, modeChanged);
+		const input = createInput({ canvas, movePad: html('move-pad'), facingPad: html('facing-pad') }, signal, modeChanged);
 		clearInput = input.clear;
 		coarse.addEventListener('change', () => modeChanged(inputMode), { signal });
 
@@ -413,8 +413,8 @@ const run = async function (): Promise<StopGame> {
 			const dt = lastTime ? clamp((now - lastTime) / 1000, 0, 0.1) : 0;
 			lastTime = now;
 			if (dirty && !contextLost) view.resize();
-			const { rig, focus, salvage } = frame.session;
-			const controls = input.sample(rig, focus, weaponRange(salvage.ranks), view.pointAt);
+			const { rig, focus, salvage, elapsed } = frame.session;
+			const controls = input.sample(rig, focus, weaponRange(salvage.ranks), rigHeight(elapsed), view.pointAt);
 			const action = controls.menu;
 			const live = phase === 'active' && !contextLost;
 			if (phase === 'upgrade') {

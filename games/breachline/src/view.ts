@@ -36,6 +36,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 	const scene = new THREE.Scene();
 	const camera = new THREE.OrthographicCamera(-50, 50, 60, -60, 0.1, 420);
 	const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+	const aimPlane = ground.clone();
 	const pointer = new THREE.Vector2();
 	const ray = new THREE.Raycaster();
 	const projected = new THREE.Vector3();
@@ -664,12 +665,13 @@ export const createView = function (canvas: HTMLCanvasElement) {
 
 	return {
 		resize,
-		pointAt: function (clientX: number, clientY: number): Point | undefined {
+		pointAt: function (clientX: number, clientY: number, height = 0): Point | undefined {
 			const rect = canvas.getBoundingClientRect();
 			if (!rect.width || !rect.height) return undefined;
 			pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
 			ray.setFromCamera(pointer, camera);
-			const point = ray.ray.intersectPlane(ground, centered);
+			aimPlane.constant = -height;
+			const point = ray.ray.intersectPlane(aimPlane, centered);
 			return point ? { x: point.x, z: point.z } : undefined;
 		},
 		footprint: function () {

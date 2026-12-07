@@ -81,6 +81,7 @@ interface Rig {
 	vx: number;
 	vz: number;
 	yaw: number;
+	facingYaw: number;
 	bank: number;
 	mounts: Mount[];
 }
@@ -112,7 +113,7 @@ const newSession = function (): Session {
 		elapsed: 0,
 		hull: CLOCK.baseHull,
 		outcome: 'active',
-		rig: { x, z, vx: 0, vz: 0, yaw, bank: 0, mounts },
+		rig: { x, z, vx: 0, vz: 0, yaw, facingYaw: yaw, bank: 0, mounts },
 		salvage: createSalvage(),
 		action: { move: { x: 0, z: 0 } },
 		focus: undefined,
@@ -530,6 +531,9 @@ const registerFlight = function (world: GameWorld) {
 			rig.z = clamp(nextZ, FIELD.flightFar, FIELD.flightNear);
 			if (nextX !== rig.x) rig.vx = 0;
 			if (nextZ !== rig.z) rig.vz = 0;
+			const { facing } = action;
+			if (facing && (facing.x || facing.z)) rig.facingYaw = Math.atan2(facing.x, facing.z);
+			rig.yaw = turnTo(rig.yaw, rig.facingYaw, dt * 11.5);
 			const focus = session.focus && inFireRange(rig, session.focus, range) ? session.focus : undefined;
 			let rankedTargets: Point[] | undefined;
 			const autoTargets = function (): readonly Point[] {
@@ -558,12 +562,7 @@ const registerFlight = function (world: GameWorld) {
 				rankedTargets = candidates.map(({ point }) => point);
 				return rankedTargets;
 			};
-			// The starter gun still steers the rig. Side mounts use the resulting heading for their arcs.
 			const mainTarget = focus ?? autoTargets()[0];
-			if (mainTarget) {
-				const aim = aimFrom(rig, mainTarget);
-				if (aim.range > 0) rig.yaw = turnTo(rig.yaw, aim.yaw, dt * 11.5);
-			}
 			const lateralX = Math.cos(rig.yaw);
 			const lateralZ = -Math.sin(rig.yaw);
 			rig.bank = mix(rig.bank, (rig.vx * lateralX + rig.vz * lateralZ) * 0.011, dt * 7);
