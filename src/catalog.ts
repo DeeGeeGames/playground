@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Iron Cathedral',
+		thumbnail: './games/iron-cathedral/cover.webp',
+		thumbnailAlt: 'Iron Cathedral, a heavy rig and its allies firing into a swarm under a torn reactor hall roof.',
+		href: './games/iron-cathedral/',
+		description: 'Hold the breach with eleven allied rigs. Sweep the swarm out of the air and keep the reactor alive through a three-minute evacuation.',
+		controls: 'Keyboard + Mouse · Gamepad · Touch',
+		category: 'Last stand prototype',
+	},
+	{
 		title: 'Broadside',
 		thumbnail: './games/broadside/preview.webp',
 		thumbnailAlt: 'Fifty guns fire across the deck of an airborne fortress into a swarm beneath storm clouds.',
