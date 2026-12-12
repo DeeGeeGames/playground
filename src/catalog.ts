@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Hellrain',
+		thumbnail: './games/hellrain/cover.webp',
+		thumbnailAlt: 'A gunship banking over Cinder Pass as a violet barrage strikes the swarm.',
+		href: './games/hellrain/',
+		description: 'Fly above the evacuation route. Trace a barrage through the swarm, then race back to cover the convoy as your strikes land behind you.',
+		controls: 'Keyboard + Mouse · Gamepad · Touch',
+		category: 'Gunship defense prototype',
+	},
+	{
 		title: 'Iron Cathedral',
 		thumbnail: './games/iron-cathedral/cover.webp',
 		thumbnailAlt: 'Iron Cathedral, a heavy rig and its allies firing into a swarm under a torn reactor hall roof.',
