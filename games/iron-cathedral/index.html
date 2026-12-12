@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+		<meta name="theme-color" content="#090e14">
+		<title>Iron Cathedral · Hold the breach</title>
+		<link rel="icon" href="data:,">
+		<link rel="stylesheet" href="./src/style.css">
+	</head>
+	<body>
+		<main id="app" data-screen="ready">
+			<canvas id="view"></canvas>
+			<div class="shade"></div>
+			<a id="back" href="../../"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Playground</a>
+			<div class="tools">
+				<button id="audio" title="Mute (M)">
+					<svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg>
+				</button>
+				<button id="fullscreen" title="Fullscreen (F)" hidden>
+					<svg viewBox="0 0 24 24"><path class="on" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/><path class="off" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg>
+				</button>
+				<button id="pause" title="Pause (Esc)" hidden><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16M16 4v16"/></svg></button>
+			</div>
+			<section id="menu">
+				<div class="brief">
+					<h1><img id="logo" src="./src/title.svg" alt="Iron Cathedral"><span id="headline"></span></h1>
+					<p id="mission">Hold the breach</p>
+					<p id="copy">Sweep the swarm back for three minutes. Cover rigs marked in red to keep the reactor running.</p>
+					<div class="actions">
+						<button id="play" disabled>
+							<svg viewBox="0 0 24 24"><path stroke-width="3" d="m4 4 8 8-8 8m9-16 8 8-8 8"/></svg>
+							<span id="action">Deploy</span><kbd id="confirm">Enter</kbd>
+						</button>
+						<button id="retry" hidden>Restart <kbd id="restart-key">R</kbd></button>
+					</div>
+				</div>
+				<div id="guide"><strong>Auto-fire</strong><span id="aim-hint">Mouse to aim</span><span id="spread-hint">Hold click to spread</span><span id="move-hint">A / D to move</span></div>
+			</section>
+			<section id="hud" hidden>
+				<div class="readings">
+					<div class="timer"><span>Evac</span><strong id="clock">3:00</strong></div>
+					<div class="reactor"><span>Reactor <b id="health">100%</b></span><div class="bar"><i id="meter"></i></div></div>
+				</div>
+				<div class="score"><span><b id="rigs">12</b> <span id="rig-label">Rigs</span></span><span><b id="kills">0</b> Kills</span></div>
+				<div id="markers"></div>
+				<div id="alert"></div>
+				<div id="reticle"><i></i><i></i></div>
+				<div class="rail">
+					<button id="left" title="Move left"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+					<div class="track"><i id="location"></i></div>
+					<button id="right" title="Move right"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+				</div>
+				<button id="mode">
+					<svg viewBox="0 0 24 24"><path class="on" d="M4 21 10 3m10 18L14 3"/><path class="off" d="M9 21 2 3m13 18 7-18"/></svg>
+					<span><b id="pattern">Focus</b><small id="switch">Hold to spread</small></span>
+				</button>
+			</section>
+			<p id="error" hidden></p>
+		</main>
+		<script type="module" src="./src/main.ts"></script>
+	</body>
+</html>
