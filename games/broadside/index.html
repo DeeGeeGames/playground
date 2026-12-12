@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+		<meta name="theme-color" content="#0a1725">
+		<title>Broadside · DeeGee Games</title>
+		<link rel="icon" href="data:,">
+		<link rel="stylesheet" href="./src/style.css">
+	</head>
+	<body>
+		<main id="app" data-screen="ready">
+			<div id="scene">
+				<canvas id="deck"></canvas>
+				<canvas id="sky"></canvas>
+			</div>
+			<div id="damage"></div>
+			<div id="hud" hidden>
+				<div class="stats">
+					<div id="defense">
+						<div class="label">
+							<svg viewBox="0 0 20 22"><path d="M10 1 18 4V11Q17 17 10 21Q3 17 2 11V4Z M10 5V16" /></svg>
+							City shield <b id="shield"></b>
+						</div>
+						<div class="meter"><i id="health"></i></div>
+					</div>
+					<div><span>Time held</span><strong id="time"></strong></div>
+					<div><span>Destroyed</span><strong id="kills"></strong></div>
+				</div>
+				<div id="aim">
+					<svg viewBox="-36 -36 72 72">
+						<circle r="2.6" fill="currentColor" stroke="none"/>
+						<path d="M0 -31V-18 M31 0H18 M0 31V18 M-31 0H-18" />
+						<path id="brackets" d="M-24 -12V-24H-12 M24 -12V-24H12 M-24 12V24H-12 M24 12V24H12"/>
+					</svg>
+				</div>
+				<button id="salvo" type="button" title="Broadside (Space or right-click)">
+					<svg viewBox="0 0 36 36" fill="currentColor" stroke="none">
+						<path d="M18 1 21 8 19.5 31H16.5L15 8ZM1 6 8 11 14 31H11L2 13ZM35 6 28 11 22 31H25L34 13Z"/>
+					</svg>
+					<span>Broadside<small id="cooldown"></small></span>
+					<kbd id="salvo-key">Space</kbd>
+					<i id="charge"></i>
+				</button>
+			</div>
+			<section id="menu">
+				<div class="brief">
+					<div class="eyebrow">
+						<svg viewBox="0 0 54 24" fill="currentColor" stroke="none">
+							<path d="M0 3H19L22 8H5ZM7 11H23L26 16H12ZM54 3H35L32 8H49ZM47 11H31L28 16H42ZM27 0L31 5L27 12L23 5ZM15 19H39L34 24H20Z"/>
+						</svg>
+						<span id="sector">Sky fleet &nbsp; / &nbsp; Deck 07</span>
+					</div>
+					<h1 id="title">
+						<svg viewBox="0 0 552 84" fill="currentColor" stroke="none" fill-rule="evenodd">
+							<title>Broadside</title>
+							<g transform="translate(12 2) skewX(-8)">
+								<path d="M0 0H47L57 10V33L50 40L57 47V70L47 80H0ZM19 16V32H37V16ZM19 48V64H37V48Z"/>
+								<path transform="translate(65)" d="M0 0H47L57 10V41L47 51L60 80H39L27 52H19V80H0ZM19 16V36H37V16Z"/>
+								<path transform="translate(132)" d="M0 10L10 0H48L58 10V70L48 80H10L0 70ZM20 17V63H38V17Z"/>
+								<path transform="translate(194)" d="M0 80L16 0H48L64 80H43L41 66H23L21 80ZM26 50H38L32 14Z"/>
+								<path transform="translate(264)" d="M0 0H45L58 13V67L45 80H0ZM20 17V63H38V17Z"/>
+								<path transform="translate(330)" d="M0 10L10 0H48L57 9V24H37V16H20V30L48 35L57 44V70L47 80H10L0 70V55H20V64H37V50L9 45L0 36Z"/>
+								<path transform="translate(395)" d="M0 0H20V80H0Z"/>
+								<path transform="translate(423)" d="M0 0H45L58 13V67L45 80H0ZM20 17V63H38V17Z"/>
+								<path transform="translate(489)" d="M0 0H50V17H20V31H45V48H20V63H50V80H0Z"/>
+							</g>
+						</svg>
+					</h1>
+					<h2 id="heading" hidden></h2>
+					<p id="objective">Hold back the swarm. Buy the city time.</p>
+					<p id="guide">All 50 guns fire automatically. Sweep to clear the front or hold steady to cut deep.</p>
+					<div class="actions">
+						<button id="play" type="button" disabled>
+							<svg viewBox="0 0 22 22" stroke-width="3"><path d="M2 3 10 11 2 19 M11 3 19 11 11 19"/></svg>
+							<span id="action">Take command</span><kbd id="play-key">Enter</kbd>
+						</button>
+						<button id="restart" type="button" hidden>Restart <kbd id="restart-key">R</kbd></button>
+					</div>
+					<div class="controls" id="controls"><span id="steer">Mouse or WASD to aim</span><em></em><span id="volley">Space for broadside</span></div>
+				</div>
+				<a href="../../" class="back"><span>‹</span> Playground</a>
+			</section>
+			<nav>
+				<button type="button" id="mute" title="Mute (M)">
+					<svg viewBox="0 0 24 24">
+						<path d="M3 9H7L12 5V19L7 15H3Z"/>
+						<path class="sound-on" d="M15 8Q19 12 15 16 M18 5Q25 12 18 19"/>
+						<path class="sound-off" d="M16 9 22 15 M22 9 16 15"/>
+					</svg>
+				</button>
+				<button type="button" id="fullscreen" title="Fullscreen (F)" hidden>
+					<svg viewBox="0 0 24 24"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg>
+				</button>
+				<button type="button" id="pause" title="Pause (Esc)" hidden>
+					<svg viewBox="0 0 24 24" stroke-width="4"><path d="M8 5V19 M16 5V19"/></svg>
+				</button>
+			</nav>
+			<p id="error" hidden></p>
+		</main>
+		<script type="module" src="./src/main.ts"></script>
+	</body>
+</html>

@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Broadside',
+		thumbnail: './games/broadside/preview.webp',
+		thumbnailAlt: 'Fifty guns fire across the deck of an airborne fortress into a swarm beneath storm clouds.',
+		href: './games/broadside/',
+		description: 'Direct fifty guns with one aim point. Sweep the swarm, focus on a surge, and unleash a rolling broadside to buy the city time.',
+		controls: 'Mouse · Keyboard · Gamepad · Touch',
+		category: 'Fortress defense prototype',
+	},
+	{
 		title: 'Breachline',
 		href: './games/breachline/',
 		description: 'Track seismic warnings, intercept enemies emerging from burrows, and hold the floodgate until the evac lift departs.',
