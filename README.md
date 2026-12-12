@@ -38,9 +38,9 @@ by ECSpresso inside that game's world.
 ## Available setup
 
 - Bun, strict TypeScript, ESLint, tests, development and production servers.
-- ECSpresso **0.24.1**, including its input, assets, screens, scripting,
+- ECSpresso **0.25.0**, including its input, assets, screens, scripting,
   spatial, physics, collision, health, and rendering plugins.
-- PixiJS **8.22.0** for 2D rendering. Other games may use Canvas instead.
+- PixiJS **8.23.0** for 2D rendering and Three.js **r187** for 3D rendering.
 - `lit-html` for DOM menus and HUDs; Howler for browser audio.
 - `shared/lifecycle.ts` for page and hot-reload cleanup. A game initializer
   returns its disposer and must clean up a partial startup before throwing.
@@ -64,6 +64,9 @@ must be released by the game's disposer. Cached pages retain their world for
 browser Back; uncached navigation and hot reload dispose it.
 
 ## Validate
+
+Install Node.js **24 LTS** for the validation tools. Typechecking uses native
+TypeScript 7, and typescript-eslint uses the TypeScript 6 compiler API.
 
 ```sh
 bun run check       # lint, tests, typecheck, production build
