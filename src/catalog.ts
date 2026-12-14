@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Overburn',
+		thumbnail: './games/overburn/cover.webp',
+		thumbnailAlt: 'Two fighters clash in a beam of blue and gold beneath a solar eclipse.',
+		href: './games/overburn/',
+		description: 'Face a stronger rival across a mountain chasm. Charge your beam, push past your limit, and decide how much life to burn.',
+		controls: 'Keyboard + Mouse · Gamepad · Touch',
+		category: 'Beam duel',
+	},
+	{
 		title: 'Hellrain',
 		thumbnail: './games/hellrain/cover.webp',
 		thumbnailAlt: 'A gunship banking over Cinder Pass as a violet barrage strikes the swarm.',
