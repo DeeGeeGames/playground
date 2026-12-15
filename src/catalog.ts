@@ -15,7 +15,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/skybreak/cover.webp',
 		thumbnailAlt: 'A fighter flying between sandstone cliffs.',
 		href: './games/skybreak/',
-		description: 'Launch above a desert canyon, dash through the rings, then cut thrust and ride your momentum. Land to power up.',
+		description: 'Launch above a desert canyon, overboost through the rings, then cut thrust and ride your momentum. Land to power up.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Free flight',
 	},

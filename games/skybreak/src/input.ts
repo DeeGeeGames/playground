@@ -105,7 +105,7 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 
 	const releases = [bind(canvas, 'look')];
 	for (const [action, label] of [
-		['move', ''], ['charge', 'Charge'], ['fly', 'Fly'], ['dash', 'Dash'], ['ascend', '↑'], ['descend', '↓'],
+		['move', ''], ['charge', 'Charge'], ['fly', 'Fly'], ['dash', 'Boost'], ['ascend', '↑'], ['descend', '↓'],
 	] as const) {
 		const button = document.createElement('button');
 		button.className = action;

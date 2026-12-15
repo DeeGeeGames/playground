@@ -3,6 +3,8 @@ import type { FlightInput } from './input';
 import { groundAt, LIMIT } from './terrain';
 
 export const DASH_COST = 14;
+export const WINDUP = 0.32;
+const BURST = 0.42;
 const CEILING = 300;
 
 export interface Flight {
@@ -13,6 +15,8 @@ export interface Flight {
 	grounded: boolean;
 	powered: boolean;
 	charging: boolean;
+	windup: number;
+	boostPitch: number;
 	dashTime: number;
 	dashCooldown: number;
 	jumpHeld: boolean;
@@ -27,16 +31,17 @@ export const createFlight = function (): Flight {
 		grounded: true,
 		powered: false,
 		charging: false,
+		windup: 0,
+		boostPitch: 0,
 		dashTime: 0,
 		dashCooldown: 0,
 		jumpHeld: false,
 	};
 };
 
-const direction = function (input: FlightInput, yaw: number, pitch: number, mode: 'dash' | 'fly' | 'run') {
+const direction = function (input: FlightInput, yaw: number, pitch: number, mode: 'fly' | 'run') {
 	const vertical = mode === 'run' ? 0 : Number(input.ascend) - Number(input.descend);
-	const neutral = !input.moveX && !input.moveY && !vertical;
-	const forward = mode === 'dash' && neutral ? 1 : input.moveY;
+	const forward = input.moveY;
 	// Explicit rise/dive takes priority over looking up or down.
 	const angle = vertical ? 0 : pitch;
 	const flat = forward * Math.cos(angle);
@@ -89,10 +94,25 @@ export const stepFlight = function (state: Flight, input: FlightInput, yaw: numb
 	const { velocity, grounded } = state;
 	const dash = input.dash && !state.dashCooldown && state.energy >= DASH_COST;
 	if (dash) {
-		velocity.copy(direction(input, yaw, pitch, 'dash')).setLength(120);
 		state.energy -= DASH_COST;
-		state.dashTime = 0.16;
-		state.dashCooldown = 0.38;
+		state.windup = WINDUP;
+		state.dashCooldown = WINDUP + BURST + 0.22;
+		state.boostPitch = pitch;
+		state.charging = state.powered = false;
+		velocity.set(0, 0, 0);
+	}
+	if (state.windup > 0) {
+		state.windup = Math.max(0, state.windup - dt);
+		if (state.windup > 0) return;
+
+		// Heading stays fixed while suspended, even if the camera or stick moves.
+		const flat = Math.cos(state.boostPitch);
+		velocity.set(
+			flat * Math.sin(state.heading),
+			Math.sin(state.boostPitch),
+			-flat * Math.cos(state.heading),
+		).multiplyScalar(120);
+		state.dashTime = BURST;
 	}
 
 	state.charging = grounded && input.charge && !state.dashTime;
