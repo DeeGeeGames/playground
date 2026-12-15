@@ -93,7 +93,7 @@ const layout = function (device: Device) {
 };
 const flightMode = function () {
 	if (f.windup) return 'Spooling up';
-	if (f.dashTime) return 'Overboost';
+	if (f.boosting) return 'Overboost';
 	if (f.charging) return 'Charging';
 	if (f.powered) return 'Powered flight';
 	return f.grounded ? 'Grounded' : 'Freefall';
@@ -106,8 +106,9 @@ const hud = function (device: Device) {
 	element('speed').textContent = String(Math.round(f.velocity.length()));
 	element('height').textContent = String(Math.round(f.position.y - groundAt(f.position.x, f.position.z)));
 	element('mode').textContent = flightMode();
-	if (f.windup || f.dashTime) {
-		element('hint').textContent = '';
+	if (f.windup || f.boosting) {
+		const button = device === 'pad' ? 'A' : device === 'keys' ? 'E' : 'Boost';
+		element('hint').textContent = button + ' · Cancel boost';
 		return;
 	}
 	const flight = device === 'pad' ? 'RT' : device === 'keys' ? 'Shift' : 'Fly';
@@ -154,7 +155,7 @@ const updateCamera = function (dt: number) {
 	camera.lookAt(
 		focus.clone().addScaledVector(new Vector3(0, 1, 0).applyQuaternion(camera.quaternion), 1.52 * factor),
 	);
-	const targetFov = f.windup ? 53 : 61 + Math.min(18, speed * 0.16) + (f.dashTime ? 8 : 0);
+	const targetFov = f.windup ? 53 : 61 + Math.min(18, speed * 0.16) + (f.boosting ? 8 : 0);
 	camera.fov = MathUtils.damp(camera.fov, targetFov, 12, dt);
 	camera.updateProjectionMatrix();
 };
@@ -197,7 +198,7 @@ const frame = function (now: number) {
 				}
 			}
 		}
-		moved ||= f.powered;
+		moved ||= f.powered || f.boosting;
 		elapsed += dt;
 		pose(f, elapsed, dt);
 		updateCamera(dt);

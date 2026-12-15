@@ -40,21 +40,21 @@ const createMixer = function (context: AudioContext) {
 		return Math.min(1, t * 500) * (0.27 * kick * Math.exp(-19 * t) + 0.15 * noise() * Math.exp(-13 * t));
 	});
 
-	let dashing = false;
+	let wasBoosting = false;
 	return function (flight: Flight, muted: boolean) {
 		const speed = Math.min(1, flight.velocity.length() / 100);
 		master.gain.setTargetAtTime(muted ? 0 : 0.75, context.currentTime, 0.008);
 		wind(speed * 0.4, 0.45 + speed);
-		thrust(flight.powered ? 0.06 : 0, 1 + speed * 0.7);
+		thrust(flight.boosting ? 0.1 : flight.powered ? 0.06 : 0, 1 + speed * 0.7);
 		if (flight.windup) charge(0.09, 2.6 - 1.8 * flight.windup / WINDUP);
 		else charge(flight.charging ? 0.065 : 0, 0.8 + flight.energy * 0.008);
-		if (!muted && !dashing && flight.dashTime > 0) {
+		if (!muted && !wasBoosting && flight.boosting) {
 			const source = context.createBufferSource();
 			source.buffer = burst;
 			source.connect(master);
 			source.start();
 		}
-		dashing = flight.dashTime > 0;
+		wasBoosting = flight.boosting;
 	};
 };
 
