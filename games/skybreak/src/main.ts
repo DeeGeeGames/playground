@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { createFighter } from './fighter';
 import { createInput } from './input';
-import { createFlight, stepFlight } from './flight';
+import { createFlight, PITCH_LIMIT, stepFlight } from './flight';
 import { groundAt, LIMIT, populate } from './terrain';
 import { createAudio } from './audio';
 
@@ -96,6 +96,7 @@ const flightMode = function () {
 	if (f.boosting) return 'Overboost';
 	if (f.charging) return 'Charging';
 	if (f.powered) return 'Powered flight';
+	if (f.glideTime) return 'Gliding';
 	return f.grounded ? 'Grounded' : 'Freefall';
 };
 const hud = function (device: Device) {
@@ -182,12 +183,19 @@ const frame = function (now: number) {
 	if (!help.open) {
 		if (controls.reset) reset();
 		else {
-			yaw += controls.lookX;
-			pitch = MathUtils.clamp(pitch + controls.lookY, -1.38, 1.38);
+			if (!f.boosting) {
+				yaw += controls.lookX;
+				pitch = MathUtils.clamp(pitch + controls.lookY, -PITCH_LIMIT, PITCH_LIMIT);
+			}
 			const steps = Math.max(1, Math.ceil(dt * 120));
 			for (let i = 0; i < steps; i++) {
 				stepFlight(f, controls, yaw, pitch, dt / steps);
 				controls.dash = false;
+				// Leave free look at the last steered angle on cutoff.
+				if (f.boosting) {
+					yaw = f.heading;
+					pitch = f.boostPitch;
+				}
 				for (const ring of rings) {
 					if (
 						ring.visible &&
