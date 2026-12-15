@@ -1,15 +1,14 @@
 export interface FlightInput {
 	moveX: number;
 	moveY: number;
-	thrust: number;
+	skate: boolean;
 	ascend: boolean;
-	descend: boolean;
-	charge: boolean;
+	quick: boolean;
 	dash: boolean;
 }
 
 type Device = 'pad' | 'keys' | 'touch';
-type TouchAction = 'move' | 'fly' | 'ascend' | 'descend' | 'charge' | 'dash' | 'look';
+type TouchAction = 'move' | 'skate' | 'ascend' | 'quick' | 'dash' | 'look';
 
 const stick = function (x: number, y: number, deadZone = 0.15) {
 	const length = Math.hypot(x, y);
@@ -19,7 +18,7 @@ const stick = function (x: number, y: number, deadZone = 0.15) {
 
 const keyboard = new Set([
 	'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
-	'ShiftLeft', 'ShiftRight', 'Space', 'KeyC', 'KeyQ', 'KeyE', 'KeyR', 'KeyH',
+	'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyH',
 ]);
 
 export const createInput = function (canvas: HTMLCanvasElement) {
@@ -37,6 +36,9 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 
 	const held = new Set<string>();
 	let dash = false;
+	let quick = false;
+	let rise = false;
+	let skate = false;
 	let reset = false;
 	let help = false;
 	window.addEventListener('keydown', function (event) {
@@ -45,6 +47,9 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 		if (event.repeat) return;
 		select('keys');
 		held.add(event.code);
+		if (event.code === 'Space') rise = true;
+		if (event.code.startsWith('Shift')) quick = true;
+		if (event.code === 'KeyQ') skate = true;
 		if (event.code === 'KeyE') dash = true;
 		if (event.code === 'KeyR') reset = true;
 		if (event.code === 'KeyH') help = true;
@@ -81,13 +86,16 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 			pointers.set(action, { id: event.pointerId, x: event.clientX, y: event.clientY });
 			element.classList.add('held');
 			if (action === 'move') updateStick(event);
+			if (action === 'ascend') rise = true;
+			if (action === 'quick') quick = true;
+			if (action === 'skate') skate = true;
 			if (action === 'dash') dash = true;
 		}, { signal });
 		element.addEventListener('pointermove', function (event) {
 			const pointer = pointers.get(action);
 			if (pointer?.id !== event.pointerId) return;
 			if (action === 'move') updateStick(event);
-			if (action !== 'look' && action !== 'fly') return;
+			if (action !== 'look' && action !== 'ascend') return;
 			const sensitivity = event.pointerType === 'mouse' ? 0.005 : 0.009;
 			dragX += (event.clientX - pointer.x) * sensitivity;
 			dragY -= (event.clientY - pointer.y) * sensitivity;
@@ -105,7 +113,7 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 
 	const releases = [bind(canvas, 'look')];
 	for (const [action, label] of [
-		['move', ''], ['charge', 'Charge'], ['fly', 'Fly'], ['dash', 'Boost'], ['ascend', '↑'], ['descend', '↓'],
+		['move', ''], ['skate', 'Boost'], ['quick', 'Quick'], ['dash', 'Assault'], ['ascend', 'Rise'],
 	] as const) {
 		const button = document.createElement('button');
 		button.className = action;
@@ -130,7 +138,7 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 		held.clear();
 		releases.forEach(release => release());
 		dragX = dragY = 0;
-		help = reset = dash = false;
+		help = reset = dash = quick = skate = rise = false;
 	};
 	window.addEventListener('blur', clear, { signal });
 	document.addEventListener('visibilitychange', clear, { signal });
@@ -143,11 +151,7 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 		const buttons = new Set<number>();
 		pad?.buttons.forEach(function (button, i) { if (button.pressed) buttons.add(i); });
 		const edge = function (i: number) { return buttons.has(i) && !previous.has(i); };
-		const trigger = function (i: number) {
-			const value = pad?.buttons[i]?.value ?? 0;
-			return value > 0.06 ? value : 0;
-		};
-		if (left.x || left.y || right.x || right.y || trigger(6) || trigger(7) || buttons.size) {
+		if (left.x || left.y || right.x || right.y || buttons.size) {
 			if (device !== 'pad') select('pad');
 		} else if (!pad && device === 'pad') select(fallback());
 
@@ -159,18 +163,17 @@ export const createInput = function (canvas: HTMLCanvasElement) {
 			moveY: movement.y,
 			lookX: dragX + (right.x + key('ArrowRight') - key('ArrowLeft')) * dt * 3.6,
 			lookY: dragY + (right.y + key('ArrowUp') - key('ArrowDown')) * dt * 2.5,
-			thrust: held.has('ShiftLeft') || held.has('ShiftRight') || pointers.has('fly') ? 1 : trigger(7),
-			ascend: held.has('Space') || pointers.has('ascend') || buttons.has(5),
-			descend: held.has('KeyC') || pointers.has('descend') || buttons.has(4),
-			charge: held.has('KeyQ') || pointers.has('charge') || trigger(6) > 0,
-			dash: dash || edge(0),
+			skate: skate || edge(1),
+			ascend: rise || held.has('Space') || pointers.has('ascend') || buttons.has(0),
+			quick: quick || edge(2),
+			dash: dash || edge(10),
 			reset: reset || edge(3),
 			help: help || edge(9),
 			device,
 		};
 		previous = buttons;
 		dragX = dragY = 0;
-		help = reset = dash = false;
+		help = reset = dash = quick = skate = rise = false;
 		return result;
 	};
 	return { read, clear, dispose() { controller.abort(); touch.replaceChildren(); } };

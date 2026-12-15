@@ -41,12 +41,9 @@
 	background: #fffb;
 	transform: translate(var(--x, 0), var(--y, 0));
 }
-#touch .charge {
-	left: calc(var(--left) + 1.5 * var(--unit));
-	bottom: calc(var(--base) + 1.65 * var(--unit));
-}
-#touch .ascend, #touch .descend { right: var(--right); font-size: 23px; }
-#touch .dash, #touch .fly { right: calc(var(--right) + var(--gap)); }
-#touch .ascend, #touch .dash { bottom: calc(var(--base) + var(--gap)); }
-#touch .descend, #touch .fly { bottom: var(--base); }
-#touch .fly { background: #31767f88; }
+#touch .ascend, #touch .skate { right: var(--right); }
+#touch .dash, #touch .quick { right: calc(var(--right) + var(--gap)); }
+#touch .skate, #touch .dash { bottom: calc(var(--base) + var(--gap)); }
+#touch .ascend, #touch .quick { bottom: var(--base); }
+#touch .ascend { background: #31767f88; }
+#touch .dash { font-size: 8px; }
