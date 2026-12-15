@@ -12,7 +12,7 @@ import {
 	Scene,
 	Vector3,
 } from 'three';
-import type { Flight } from './flight';
+import { WINDUP, type Flight } from './flight';
 import { groundAt } from './terrain';
 
 export const createFighter = function (scene: Scene) {
@@ -108,23 +108,25 @@ export const createFighter = function (scene: Scene) {
 	let stride = 0;
 	return function (f: Flight, t: number, dt: number) {
 		const speed = f.velocity.length();
-		const run = f.grounded ? Math.min(speed / 9, 1) : 0;
-		const fly = f.grounded ? 0 : Math.min(speed / 42, 1);
+		const buildup = f.windup ? 1 - f.windup / WINDUP : 0;
+		const run = f.grounded && !f.dashTime ? Math.min(speed / 9, 1) : 0;
+		const fly = f.grounded && !f.dashTime ? 0 : Math.min(speed / 42, 1);
 		stride += run * dt * 15;
 		body.position.copy(f.position);
 		body.position.y +=
 			1 + run * Math.abs(Math.sin(stride)) * 0.075 + (f.powered ? 0.043 * Math.sin(t * 4) : 0);
 		const lean = fly * Math.min(1.38, Math.hypot(f.velocity.x, f.velocity.z) / 32);
-		body.rotation.set(-lean - run * 0.25, -f.heading, 0, 'YXZ');
+		const tilt = f.dashTime ? f.boostPitch - 1.38 : -lean - run * 0.25 - buildup * 0.56;
+		body.rotation.set(tilt, -f.heading, 0, 'YXZ');
 		for (const { arm, elbow, leg, knee, glow, side } of limbs) {
 			const swing = side * Math.sin(stride) * run;
 			arm.rotation.z = side * (0.18 + (f.charging ? 0.65 : 0) + fly * 0.14);
-			arm.rotation.x = -swing * 0.93 - fly * 0.25;
-			elbow.rotation.x = 0.18 + run * 0.82 + (f.charging ? 0.92 : 0);
+			arm.rotation.x = -buildup * 0.9 - swing * 0.93 - fly * 0.25;
+			elbow.rotation.x = buildup * 1.3 + 0.18 + run * 0.82 + (f.charging ? 0.92 : 0);
 			leg.rotation.x = swing * 0.84 + (side === 1 && !f.grounded ? 0.46 : 0.04);
 			leg.rotation.z = side * 0.12;
 			knee.rotation.x = -0.09 - Math.max(0, -swing) * 1.06 - (side === 1 && !f.grounded ? 0.65 : 0);
-			glow.visible = f.powered || f.dashTime > 0;
+			glow.visible = f.windup > 0 || f.powered || f.dashTime > 0;
 		}
 		for (let i = 0; i <= 10; i++) {
 			const u = i / 10;
@@ -155,6 +157,17 @@ export const createFighter = function (scene: Scene) {
 		pulse.scale.setScalar(0.5 + 3 * ((t * 2) % 1));
 		pulse.material.opacity = 1 - ((t * 2) % 1);
 		for (const { mesh, angle } of streaks) {
+			if (f.windup) {
+				// Pull the speed lines inward before they stream away on launch.
+				mesh.visible = true;
+				const radius = 0.52 + (1 - buildup) * (1.6 + angle % 2);
+				mesh.position.set(Math.cos(angle), Math.sin(angle), Math.sin(angle * 3.7));
+				mesh.quaternion.setFromUnitVectors(up, mesh.position.normalize());
+				mesh.position.multiplyScalar(radius).add(body.position);
+				mesh.material.opacity = 0.25 + buildup * 0.75;
+				mesh.scale.set(0.018, 0.3 - buildup * 0.17, 0.018);
+				continue;
+			}
 			mesh.visible = f.charging || speed > 24;
 			if (!mesh.visible) continue;
 			const phase = (t * 2.2 + angle * 0.31) % 1;

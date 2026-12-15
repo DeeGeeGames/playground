@@ -78,7 +78,7 @@ const bindings = [
 	['Fly / hover', 'RT', 'Shift', 'Fly + drag'],
 	['Jump / rise', 'RB', 'Space', '↑'],
 	['Descend', 'LB', 'C', '↓'],
-	['Dash', 'A', 'E', 'Dash'],
+	['Overboost', 'A', 'E', 'Boost'],
 	['Charge', 'LT', 'Q', 'Charge'],
 	['Reset', 'Y', 'R', 'Reset'],
 	['Controls', 'Menu', 'H', 'Controls'],
@@ -91,6 +91,13 @@ const layout = function (device: Device) {
 	element('reset').textContent = device === 'touch' ? 'Reset' : bindings[7][col] + ' · Reset';
 	element('help').textContent = device === 'touch' ? 'Controls' : bindings[8][col] + ' · Controls';
 };
+const flightMode = function () {
+	if (f.windup) return 'Spooling up';
+	if (f.dashTime) return 'Overboost';
+	if (f.charging) return 'Charging';
+	if (f.powered) return 'Powered flight';
+	return f.grounded ? 'Grounded' : 'Freefall';
+};
 const hud = function (device: Device) {
 	if (document.body.dataset['device'] !== device) layout(device);
 	element('energy').textContent = String(Math.ceil(f.energy));
@@ -98,15 +105,11 @@ const hud = function (device: Device) {
 	element('bar').style.backgroundColor = f.energy < 20 ? '#ff805a' : '';
 	element('speed').textContent = String(Math.round(f.velocity.length()));
 	element('height').textContent = String(Math.round(f.position.y - groundAt(f.position.x, f.position.z)));
-	element('mode').textContent = f.charging
-		? 'Charging'
-		: f.dashTime
-			? 'Dash'
-			: f.powered
-				? 'Powered flight'
-				: f.grounded
-					? 'Grounded'
-					: 'Freefall';
+	element('mode').textContent = flightMode();
+	if (f.windup || f.dashTime) {
+		element('hint').textContent = '';
+		return;
+	}
 	const flight = device === 'pad' ? 'RT' : device === 'keys' ? 'Shift' : 'Fly';
 	const charge = device === 'pad' ? 'LT' : device === 'keys' ? 'Q' : 'Charge';
 	const edge = Math.max(Math.abs(f.position.x), Math.abs(f.position.z)) >= LIMIT - 2;
@@ -125,9 +128,11 @@ const hud = function (device: Device) {
 const focus = new Vector3();
 const offset = new Vector3();
 const sample = new Vector3();
+let cameraDistance = 6.3;
 const updateCamera = function (dt: number) {
 	const speed = f.velocity.length();
-	const distance = 6.3 + Math.min(3, speed * 0.038);
+	const distance = MathUtils.damp(cameraDistance, 6.3 + Math.min(3, speed * 0.038), 12, dt);
+	cameraDistance = distance;
 	// Keep a full-length view on steep takeoffs while flight follows the requested pitch.
 	const altitude = f.position.y - groundAt(f.position.x, f.position.z);
 	const angle = Math.min(pitch - 0.07, Math.atan2(2 + altitude, distance) + altitude * .05);
@@ -149,7 +154,8 @@ const updateCamera = function (dt: number) {
 	camera.lookAt(
 		focus.clone().addScaledVector(new Vector3(0, 1, 0).applyQuaternion(camera.quaternion), 1.52 * factor),
 	);
-	camera.fov = MathUtils.damp(camera.fov, 61 + Math.min(18, speed * 0.16) + (f.dashTime ? 8 : 0), 9, dt);
+	const targetFov = f.windup ? 53 : 61 + Math.min(18, speed * 0.16) + (f.dashTime ? 8 : 0);
+	camera.fov = MathUtils.damp(camera.fov, targetFov, 12, dt);
 	camera.updateProjectionMatrix();
 };
 let last = performance.now();

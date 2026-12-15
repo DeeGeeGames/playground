@@ -1,4 +1,4 @@
-import type { Flight } from './flight';
+import { WINDUP, type Flight } from './flight';
 
 const createMixer = function (context: AudioContext) {
 	const master = context.createGain();
@@ -46,7 +46,8 @@ const createMixer = function (context: AudioContext) {
 		master.gain.setTargetAtTime(muted ? 0 : 0.75, context.currentTime, 0.008);
 		wind(speed * 0.4, 0.45 + speed);
 		thrust(flight.powered ? 0.06 : 0, 1 + speed * 0.7);
-		charge(flight.charging ? 0.065 : 0, 0.8 + flight.energy * 0.008);
+		if (flight.windup) charge(0.09, 2.6 - 1.8 * flight.windup / WINDUP);
+		else charge(flight.charging ? 0.065 : 0, 0.8 + flight.energy * 0.008);
 		if (!muted && !dashing && flight.dashTime > 0) {
 			const source = context.createBufferSource();
 			source.buffer = burst;
