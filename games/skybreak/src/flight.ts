@@ -2,9 +2,8 @@ import { Vector3 } from 'three';
 import type { FlightInput } from './input';
 import { groundAt, LIMIT } from './terrain';
 
-export const DASH_COST = 14;
+const BOOST_DRAIN = 25;
 export const WINDUP = 0.32;
-const BURST = 0.42;
 const CEILING = 300;
 
 export interface Flight {
@@ -17,8 +16,7 @@ export interface Flight {
 	charging: boolean;
 	windup: number;
 	boostPitch: number;
-	dashTime: number;
-	dashCooldown: number;
+	boosting: boolean;
 	jumpHeld: boolean;
 }
 
@@ -33,8 +31,7 @@ export const createFlight = function (): Flight {
 		charging: false,
 		windup: 0,
 		boostPitch: 0,
-		dashTime: 0,
-		dashCooldown: 0,
+		boosting: false,
 		jumpHeld: false,
 	};
 };
@@ -89,33 +86,48 @@ const integrate = function (state: Flight, dt: number, skim: boolean) {
 export const stepFlight = function (state: Flight, input: FlightInput, yaw: number, pitch: number, dt: number) {
 	const jump = input.ascend && !state.jumpHeld;
 	state.jumpHeld = input.ascend;
-	state.dashCooldown = Math.max(0, state.dashCooldown - dt);
-	state.dashTime = Math.max(0, state.dashTime - dt);
 	const { velocity, grounded } = state;
-	const dash = input.dash && !state.dashCooldown && state.energy >= DASH_COST;
-	if (dash) {
-		state.energy -= DASH_COST;
-		state.windup = WINDUP;
-		state.dashCooldown = WINDUP + BURST + 0.22;
-		state.boostPitch = pitch;
-		state.charging = state.powered = false;
-		velocity.set(0, 0, 0);
+	if (input.dash) {
+		if (state.boosting || state.windup) {
+			state.boosting = false;
+			state.windup = 0;
+		} else if (state.energy > 0) {
+			state.windup = WINDUP;
+			state.boostPitch = 0;
+			state.charging = state.powered = false;
+			velocity.set(0, 0, 0);
+		}
 	}
-	if (state.windup > 0) {
-		state.windup = Math.max(0, state.windup - dt);
-		if (state.windup > 0) return;
 
-		// Heading stays fixed while suspended, even if the camera or stick moves.
+	if (state.windup || state.boosting) {
+		state.energy = Math.max(0, state.energy - BOOST_DRAIN * dt);
+		if (!state.energy) {
+			state.boosting = false;
+			state.windup = 0;
+		} else if (state.windup) {
+			// Follow the shortest arc to the live camera aim, reaching it at launch.
+			const fraction = Math.min(1, dt / state.windup);
+			const delta = yaw - state.heading;
+			state.heading += Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction;
+			state.boostPitch += (pitch - state.boostPitch) * fraction;
+			state.windup = Math.max(0, state.windup - dt);
+			if (state.windup) return;
+			state.boosting = true;
+		}
+	}
+
+	if (state.boosting) {
 		const flat = Math.cos(state.boostPitch);
 		velocity.set(
 			flat * Math.sin(state.heading),
 			Math.sin(state.boostPitch),
 			-flat * Math.cos(state.heading),
 		).multiplyScalar(120);
-		state.dashTime = BURST;
+		integrate(state, dt, true);
+		return;
 	}
 
-	state.charging = grounded && input.charge && !state.dashTime;
+	state.charging = grounded && input.charge;
 	state.powered = !state.charging && state.energy > 0 && input.thrust > 0
 		&& !(grounded && input.descend);
 	if (state.charging) {
@@ -124,19 +136,17 @@ export const stepFlight = function (state: Flight, input: FlightInput, yaw: numb
 		return;
 	}
 
-	if (!state.dashTime) {
-		if (state.powered) {
-			const target = direction(input, yaw, pitch, 'fly').multiplyScalar(input.thrust);
-			state.energy = Math.max(0, state.energy - dt * (4.5 + 6.5 * target.length()));
-			if (grounded) velocity.y = 34;
-			velocity.lerp(target.multiplyScalar(52), 1 - Math.exp(-11 * dt));
-		} else if (grounded) {
-			velocity.lerp(direction(input, yaw, 0, 'run').multiplyScalar(10), 1 - Math.exp(-20 * dt));
-			if (jump) velocity.y = 13;
-		} else {
-			// Releasing thrust preserves the entire velocity, including dash momentum.
-			velocity.y -= 30 * dt;
-		}
+	if (state.powered) {
+		const target = direction(input, yaw, pitch, 'fly').multiplyScalar(input.thrust);
+		state.energy = Math.max(0, state.energy - dt * (4.5 + 6.5 * target.length()));
+		if (grounded) velocity.y = 34;
+		velocity.lerp(target.multiplyScalar(52), 1 - Math.exp(-11 * dt));
+	} else if (grounded) {
+		velocity.lerp(direction(input, yaw, 0, 'run').multiplyScalar(10), 1 - Math.exp(-20 * dt));
+		if (jump) velocity.y = 13;
+	} else {
+		// Releasing thrust preserves the entire velocity, including dash momentum.
+		velocity.y -= 30 * dt;
 	}
 	integrate(state, dt, state.powered && !input.descend);
 	if (velocity.x ** 2 + velocity.z ** 2 > 0.25) {

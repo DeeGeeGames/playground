@@ -109,14 +109,14 @@ export const createFighter = function (scene: Scene) {
 	return function (f: Flight, t: number, dt: number) {
 		const speed = f.velocity.length();
 		const buildup = f.windup ? 1 - f.windup / WINDUP : 0;
-		const run = f.grounded && !f.dashTime ? Math.min(speed / 9, 1) : 0;
-		const fly = f.grounded && !f.dashTime ? 0 : Math.min(speed / 42, 1);
+		const run = f.grounded && !f.boosting ? Math.min(speed / 9, 1) : 0;
+		const fly = f.grounded && !f.boosting ? 0 : Math.min(speed / 42, 1);
 		stride += run * dt * 15;
 		body.position.copy(f.position);
 		body.position.y +=
 			1 + run * Math.abs(Math.sin(stride)) * 0.075 + (f.powered ? 0.043 * Math.sin(t * 4) : 0);
 		const lean = fly * Math.min(1.38, Math.hypot(f.velocity.x, f.velocity.z) / 32);
-		const tilt = f.dashTime ? f.boostPitch - 1.38 : -lean - run * 0.25 - buildup * 0.56;
+		const tilt = f.boosting ? f.boostPitch - 1.38 : -lean - run * 0.25 - buildup * (0.56 - f.boostPitch);
 		body.rotation.set(tilt, -f.heading, 0, 'YXZ');
 		for (const { arm, elbow, leg, knee, glow, side } of limbs) {
 			const swing = side * Math.sin(stride) * run;
@@ -126,7 +126,7 @@ export const createFighter = function (scene: Scene) {
 			leg.rotation.x = swing * 0.84 + (side === 1 && !f.grounded ? 0.46 : 0.04);
 			leg.rotation.z = side * 0.12;
 			knee.rotation.x = -0.09 - Math.max(0, -swing) * 1.06 - (side === 1 && !f.grounded ? 0.65 : 0);
-			glow.visible = f.windup > 0 || f.powered || f.dashTime > 0;
+			glow.visible = f.windup > 0 || f.powered || f.boosting;
 		}
 		for (let i = 0; i <= 10; i++) {
 			const u = i / 10;
@@ -182,7 +182,7 @@ export const createFighter = function (scene: Scene) {
 				mesh.position.applyQuaternion(mesh.quaternion).addScaledVector(f.velocity, (0.5 - phase) * 0.14);
 			} else mesh.quaternion.identity();
 			mesh.position.add(body.position);
-			mesh.material.opacity = Math.sin(phase * Math.PI) * (f.charging || f.dashTime > 0 ? 0.84 : 0.38);
+			mesh.material.opacity = Math.sin(phase * Math.PI) * (f.charging || f.boosting ? 0.84 : 0.38);
 			mesh.scale.set(0.014, f.charging ? 0.18 : speed * 0.008, 0.014);
 		}
 	};
