@@ -75,11 +75,10 @@ element('resume').onclick = toggle;
 const bindings = [
 	['Move', 'Left stick', 'WASD', 'Left stick'],
 	['Look', 'Right stick', 'Drag / arrows', 'Drag'],
-	['Fly / hover', 'RT', 'Shift', 'Fly + drag'],
-	['Jump / rise', 'RB', 'Space', '↑'],
-	['Descend', 'LB', 'C', '↓'],
-	['Overboost', 'A', 'E', 'Boost'],
-	['Charge', 'LT', 'Q', 'Charge'],
+	['Boost while moving', 'B', 'Q', 'Boost'],
+	['Jump / hold to rise', 'A', 'Space', 'Rise + drag'],
+	['Quick Boost', 'X', 'Shift', 'Quick'],
+	['Assault Boost', 'Click LS', 'E', 'Assault'],
 	['Reset', 'Y', 'R', 'Reset'],
 	['Controls', 'Menu', 'H', 'Controls'],
 ] as const;
@@ -88,16 +87,18 @@ const layout = function (device: Device) {
 	document.body.dataset['device'] = device;
 	const col = device === 'pad' ? 1 : device === 'keys' ? 2 : 3;
 	element('bindings').innerHTML = bindings.map((row) => `<div>${row[0]}<b>${row[col]}</b></div>`).join('');
-	element('reset').textContent = device === 'touch' ? 'Reset' : bindings[7][col] + ' · Reset';
-	element('help').textContent = device === 'touch' ? 'Controls' : bindings[8][col] + ' · Controls';
+	element('reset').textContent = device === 'touch' ? 'Reset' : bindings[6][col] + ' · Reset';
+	element('help').textContent = device === 'touch' ? 'Controls' : bindings[7][col] + ' · Controls';
 };
 const flightMode = function () {
 	if (f.windup) return 'Spooling up';
-	if (f.boosting) return 'Overboost';
-	if (f.charging) return 'Charging';
-	if (f.powered) return 'Powered flight';
+	if (f.boosting) return 'Assault Boost';
+	if (f.quickTime) return 'Quick Boost';
+	if (f.powered) return 'Ascending';
 	if (f.glideTime) return 'Gliding';
-	return f.grounded ? 'Grounded' : 'Freefall';
+	if (!f.grounded) return f.velocity.y > 0 ? 'Rising' : 'Freefall';
+	if (f.skating) return 'Boost';
+	return f.charging ? 'Recharging' : 'Grounded';
 };
 const hud = function (device: Device) {
 	if (document.body.dataset['device'] !== device) layout(device);
@@ -107,25 +108,15 @@ const hud = function (device: Device) {
 	element('speed').textContent = String(Math.round(f.velocity.length()));
 	element('height').textContent = String(Math.round(f.position.y - groundAt(f.position.x, f.position.z)));
 	element('mode').textContent = flightMode();
-	if (f.windup || f.boosting) {
-		const button = device === 'pad' ? 'A' : device === 'keys' ? 'E' : 'Boost';
-		element('hint').textContent = button + ' · Cancel boost';
-		return;
-	}
-	const flight = device === 'pad' ? 'RT' : device === 'keys' ? 'Shift' : 'Fly';
-	const charge = device === 'pad' ? 'LT' : device === 'keys' ? 'Q' : 'Charge';
+	const rise = device === 'pad' ? 'A' : device === 'keys' ? 'Space' : 'Rise';
+	const dash = device === 'pad' ? 'LS click' : device === 'keys' ? 'E' : 'Assault';
 	const edge = Math.max(Math.abs(f.position.x), Math.abs(f.position.z)) >= LIMIT - 2;
-	element('hint').textContent = edge
-		? 'Valley edge · Turn back'
-		: f.charging
-			? (f.energy === 100 ? 'Full power' : '')
-			: f.grounded && f.energy < 95
-				? 'Hold ' + charge + ' to power up'
-				: !f.energy
-					? 'Power depleted · Land to recharge'
-					: !moved
-						? 'Hold ' + flight + ' to fly'
-						: '';
+	const hint = element('hint');
+	if (f.windup || f.boosting) hint.textContent = dash + ' · Glide　 Back · Brake';
+	else if (edge) hint.textContent = 'Valley edge · Turn back';
+	else if (!f.energy) hint.textContent = 'Power depleted · Recovering';
+	else if (!moved) hint.textContent = rise + ' · Hold to rise　 ' + dash + ' · Assault';
+	else hint.textContent = '';
 };
 const focus = new Vector3();
 const offset = new Vector3();
@@ -190,7 +181,7 @@ const frame = function (now: number) {
 			const steps = Math.max(1, Math.ceil(dt * 120));
 			for (let i = 0; i < steps; i++) {
 				stepFlight(f, controls, yaw, pitch, dt / steps);
-				controls.dash = false;
+				controls.dash = controls.quick = controls.skate = false;
 				// Leave free look at the last steered angle on cutoff.
 				if (f.boosting) {
 					yaw = f.heading;
@@ -206,7 +197,7 @@ const frame = function (now: number) {
 				}
 			}
 		}
-		moved ||= f.powered || f.boosting;
+		moved ||= !f.grounded || f.skating;
 		elapsed += dt;
 		pose(f, elapsed, dt);
 		updateCamera(dt);

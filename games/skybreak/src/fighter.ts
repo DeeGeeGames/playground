@@ -109,8 +109,8 @@ export const createFighter = function (scene: Scene) {
 	return function (f: Flight, t: number, dt: number) {
 		const speed = f.velocity.length();
 		const buildup = f.windup ? 1 - f.windup / WINDUP : 0;
-		const run = f.grounded && !f.boosting ? Math.min(speed / 9, 1) : 0;
-		const fly = f.grounded && !f.boosting ? 0 : Math.min(speed / 42, 1);
+		const run = f.grounded && !f.skating ? Math.min(speed / 9, 1) : 0;
+		const fly = f.grounded ? (f.skating ? 0.25 : 0) : Math.min(speed / 42, 1);
 		stride += run * dt * 15;
 		body.position.copy(f.position);
 		body.position.y +=
@@ -126,7 +126,7 @@ export const createFighter = function (scene: Scene) {
 			leg.rotation.x = swing * 0.84 + (side === 1 && !f.grounded ? 0.46 : 0.04);
 			leg.rotation.z = side * 0.12;
 			knee.rotation.x = -0.09 - Math.max(0, -swing) * 1.06 - (side === 1 && !f.grounded ? 0.65 : 0);
-			glow.visible = f.windup > 0 || f.powered || f.boosting;
+			glow.visible = f.windup > 0 || f.powered || f.boosting || f.skating;
 		}
 		for (let i = 0; i <= 10; i++) {
 			const u = i / 10;

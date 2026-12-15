@@ -5,7 +5,9 @@ import { groundAt, LIMIT } from './terrain';
 const BOOST_DRAIN = 25;
 export const WINDUP = 0.32;
 const CEILING = 300;
-const STEERING_LIMIT = MathUtils.degToRad(12);
+const QUICK_COST = 18;
+const QUICK_DURATION = 0.18;
+const RELOAD = 0.48;
 const GRAVITY_RETURN = 0.85;
 export const PITCH_LIMIT = 1.38;
 
@@ -19,8 +21,13 @@ export interface Flight {
 	charging: boolean;
 	windup: number;
 	boostPitch: number;
-	launchYaw: number;
-	launchPitch: number;
+	skating: boolean;
+	quickTime: number;
+	reload: number;
+	recovery: number;
+	jumpTime: number;
+	swerve: number;
+	sideHeld: boolean;
 	glideTime: number;
 	boosting: boolean;
 	jumpHeld: boolean;
@@ -37,25 +44,17 @@ export const createFlight = function (): Flight {
 		charging: false,
 		windup: 0,
 		boostPitch: 0,
-		launchYaw: 0,
-		launchPitch: 0,
+		skating: false,
+		quickTime: 0,
+		reload: 0,
+		recovery: 0,
+		jumpTime: 0,
+		swerve: 0,
+		sideHeld: false,
 		glideTime: 0,
 		boosting: false,
 		jumpHeld: false,
 	};
-};
-
-const direction = function (input: FlightInput, yaw: number, pitch: number, mode: 'fly' | 'run') {
-	const vertical = mode === 'run' ? 0 : Number(input.ascend) - Number(input.descend);
-	const forward = input.moveY;
-	// Explicit rise/dive takes priority over looking up or down.
-	const angle = vertical ? 0 : pitch;
-	const flat = forward * Math.cos(angle);
-	return new Vector3(
-		input.moveX * Math.cos(yaw) + flat * Math.sin(yaw),
-		vertical || forward * Math.sin(angle),
-		input.moveX * Math.sin(yaw) - flat * Math.cos(yaw),
-	).clampLength(0, 1);
 };
 
 const integrate = function (state: Flight, dt: number, skim: boolean) {
@@ -98,89 +97,124 @@ const endBoost = function (state: Flight) {
 	state.windup = 0;
 };
 
-const steerBoost = function (state: Flight, input: FlightInput, dt: number) {
-	// Share one angular allowance across both axes. Holding a turn cannot accumulate yaw.
-	const rise = Number(input.ascend) - Number(input.descend);
-	const scale = STEERING_LIMIT / Math.max(1, Math.hypot(input.moveX, rise));
-	const yaw = state.launchYaw + input.moveX * scale;
-	const pitch = MathUtils.clamp(state.launchPitch + rise * scale, -PITCH_LIMIT, PITCH_LIMIT);
-	state.heading = MathUtils.damp(state.heading, yaw, 10, dt);
-	state.boostPitch = MathUtils.damp(state.boostPitch, pitch, 10, dt);
+const spend = function (state: Flight, amount: number) {
+	state.energy = Math.max(0, state.energy - amount);
+	state.recovery = state.energy ? 0.65 : 1.65;
+};
+
+const recover = function (state: Flight, dt: number) {
+	state.recovery = Math.max(0, state.recovery - dt);
+	if (state.recovery || state.energy === 100) return;
+	// A depleted generator restarts with a usable reserve after a longer interruption.
+	if (!state.energy) state.energy = 30;
+	state.energy = Math.min(100, state.energy + (state.grounded ? 72 : 8) * dt);
+	state.charging = state.grounded && state.energy < 100;
+};
+
+const assault = function (state: Flight, input: FlightInput, yaw: number, pitch: number, dt: number) {
+	if (state.windup) {
+		const fraction = Math.min(1, dt / state.windup);
+		const delta = yaw - state.heading;
+		state.heading += Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction;
+		state.boostPitch += (pitch - state.boostPitch) * fraction;
+		state.windup = Math.max(0, state.windup - dt);
+		if (state.windup) return;
+		state.boosting = true;
+	}
+	// Lateral input displaces the fighter without turning the locked camera.
+	const side = Math.abs(input.moveX) > 0.65;
+	if (side && !state.sideHeld && !state.reload && state.energy > 8) {
+		state.swerve = Math.sign(input.moveX) * QUICK_DURATION;
+		state.reload = RELOAD;
+		spend(state, 8);
+	}
+	state.sideHeld = side;
+	const lateral = input.moveX * 19 + 54 * state.swerve / QUICK_DURATION;
+	state.swerve = Math.sign(state.swerve) * Math.max(0, Math.abs(state.swerve) - dt);
+	const flat = Math.cos(state.boostPitch) * 120;
+	const sin = Math.sin(state.heading);
+	const cos = Math.cos(state.heading);
+	state.velocity.set(flat * sin + lateral * cos, 120 * Math.sin(state.boostPitch), -flat * cos + lateral * sin);
+	integrate(state, dt, true);
+	spend(state, BOOST_DRAIN * dt);
+	if (!state.energy) endBoost(state);
 };
 
 export const stepFlight = function (state: Flight, input: FlightInput, yaw: number, pitch: number, dt: number) {
 	const jump = input.ascend && !state.jumpHeld;
 	state.jumpHeld = input.ascend;
 	const { velocity, grounded } = state;
-	if (input.dash) {
-		if (state.boosting || state.windup) {
-			endBoost(state);
-		} else if (state.energy > 0) {
-			state.glideTime = 0;
-			state.windup = WINDUP;
-			state.boostPitch = 0;
-			state.charging = state.powered = false;
-			velocity.set(0, 0, 0);
-		}
-	}
+	const moving = Boolean(input.moveX || input.moveY);
+	state.charging = state.powered = false;
+	state.reload = Math.max(0, state.reload - dt);
+	state.jumpTime = Math.max(0, state.jumpTime - dt);
 
+	const canQuick = input.quick && !state.reload && state.energy >= QUICK_COST;
 	if (state.windup || state.boosting) {
-		state.energy = Math.max(0, state.energy - BOOST_DRAIN * dt);
-		if (!state.energy) {
+		const brake = input.moveY < -0.55;
+		if (input.dash || brake || jump || canQuick) {
 			endBoost(state);
-		} else if (state.windup) {
-			// Follow the shortest arc to the live camera aim, reaching it at launch.
-			const fraction = Math.min(1, dt / state.windup);
-			const delta = yaw - state.heading;
-			state.heading += Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction;
-			state.boostPitch += (pitch - state.boostPitch) * fraction;
-			state.windup = Math.max(0, state.windup - dt);
-			if (state.windup) return;
-			state.launchYaw = state.heading;
-			state.launchPitch = state.boostPitch;
-			state.boosting = true;
+			if (jump) state.jumpTime = 0.16;
+			if (brake) {
+				velocity.multiplyScalar(0.12);
+				state.glideTime = 0;
+			}
 		}
-	}
-
-	if (state.boosting) {
-		steerBoost(state, input, dt);
-		const flat = Math.cos(state.boostPitch);
-		velocity.set(
-			flat * Math.sin(state.heading),
-			Math.sin(state.boostPitch),
-			-flat * Math.cos(state.heading),
-		).multiplyScalar(120);
-		integrate(state, dt, true);
-		return;
-	}
-
-	state.charging = grounded && input.charge;
-	state.powered = !state.charging && state.energy > 0 && input.thrust > 0
-		&& !(grounded && input.descend);
-	if (grounded || state.powered) state.glideTime = 0;
-	if (state.charging) {
+	} else if (input.dash && state.energy > 6 && !state.quickTime) {
+		spend(state, 6);
+		state.glideTime = state.swerve = 0;
+		state.sideHeld = false;
+		state.windup = WINDUP;
+		state.boostPitch = 0;
+		state.skating = true;
 		velocity.set(0, 0, 0);
-		state.energy = Math.min(100, state.energy + 40 * dt);
+	}
+	if (state.windup || state.boosting) {
+		assault(state, input, yaw, pitch, dt);
 		return;
 	}
 
-	if (state.powered) {
-		const target = direction(input, yaw, pitch, 'fly').multiplyScalar(input.thrust);
-		state.energy = Math.max(0, state.energy - dt * (4.5 + 6.5 * target.length()));
-		if (grounded) velocity.y = 34;
-		velocity.lerp(target.multiplyScalar(52), 1 - Math.exp(-11 * dt));
-	} else if (grounded) {
-		velocity.lerp(direction(input, yaw, 0, 'run').multiplyScalar(10), 1 - Math.exp(-20 * dt));
-		if (jump) velocity.y = 13;
+	const sin = Math.sin(yaw);
+	const cos = Math.cos(yaw);
+	const direction = new Vector3(input.moveX * cos + input.moveY * sin, 0, input.moveX * sin - input.moveY * cos);
+	if (canQuick) {
+		spend(state, QUICK_COST);
+		state.reload = RELOAD;
+		state.quickTime = QUICK_DURATION;
+		state.glideTime = 0;
+		state.skating = true;
+		if (!moving) direction.set(sin, 0, -cos);
+		velocity.copy(direction.normalize()).multiplyScalar(104);
+	}
+	if (state.quickTime) {
+		state.quickTime = Math.max(0, state.quickTime - dt);
+		state.heading = Math.atan2(velocity.x, -velocity.z);
+		integrate(state, dt, false);
+		return;
+	}
+
+	if (grounded && !moving) state.skating = false;
+	else if (input.skate) state.skating = true;
+	if (grounded && jump) {
+		velocity.y = 22;
+		state.jumpTime = 0.16;
+	} else if (input.ascend && !state.jumpTime && state.energy) {
+		state.powered = true;
+		state.glideTime = 0;
+		velocity.y = MathUtils.damp(velocity.y, 36, 9, dt);
+		spend(state, 22 * dt);
 	} else {
-		// Keep the exit velocity intact and ease only the acceleration back in.
 		state.glideTime = Math.max(0, state.glideTime - dt);
 		const gravity = 1 - MathUtils.smoothstep(state.glideTime, 0, GRAVITY_RETURN);
-		velocity.y -= 30 * gravity * dt;
+		velocity.y = Math.max(-65, velocity.y - 38 * gravity * dt);
 	}
-	integrate(state, dt, state.powered && !input.descend);
+	if (!state.powered) recover(state, dt);
+	// Horizontal control remains available while falling, even with an empty tank.
+	const speed = grounded && !state.skating ? 10 : 40;
+	const response = state.glideTime ? (moving ? 2.5 : 1.2) : grounded ? 16 : 5;
+	velocity.x = MathUtils.damp(velocity.x, direction.x * speed, response, dt);
+	velocity.z = MathUtils.damp(velocity.z, direction.z * speed, response, dt);
+	integrate(state, dt, false);
 	if (state.grounded) state.glideTime = 0;
-	if (velocity.x ** 2 + velocity.z ** 2 > 0.25) {
-		state.heading = Math.atan2(velocity.x, -velocity.z);
-	}
+	if (velocity.x ** 2 + velocity.z ** 2 > 0.25) state.heading = Math.atan2(velocity.x, -velocity.z);
 };
