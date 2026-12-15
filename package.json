@@ -16,7 +16,7 @@
 		"check": "bun run test && bun run typecheck && bun run lint && bun run build"
 	},
 	"dependencies": {
-		"ecspresso": "0.25.0",
+		"ecspresso": "0.26.0",
 		"howler": "2.2.4",
 		"lit-html": "3.3.3",
 		"pixi.js": "8.23.0",
@@ -30,6 +30,6 @@
 		"eslint": "^10.17.0",
 		"typescript": "6.0.3",
 		"typescript-checker": "npm:typescript@7.0.2",
-		"typescript-eslint": "^8.75.0"
+		"typescript-eslint": "^8.76.0"
 	}
 }
