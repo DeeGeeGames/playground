@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Continental Defense',
+		thumbnail: './games/continental-defense/cover.webp',
+		thumbnailAlt: 'Two alien fronts converge on a defense shield in Germany.',
+		href: './games/continental-defense/',
+		description: 'Track an alien infestation across Europe. Fortify countries and move your reserve one border at a time to survive ten turns.',
+		controls: 'Mouse · Keyboard · Gamepad · Touch',
+		category: 'Turn-based strategy',
+	},
+	{
 		title: 'Skybreak',
 		thumbnail: './games/skybreak/cover.webp',
 		thumbnailAlt: 'A fighter flying between sandstone cliffs.',

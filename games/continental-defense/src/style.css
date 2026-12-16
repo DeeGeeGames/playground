@@ -1,0 +1,371 @@
+@import './atlas.css';
+@font-face {
+	font-family: Condensed;
+	font-weight: 700;
+	src: url('../fonts/barlow-condensed-latin-700.woff2');
+}
+@font-face {
+	font-family: Barlow;
+	font-weight: 500;
+	src: url('../fonts/barlow-latin-500.woff2');
+}
+@font-face {
+	font-family: Barlow;
+	font-weight: 600;
+	src: url('../fonts/barlow-latin-600.woff2');
+}
+:root {
+	--mint: #66f5cf;
+	--gold: #ffce73;
+	--red: #ff8375;
+	--muted: #9bb3c8;
+	--line: #2b4356;
+	--edge: clamp(16px, 2.1vw, 34px);
+	--pad: clamp(18px, 1.7vw, 30px);
+	color-scheme: dark;
+	font: 500 16px Barlow, sans-serif;
+	color: #f2f8ff;
+	background: #08131f;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; }
+body, h2, h3, p { margin: 0; }
+#game {
+	display: grid;
+	grid-template-columns: 1fr clamp(340px, 27vw, 425px);
+	width: 100%;
+	height: 100dvh;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	overflow: hidden;
+}
+button, .menu-actions a {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: 10px;
+	background: #152a3c;
+	color: inherit;
+	font: 600 16px Barlow, sans-serif;
+	border: 1px solid #365067;
+	border-radius: 6px;
+	padding: 0 14px;
+	cursor: pointer;
+	text-align: left;
+	touch-action: manipulation;
+	transition: background-color .15s, border-color .15s;
+}
+button:disabled { cursor: default; opacity: .43; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible, .menu-actions :focus { outline: 2px solid white; outline-offset: 2px; }
+svg { display: block; flex: none; }
+b, strong { font-weight: 600; }
+aside {
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	background: linear-gradient(160deg, #112638 0%, #0b1927 43%, #0d1c2b 100%);
+	border-left: 1px solid #345064;
+	box-shadow: -8px 0 25px #02081240;
+	overflow: auto;
+	scrollbar-width: thin;
+}
+aside > * { flex: none; padding: 0 var(--pad); }
+header { padding-block: clamp(16px, 3vh, 36px) clamp(14px, 2.3vh, 30px); border-bottom: 1px solid var(--line); }
+.stats, .stats > div, .mission, h3, .power, .intel, .standing, .cost, footer {
+	display: flex;
+	align-items: center;
+}
+.stats {
+	justify-content: space-between;
+	font: 700 19px Condensed, sans-serif;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+}
+.stats > div { gap: 7px; }
+.stats b { font-size: 34px; line-height: 1; color: white; font-weight: 700; }
+.stats span { color: var(--muted); }
+.supplies { color: var(--mint); }
+.supplies small {
+	font: 600 13px Barlow, sans-serif;
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--muted);
+}
+.progress { display: flex; gap: 4px; margin: 14px 0 clamp(18px, 3vh, 30px); }
+.progress i { flex: 1; background: #2c4559; height: 4px; transform: skew(-14deg); }
+.progress .lit { background: var(--mint); box-shadow: 0 0 7px #48ffc338; }
+.mission { color: var(--gold); gap: 12px; }
+.mission > div { display: flex; flex-direction: column; gap: 3px; }
+.mission strong { font-size: 19px; }
+.mission span, .exposed { font-size: 15px; color: var(--muted); }
+.risk, .mission .risk { color: var(--red); }
+.secure { color: var(--mint); }
+.threats { padding-block: clamp(12px, 2.6vh, 32px); }
+h3, .eyebrow {
+	font: 700 17px Condensed, sans-serif;
+	letter-spacing: .095em;
+	text-transform: uppercase;
+	gap: 9px;
+}
+.threats h3 { margin-bottom: 11px; }
+.threats h3 > svg { color: var(--red); }
+.threats h3 button, .intel {
+	border-color: transparent;
+	background: transparent;
+	color: var(--muted);
+	font-size: 14px;
+	padding: 4px;
+	gap: 6px;
+}
+.threats h3 button { margin-left: auto; }
+.attack {
+	display: grid;
+	grid-template-columns: 35px 1fr 19px 1fr 35px;
+	gap: 6px;
+	width: 100%;
+	min-height: clamp(44px, 6.1vh, 60px);
+	padding: 6px 10px;
+	background: #132638;
+	border-color: #273e52;
+	box-shadow: inset 3px 0 #fb7769;
+	font-size: 15px;
+	line-height: 1.12;
+	margin-top: 7px;
+}
+.attack span, .attack strong { overflow-wrap: anywhere; }
+.attack.active { border-color: #7593a7; background: #1c3447; }
+.attack.safe { box-shadow: inset 3px 0 var(--mint); }
+.attack > svg { color: var(--muted); }
+.power { gap: 4px; font: 700 21px Condensed, sans-serif; }
+.power:first-child { color: var(--red); }
+.power:last-child { color: #b3cbdc; justify-self: end; }
+.safe .power:last-child { color: var(--mint); }
+.intel { margin-top: 10px; font-weight: 500; }
+.intel strong { color: #d4e3ec; white-space: nowrap; }
+.selection {
+	margin-top: auto;
+	background: linear-gradient(#142a3d, transparent 90%);
+	border-top: 1px solid var(--line);
+}
+.country { position: relative; isolation: isolate; padding: clamp(14px, 2.4vh, 28px) 0; overflow: hidden; }
+.silhouette {
+	position: absolute;
+	right: 1%;
+	height: 78%;
+	width: 29%;
+	top: 11%;
+	fill: #42919344;
+	stroke: #67ccc882;
+	z-index: -1;
+	overflow: visible;
+}
+.silhouette path { vector-effect: non-scaling-stroke; }
+.eyebrow { color: var(--muted); font-size: 15px; }
+h2 {
+	font: 700 38px/1.06 Condensed, sans-serif;
+	letter-spacing: .02em;
+	text-transform: uppercase;
+	margin: 5px 0 11px;
+}
+h2.long { font-size: 27px; }
+.standing { font-size: 15px; color: var(--muted); gap: 6px; }
+.standing b, .standing svg { color: #e4f4ff; }
+.standing strong { margin-left: 7px; }
+.actions { display: grid; gap: 8px; }
+.actions button {
+	min-height: clamp(50px, 6.8vh, 66px);
+	justify-content: flex-start;
+	font-size: 18px;
+	gap: 12px;
+}
+.actions button > svg, .cost { color: var(--mint); }
+.actions small { display: block; color: var(--muted); font: 500 14px Barlow, sans-serif; }
+.cost { gap: 5px; }
+kbd {
+	display: inline-block;
+	margin-left: auto;
+	padding: 2px 5px;
+	min-width: 22px;
+	font: 600 13px Barlow, sans-serif;
+	text-transform: uppercase;
+	text-align: center;
+	letter-spacing: .03em;
+	border-radius: 4px;
+	border: 1px solid #91a7b880;
+	color: #b8ccdd;
+}
+footer { gap: 10px; padding-block: clamp(14px, 2.4vh, 28px) var(--pad); }
+footer button { height: clamp(52px, 7.1vh, 70px); }
+footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
+.end {
+	position: relative;
+	flex: 1;
+	color: #052924;
+	background: var(--mint);
+	border-color: #99ffdf;
+	box-shadow: inset 0 -3px 0 #2dbfa6, 0 0 24px #0bfbad10;
+	font: 700 23px Condensed, sans-serif;
+	letter-spacing: .055em;
+	text-transform: uppercase;
+}
+.end kbd { border-color: #165b5377; color: #1c574a; margin-left: 6px; font-size: 11px; }
+.scrim {
+	z-index: 3;
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: #020912bb;
+	backdrop-filter: blur(4px);
+}
+.dialog {
+	width: min(460px, 92vw);
+	max-height: 92dvh;
+	display: flex;
+	flex-direction: column;
+	padding: clamp(16px, 3vmin, 30px);
+	background: linear-gradient(135deg, #152b3d, #0c1c2c);
+	border: 1px solid #446379;
+	border-radius: 8px;
+	gap: 20px;
+	box-shadow: 0 20px 60px #040d1abb;
+}
+.dialog-copy { overflow: auto; scrollbar-width: thin; }
+.dialog-copy h3 { margin: 21px 0 6px; color: var(--mint); }
+.dialog-copy p { line-height: 1.5; color: #cbdeed; }
+.dialog-copy p strong { margin-left: 12px; }
+.results { display: grid; gap: 6px; margin-top: 18px; }
+.menu-actions { display: grid; gap: 10px; padding: 4px; }
+.menu-actions > * { min-height: 44px; }
+.menu-actions a { color: var(--muted); background: none; border-color: transparent; text-decoration: none; }
+@media (hover: hover) {
+	button:not(:disabled):hover, .menu-actions a:hover { border-color: #75dfca; background-color: #213f51; }
+	.end:not(:disabled):hover { background-color: #9fffe7; }
+}
+.modal { position: absolute; }
+
+@media (max-height: 780px), (max-width: 1000px) {
+	:root { --pad: 16px; }
+	header, .threats, .country, footer { padding-block: 14px; }
+	.threats h3 { margin-bottom: 6px; }
+	.progress { margin: 9px 0 15px; }
+	.attack { min-height: 40px; margin-top: 5px; }
+	.intel { margin-top: 5px; }
+	.country h2 { margin: 3px 0 6px; }
+	.actions button { min-height: 48px; }
+	footer button { height: 50px; }
+}
+@media (max-width: 1000px) {
+	:root { --edge: 12px; --pad: 13px; }
+	#game { grid-template-columns: 1fr 295px; }
+	.stats > div { gap: 5px; }
+	.stats { font-size: 17px; }
+	.stats b { font-size: 28px; }
+	.attack { gap: 4px; padding-inline: 8px; font-size: 14px; }
+	.brand { gap: 6px; }
+	.insignia { width: 36px; height: 40px; }
+	h1 { font-size: 19px; }
+	.overlay button { width: 34px; height: 34px; }
+	.legend { font-size: 12px; gap: 10px; }
+	.legend span { gap: 3px; }
+	.notice { font-size: 14px; }
+	.actions button { font-size: 16px; }
+	.actions small { font-size: 13px; }
+	.end { font-size: 20px; }
+}
+@media (max-height: 665px) {
+	:root { --edge: 10px; --pad: 12px; }
+	.country, header, .threats, footer { padding-block: 9px; }
+	.stats b { font-size: 24px; }
+	.stats { font-size: 16px; }
+	.progress { margin: 6px 0 9px; }
+	.progress i { height: 3px; }
+	.mission { gap: 6px; }
+	.mission strong { font-size: 16px; }
+	.mission span { font-size: 13px; }
+	.attack { min-height: 35px; padding-block: 2px; }
+	.actions { gap: 5px; }
+	.actions button { min-height: 42px; }
+	.eyebrow { font-size: 12px; }
+	.country h2 { font-size: 26px; }
+	footer button { height: 42px; }
+	.silhouette { right: 4px; }
+	.dialog { gap: 10px; }
+	.dialog h2 { font-size: 27px; }
+	.menu-actions { gap: 6px; }
+	.menu-actions > * { min-height: 36px; }
+}
+/* On phones keep the map, threats and orders visible together. */
+@media (max-width: 1150px) and (orientation: portrait), (max-width: 500px) {
+	#game { grid-template-columns: 100%; grid-template-rows: minmax(0, 1fr) auto; }
+	aside { max-height: 58dvh; border-left: 0; border-top: 1px solid var(--line); }
+	.surface { inset: 0; }
+	.atlas { overflow: visible; }
+	.stats { font-size: 16px; }
+	.stats b { font-size: 23px; }
+	.stats svg, .mission svg { width: 17px; }
+	.mission { gap: 6px; }
+	.mission > div { flex: 1; flex-direction: row; align-items: baseline; justify-content: space-between; }
+	.mission strong { font-size: 16px; }
+	.mission span { font-size: 13px; }
+	.progress { margin: 7px 0; }
+	.progress i { height: 3px; }
+	header, .country, footer, .threats { padding-block: 9px; }
+	.threats { position: relative; padding-top: 6px; }
+	.threats h3 { font-size: 14px; gap: 6px; margin: 0; }
+	.threats h3 button { font-size: 13px; padding-block: 1px; }
+	.attack { margin-top: 4px; min-height: 33px; font-size: 14px; padding-block: 2px; gap: 8px; }
+	.intel { margin: 3px 0 -2px; padding: 1px 0; font-size: 13px; }
+	.power { font-size: 18px; }
+	.country { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px; }
+	.country h2, .country h2.long { font-size: 22px; margin: 0; }
+	.eyebrow, .silhouette { display: none; }
+	.standing, .exposed { font-size: 13px; gap: 4px; }
+	.standing strong { margin-left: 2px; }
+	.actions { gap: 7px; grid-template-columns: .9fr 1.1fr; }
+	.actions button { min-height: 48px; gap: 7px; padding: 3px 5px; font-size: 15px; justify-content: center; }
+	.actions button > svg { width: 19px; }
+	.actions small { font-size: 12px; }
+	.cost { gap: 2px; }
+	kbd { display: none; }
+	footer { gap: 7px; }
+	footer button { height: 44px; }
+	.notice { bottom: 14%; }
+}
+@media (max-height: 730px) and (orientation: portrait), (max-height: 560px) and (orientation: landscape) {
+	:root { --pad: 10px; --edge: 8px; }
+	.mission > div { flex: 1; flex-direction: row; justify-content: space-between; align-items: baseline; }
+	.mission strong { font-size: 14px; }
+	.mission svg { width: 15px; height: 15px; }
+	.mission span { font-size: 12px; }
+	.progress { margin: 4px 0; }
+	header, .country, footer, .threats { padding-block: 5px; }
+	.attack { font-size: 13px; min-height: 28px; margin-top: 3px; }
+	.intel { font-size: 12px; padding: 0; margin-top: 3px; }
+	.actions button { font-size: 14px; min-height: 40px; }
+	.actions small { font-size: 12px; }
+	footer button { height: 36px; }
+	.tools, .zoom { gap: 3px; }
+	.overlay button { width: 31px; height: 31px; }
+	.legend { gap: 8px; font-size: 11px; }
+	h1 { font-size: 16px; }
+	.insignia { height: 33px; width: 30px; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+	#game { grid-template-columns: 1fr 276px; }
+	aside { max-height: none; }
+	.actions { grid-template-columns: .85fr 1.15fr; }
+	.actions button { padding: 2px 4px; gap: 4px; justify-content: center; }
+	.actions button > svg, kbd, .silhouette, .eyebrow { display: none; }
+	.country { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px; }
+	.country h2, .country h2.long { font-size: 19px; margin: 0; }
+	.standing, .exposed { font-size: 12px; }
+	.standing strong { margin: 0; }
+	.threats h3 { margin-bottom: 0; font-size: 14px; }
+	.threats h3 button { padding-block: 1px; }
+	.power { font-size: 17px; }
+	.menu-actions { grid-template-columns: 1fr 1fr; }
+	.menu-actions > :first-child { grid-column: 1/-1; }
+}
