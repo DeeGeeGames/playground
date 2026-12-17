@@ -5,10 +5,14 @@ export const minimumHeld = 12;
 export const maxDefense = 4;
 export const reservePower = 2;
 
-export interface Attack {
+interface Strike {
 	readonly from: Country;
 	readonly to: Country;
 	readonly power: number;
+}
+
+export interface Attack extends Strike {
+	readonly followUp?: Strike;
 }
 
 interface Mission {
@@ -40,6 +44,7 @@ const missions: readonly [Mission, ...Mission[]] = [
 
 export interface Report extends Attack {
 	readonly defense: number;
+	readonly liberated: boolean;
 }
 
 export interface Game {
@@ -96,6 +101,17 @@ export const move = function (game: Game, id: Country): Game {
 	return destinations(game).includes(id) ? { ...game, moved: true, reserve: id } : game;
 };
 
+export const canLiberate = function (game: Game, id: Country): boolean {
+	return game.result === 'playing' && game.reserve !== undefined && game.infested.includes(id)
+		&& id !== game.mission.gathering && !game.mission.opening.some(attack => attack.from === id)
+		&& !game.reports.some(turn => turn.some(hit => hit.liberated));
+};
+
+export const counterattack = function (game: Game): Attack | undefined {
+	return game.attacks.find(attack => attack.to === game.reserve && canLiberate(game, attack.from)
+		&& defense(game, attack.to) > attack.power);
+};
+
 const attackPowers = function (turn: number): readonly number[] {
 	if (turn === 2) return [2, 3];
 	if (turn <= 4) return [3, 2];
@@ -103,7 +119,21 @@ const attackPowers = function (turn: number): readonly number[] {
 	return [4, 3, turn === duration ? 3 : 2];
 };
 
-const wave = function (game: Game): Pick<Game, 'attacks' | 'gathering'> {
+const planOffensive = function (game: Game, attacks: readonly Attack[]): Attack[] | undefined {
+	// An objective falling ends the mission. The second target must survive this wave regardless of orders.
+	const route = choose(attacks.flatMap(function (attack) {
+		if (game.mission.protect.includes(attack.to)) return [];
+		return neighbors(attack.to)
+			.filter(to => !game.infested.includes(to) && !attacks.some(other => other.to === to))
+			.map(to => ({ attack, to }));
+	}));
+	const power = attackPowers(game.turn + 1).at(-1);
+	if (!route || power === undefined) return;
+	const followUp = { from: route.attack.to, to: route.to, power };
+	return attacks.map(attack => attack === route.attack ? { ...attack, followUp } : attack);
+};
+
+const wave = function (game: Game, offensive: Report | undefined): Pick<Game, 'attacks' | 'gathering'> {
 	const { infested, turn } = game;
 	const attacks: Attack[] = [];
 	const targets = function (from: Country) {
@@ -112,32 +142,44 @@ const wave = function (game: Game): Pick<Game, 'attacks' | 'gathering'> {
 	const sources = function () {
 		return infested.filter(id => targets(id).length && !attacks.some(attack => attack.from === id));
 	};
-	// Honor last turn's intelligence first. Give each front at most one attack per turn.
-	for (const power of attackPowers(turn)) {
+	// Reserve the last slot even when stopped. Place a breakthrough first to protect its route.
+	if (offensive?.followUp && offensive.defense < offensive.power) attacks.push(offensive.followUp);
+	const powers = attackPowers(turn);
+	for (const power of offensive ? powers.slice(0, -1) : powers) {
 		const from = attacks.length === 0 && game.gathering ? game.gathering : choose(sources());
 		if (!from) break;
 		const to = choose(targets(from));
 		if (to) attacks.push({ from, to, power });
 	}
-	// Promise a source only when it will still have a neighbor after every projected loss.
-	const gathering = turn < duration ? choose(sources()) ?? choose(infested.filter(id => targets(id).length)) : undefined;
+	if (turn === 3 || turn === 7) {
+		const planned = planOffensive(game, attacks);
+		if (planned) return { attacks: planned, gathering: undefined };
+	}
+	// Never promise a source that can be liberated or lose its last neighbor this turn.
+	const gathering = turn < duration
+		? choose(sources()) ?? choose(infested.filter(id => !canLiberate(game, id) && targets(id).length))
+		: undefined;
 	return { attacks, gathering };
 };
 
-export const advance = function (game: Game): Game {
+export const advance = function (game: Game, order: 'hold' | 'counterattack' = 'hold'): Game {
 	if (game.result !== 'playing') return game;
-	const report = game.attacks.map(attack => ({ ...attack, defense: defense(game, attack.to) }));
+	const counter = order === 'counterattack' ? counterattack(game) : undefined;
+	const report = game.attacks.map(attack => ({
+		...attack, defense: defense(game, attack.to), liberated: attack === counter,
+	}));
 	const lost = report.filter(hit => hit.defense < hit.power).map(hit => hit.to);
-	const infested = [...game.infested, ...lost];
+	const infested = [...game.infested.filter(id => id !== counter?.from), ...lost];
 	const failed = game.mission.protect.some(id => lost.includes(id)) || countries.length - infested.length < minimumHeld;
-	const reserve = game.reserve && lost.includes(game.reserve)
+	const reserve = counter?.from ?? (game.reserve && lost.includes(game.reserve)
 		? neighbors(game.reserve).find(id => !infested.includes(id))
-		: game.reserve;
+		: game.reserve);
 	const resolved: Game = {
 		...game, infested, reserve, reports: [...game.reports, report], attacks: [],
+		levels: counter ? { ...game.levels, [counter.from]: 1 } : game.levels,
 		result: failed ? 'lost' : game.turn === duration ? 'won' : 'playing',
 	};
 	if (resolved.result !== 'playing') return { ...resolved, gathering: undefined };
 	const next = { ...resolved, moved: false, turn: game.turn + 1, supplies: game.supplies + 1 };
-	return { ...next, ...wave(next) };
+	return { ...next, ...wave(next, report.find(hit => hit.followUp)) };
 };

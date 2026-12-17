@@ -61,21 +61,35 @@ const tokenAt = function (id: Country, scale: number) {
 	return `translate(${markers[id].x} ${markers[id].y}) scale(${scale})`;
 };
 
-const route = function (attack: Attack, scale: number, safe: boolean) {
+const route = function (attack: Attack, scale: number, safe: boolean, forecast = false) {
 	const from = markers[attack.from];
 	const to = markers[attack.to];
 	const x = to.x - from.x;
 	const y = to.y - from.y;
 	const length = Math.hypot(x, y);
 	const inset = Math.min(length * 0.32, 23 * scale);
-	const bend = Math.min(38, length * 0.14);
-	const path = `M${inset} 0 Q${length / 2} ${-bend} ${length - inset} 0`;
-	return svg`<g class="route ${safe ? 'covered' : ''}"
+	// Route north–south arrows around the names below the shields.
+	const steep = Math.abs(y) > Math.abs(x) * 1.5;
+	const bend = steep ? Math.min(68 * scale, length * 0.9) : Math.min(38, length * 0.14);
+	const angle = Math.atan2(2 * bend, length);
+	const dx = inset * Math.cos(angle);
+	const dy = -inset * Math.sin(angle);
+	const path = `M${dx} ${dy} Q${length / 2} ${-bend} ${length - dx} ${dy}`;
+	return svg`<g class="route ${safe ? 'covered' : ''} ${forecast ? 'forecast' : ''}"
 		transform="translate(${from.x} ${from.y}) rotate(${Math.atan2(y, x) * 180 / Math.PI})">
 		<path d=${path} class="shadow"/>
 		<path d=${path} class="advance"/>
-		<path transform="translate(${length - inset} 0) scale(${Math.min(scale, length / 48)}) rotate(16)"
+		${forecast ? '' : svg`<path d=${path} class="march"/>`}
+		<path transform="translate(${length - dx} ${dy}) scale(${Math.min(scale, length / 48)}) rotate(${angle * 180 / Math.PI})"
 			d="M3 0 -11 -6 -8 0 -11 6Z" fill="currentColor"/>
+	</g>`;
+};
+
+const impact = function (id: Country, scale: number, result: 'Held' | 'Fallen' | 'Liberated') {
+	return svg`<g transform=${tokenAt(id, scale)}>
+		<g class="impact ${result === 'Fallen' ? '' : 'held'}">
+			<circle r="22"/><text y="7">${result}</text>
+		</g>
 	</g>`;
 };
 
@@ -127,12 +141,14 @@ export const map = function (game: Game, selected: Country, moving: boolean, vie
 			class="land ${game.infested.includes(id) ? 'outbreak' : ''} ${eligible.includes(id) ? 'eligible' : ''}"/>`)}
 		${game.infested.map(id => svg`<use href="#${id}" fill="url(#hatch)" class="stripes"/>`)}
 		<use class="outline ${game.infested.includes(selected) ? 'enemy' : ''}" href="#${selected}"/>
-		${game.attacks.map(a => route(a, token, defense(game, a.to) >= a.power))}
+		${game.attacks.map(function (attack) {
+			const safe = defense(game, attack.to) >= attack.power;
+			return svg`${route(attack, token, safe)}
+				${attack.followUp ? route(attack.followUp, token, safe, true) : ''}`;
+		})}
 		${countries.map(id => marker(game, id, token, id === selected, eligible.includes(id)))}
-		${keyed(game.turn, report?.map(hit => svg`<g transform=${tokenAt(hit.to, token)}>
-			<g class="impact ${hit.defense >= hit.power ? 'held' : ''}">
-				<circle r="22"/><text y="7">${hit.defense >= hit.power ? 'Held' : 'Fallen'}</text>
-			</g>
-		</g>`))}
+		${keyed(game.turn, report?.map(hit => svg`
+			${impact(hit.to, token, hit.defense >= hit.power ? 'Held' : 'Fallen')}
+			${hit.liberated ? impact(hit.from, token, 'Liberated') : ''}`))}
 	</svg>`;
 };
