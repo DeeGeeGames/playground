@@ -31,6 +31,7 @@ const mount = async function (root: HTMLElement) {
 	const undo: Game[] = [];
 	let moving = false;
 	let menu: Menu | undefined;
+	let fullscreenError = false;
 	let device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 	let camera = home;
 	let notice = 0;
@@ -48,10 +49,28 @@ const mount = async function (root: HTMLElement) {
 			${moving ? html`<div class="notice">Choose a highlighted neighbor</div>`
 				: report ? html`<div class="notice">${summary(report)}</div>` : ''}`, overlay);
 	};
+	const drawMenu = function () {
+		const fullscreen = document.fullscreenElement === root;
+		const label = fullscreen ? 'Exit fullscreen' : document.fullscreenEnabled ? 'Fullscreen' : undefined;
+		render(menu ? dialog(menu, game, device, fullscreenError ? 'Fullscreen failed · Retry' : label) : '', modal);
+	};
+	const syncFullscreen = function () {
+		fullscreenError = false;
+		drawMenu();
+	};
+	const toggleFullscreen = async function () {
+		try {
+			if (document.fullscreenElement === root) await document.exitFullscreen();
+			else await root.requestFullscreen();
+		} catch {
+			fullscreenError = true;
+			drawMenu();
+		}
+	};
 	const draw = function () {
 		drawMap();
 		render(panel(game, selected, moving, device, undo.length > 0), sidebar);
-		render(menu ? dialog(menu, game, device) : '', modal);
+		drawMenu();
 	};
 	const reveal = function () {
 		const { left, top, w, h, token } = viewport();
@@ -101,6 +120,7 @@ const mount = async function (root: HTMLElement) {
 	};
 	const open = function (next?: Menu) {
 		menu = next;
+		fullscreenError = false;
 		sidebar.inert = !!menu;
 		overlay.inert = !!menu;
 		draw();
@@ -127,6 +147,7 @@ const mount = async function (root: HTMLElement) {
 	};
 
 	const menuAction = function (action: string) {
+		if (action === 'fullscreen') return void toggleFullscreen();
 		const direction = directions.get(action);
 		if (direction) {
 			if (direction.x || menu === 'help' || menu === 'history') {
@@ -205,13 +226,16 @@ const mount = async function (root: HTMLElement) {
 	let unbind: (() => void) | undefined;
 	const dispose = async function () {
 		stopNotice();
+		document.removeEventListener('fullscreenchange', syncFullscreen);
 		observer.disconnect();
 		unbind?.();
+		if (document.fullscreenElement === root) await document.exitFullscreen().catch(console.error);
 		render('', root);
 		await audio.dispose();
 	};
 	try {
 		draw();
+		document.addEventListener('fullscreenchange', syncFullscreen);
 		observer.observe(surface);
 		unbind = bindInputs(root, surface, {
 			action, select, zoom,
