@@ -1,10 +1,13 @@
 import { html, svg } from 'lit-html';
 import boundaries from './boundaries.json';
 import { names, neighbors, type Country } from './europe';
-import { defense, destinations, duration, held, maxDefense, minimumHeld, reservePower, type Game, type Report } from './game';
+import {
+	canLiberate, counterattack, defense, destinations, duration, held, maxDefense, minimumHeld,
+	reservePower, type Attack, type Game, type Report,
+} from './game';
 import { icon, insignia } from './symbols';
 
-export type Menu = 'orders' | 'help' | 'history' | 'result';
+export type Menu = 'orders' | 'help' | 'history' | 'result' | 'counter';
 export type Device = 'keys' | 'pad' | 'touch';
 
 const turnNumber = function (n: number) { return String(n).padStart(2, '0'); };
@@ -53,6 +56,37 @@ const status = function (game: Game) {
 		</header>`;
 };
 
+const counterHint = function (game: Game, attack: Attack) {
+	if (!canLiberate(game, attack.from)) return '';
+	const stationed = game.reserve === attack.to;
+	if (!stationed && !destinations(game).includes(attack.to)) return '';
+	const needed = attack.power + 1 - (game.levels[attack.to] ?? 1) - reservePower;
+	if (needed > game.supplies) return '';
+	const orders = [stationed ? '' : 'Send reserve', needed > 0 ? `Fortify +${needed}` : ''].filter(Boolean);
+	return html`<small class="counter-hint">${icon('reserve', 13)}
+		${orders.length ? `${orders.join(' + ')} to counterattack` : 'Counterattack ready · Choose at turn end'}
+	</small>`;
+};
+
+const intelligence = function (game: Game) {
+	const first = game.attacks.find(attack => attack.followUp);
+	if (!first?.followUp) {
+		return game.gathering ? html`<button class="intel" data-country=${game.gathering}>
+			<strong>Next turn</strong> Aliens massing in ${names[game.gathering]}
+		</button>` : '';
+	}
+	const next = first.followUp;
+	const stopped = defense(game, first.to) >= first.power;
+	return html`<button class="offensive ${stopped ? 'stopped' : ''}" data-country=${next.to}>
+		<span class="forecast-title">${stopped ? 'Offensive stalled · 1 fewer attack next turn' : 'Enemy offensive · Next turn'}</span>
+		<span class="forecast-route">
+			${stopped ? names[first.to] : `If ${names[first.to]} falls`} ${icon('arrow', 18)}
+			<strong>${names[next.to]}</strong>
+			<span class="power">${icon('alien', 16)} ${next.power}</span>
+		</span>
+	</button>`;
+};
+
 const threats = function (game: Game, selected: Country) {
 	return html`<section class="threats">
 		<h3>${icon('signal', 19)} Incoming attacks
@@ -68,11 +102,10 @@ const threats = function (game: Game, selected: Country) {
 				${icon('arrow', 17)}
 				<strong>${names[attack.to]}</strong>
 				<span class="power">${icon('shield', 17)} ${strength}</span>
+				${counterHint(game, attack)}
 			</button>`;
 		})}
-		${game.gathering ? html`<button class="intel" data-country=${game.gathering}>
-			<strong>Next turn</strong> Aliens massing in ${names[game.gathering]}
-		</button>` : ''}
+		${intelligence(game)}
 	</section>`;
 };
 
@@ -137,10 +170,19 @@ export const panel = function (game: Game, id: Country, moving: boolean, device:
 		</footer>`;
 };
 
+const consequences = function (hit: Report) {
+	const stopped = hit.power <= hit.defense;
+	return html`
+		${hit.followUp ? html`<span class=${stopped ? 'secure' : 'risk'}>
+			${stopped ? 'Offensive stalled · 1 fewer attack' : `Offensive advances on ${names[hit.followUp.to]}`}
+		</span>` : ''}
+		${hit.liberated ? html`<span class="secure">${names[hit.from]} liberated</span>` : ''}`;
+};
+
 export const summary = function (hits: readonly Report[]) {
 	return hits.map(hit => html`<span class=${hit.power <= hit.defense ? 'secure' : 'risk'}>
 		${names[hit.to]} ${hit.power <= hit.defense ? 'held' : 'fell'}
-	</span>`);
+	</span>${consequences(hit)}`);
 };
 
 const history = function (game: Game) {
@@ -149,7 +191,8 @@ const history = function (game: Game) {
 		${game.reports.length ? game.reports.map((report, i) => html`
 			<h3>Turn ${turnNumber(i + 1)}</h3>
 			${report.map(hit => html`<p>${names[hit.from]} (${hit.power}) → ${names[hit.to]} (${hit.defense})
-				<strong class=${hit.power <= hit.defense ? 'secure' : 'risk'}>${hit.power <= hit.defense ? 'Held' : 'Fell'}</strong></p>`)}
+				<strong class=${hit.power <= hit.defense ? 'secure' : 'risk'}>${hit.power <= hit.defense ? 'Held' : 'Fell'}</strong>
+				${consequences(hit)}</p>`)}
 		`).reverse() : html`<p>End your first turn to see battle results.</p>`}`;
 };
 
@@ -158,18 +201,37 @@ const manual = function (game: Game, device: Device) {
 		<h2>How to play</h2>
 		<p>${objective(game)} and keep at least ${minimumHeld} countries through turn ${duration}.</p>
 		<h3>${icon('alien')} Stop the spread</h3>
-		<p>Select an attack to inspect its target. Match or beat the red attack number with the country's shield. All attacks resolve together. Fallen countries stay infested and attack across land borders.</p>
+		<p>Select an attack to inspect its target. Match or beat the red attack number with the country's shield. All attacks resolve together. Fallen countries can attack across land borders.</p>
+		<h3>${icon('signal')} Break an offensive</h3>
+		<p>A dashed arrow shows where the aliens will strike next turn if the first country falls. Hold it and face one fewer attack next turn.</p>
 		<h3>${icon('build')} Build a defense</h3>
 		<p>Fortify adds 1 permanent defense for 1 supply, up to ${maxDefense} defense. You earn 1 supply each turn. Save unused supplies for later.</p>
 		<h3>${icon('reserve')} Send the reserve</h3>
 		<p>Your reserve adds ${reservePower} defense wherever it stands. Select a friendly neighbor to send it there for free, once per turn. If overrun, it retreats to an allied neighbor or is lost.</p>
+		<h3>${icon('next')} Counterattack</h3>
+		<p>Win by at least 1 with the reserve present. At turn end you can send it into the attacking country, restoring that country to 1 base defense. You can do this once per mission. The three starting infestations are permanent.</p>
 		<h3>Controls</h3>
 		<p>${device === 'pad' ? 'D-pad or left stick selects · LB/RB cycle targets · A fortifies or confirms · X moves reserve · B undoes · Y ends turn · triggers zoom · Start opens menu' :
 			device === 'touch' ? 'Tap a country or attack to select it. Drag to pan and pinch to zoom. Tap the curved arrow to undo an order.' :
-			'Arrows or WASD select · Q/E cycle targets · F fortifies · M moves reserve · U undoes · Space ends turn · Drag to pan · Scroll to zoom · Esc opens menu'}</p>`;
+			'Arrows or WASD select · Q/E cycle targets · F fortifies · M moves reserve · U undoes · Space ends turn · Enter confirms · Drag to pan · Scroll to zoom · Esc opens menu'}</p>`;
 };
 
 export const dialog = function (menu: Menu, game: Game, device: Device, fullscreenLabel?: string) {
+	const attack = menu === 'counter' ? counterattack(game) : undefined;
+	if (attack) return html`<div class="scrim"><section class="dialog counter">
+		<div class="dialog-copy">
+			<div class="eyebrow">Turn ${turnNumber(game.turn)} · Once per mission</div>
+			<h2>Counterattack?</h2>
+			<div class="counter-route">${icon('reserve')} ${names[attack.to]} ${icon('arrow')} ${names[attack.from]}</div>
+			<p>${names[attack.to]} holds ${defense(game, attack.to)}–${attack.power}. If the reserve advances,
+				${names[attack.from]} regains 1 base defense and ${names[attack.to]} loses the reserve’s +${reservePower} bonus.</p>
+		</div>
+		<div class="menu-actions">
+			<button class="end" data-action="counterattack">Retake ${names[attack.from]}</button>
+			<button data-action="hold">Hold position</button>
+			<button data-action="close">Back to orders</button>
+		</div>
+	</section></div>`;
 	const won = game.result === 'won';
 	const lost = game.mission.protect.filter(id => game.infested.includes(id));
 	const end = menu === 'result';

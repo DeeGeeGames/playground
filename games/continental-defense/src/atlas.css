@@ -53,13 +53,17 @@
 .route.covered { color: var(--mint); }
 .route path { stroke-linecap: round; }
 .route .shadow { stroke: #321725a6; stroke-width: 7; }
-.route .advance {
-	stroke: currentColor;
-	stroke-width: 4;
-	stroke-dasharray: 11 10;
+.route .advance { stroke: currentColor; stroke-width: 4; }
+.route .march {
+	stroke: #fff9;
+	stroke-width: 2;
+	stroke-dasharray: 6 30;
 	animation: march 1s linear infinite;
 }
-@keyframes march { to { stroke-dashoffset: -21; } }
+@keyframes march { to { stroke-dashoffset: -36; } }
+.route.forecast { color: var(--gold); }
+.route.forecast .advance { stroke-dasharray: 9 10; }
+.route.forecast.covered { color: var(--mint); opacity: .6; }
 .marker, .impact {
 	text-anchor: middle;
 	color: #b5e3ec;
@@ -163,6 +167,9 @@ h1 span { color: var(--mint); letter-spacing: .23em; }
 }
 .compact .country-name { font: 700 var(--label) Condensed, sans-serif; letter-spacing: .15px; }
 .compact .score { font-size: 22px; }
+.compact .route .advance { stroke-width: 6; }
+.compact .route .shadow { stroke-width: 10; }
+.compact .route.forecast .advance { stroke-dasharray: 9 13; }
 @media (max-width: 600px) and (orientation: landscape) {
 	.legend { gap: 6px; }
 	.legend span { font-size: 0; }

@@ -2,7 +2,7 @@ import { html, render } from 'lit-html';
 import { mountGame } from '../../../shared/lifecycle';
 import { createAudio } from './audio';
 import { countries, type Country } from './europe';
-import { advance, destinations, fortify, move, newMission, start, type Game } from './game';
+import { advance, counterattack, destinations, fortify, move, newMission, start, type Game } from './game';
 import { bindInputs } from './input';
 import { home, layout, map, markers, navigate, type Point } from './map';
 import { dialog, panel, summary, tools, type Device, type Menu } from './panel';
@@ -129,25 +129,25 @@ const mount = async function (root: HTMLElement) {
 			element('.menu-actions button').focus();
 		}
 	};
-	const end = function () {
-		if (moving) return;
+	const end = function (order: 'hold' | 'counterattack') {
 		stopNotice();
-		game = advance(game);
+		game = advance(game, order);
 		undo.length = 0;
 		const loss = game.reports.at(-1)?.some(r => r.power > r.defense);
 		play(game.result === 'won' ? 'won' : loss ? 'loss' : 'held');
 		if (game.result !== 'playing') return open('result');
-		selected = game.attacks[0]?.to ?? selected;
+		selected = game.attacks.find(attack => attack.followUp)?.to ?? game.attacks[0]?.to ?? selected;
 		reveal();
 		notice = window.setTimeout(function () {
 			notice = 0;
 			drawMap();
 		}, 3200);
-		draw();
+		open();
 	};
 
 	const menuAction = function (action: string) {
 		if (action === 'fullscreen') return void toggleFullscreen();
+		if (menu === 'counter' && (action === 'hold' || action === 'counterattack')) return end(action);
 		const direction = directions.get(action);
 		if (direction) {
 			if (direction.x || menu === 'help' || menu === 'history') {
@@ -157,7 +157,7 @@ const mount = async function (root: HTMLElement) {
 			const options = Array.from(modal.querySelectorAll<HTMLElement>('.menu-actions > *'));
 			const i = options.findIndex(option => option === document.activeElement);
 			options[(i + direction.y + options.length) % options.length]?.focus();
-		} else if (action === 'confirm' || action === 'end') {
+		} else if (action === 'confirm' || (action === 'end' && menu !== 'counter')) {
 			if (document.activeElement instanceof HTMLElement && modal.contains(document.activeElement)) document.activeElement.click();
 		} else if (action === 'new' || action === 'retry') {
 			stopNotice();
@@ -183,6 +183,8 @@ const mount = async function (root: HTMLElement) {
 			case 'previous':
 			case 'next': {
 				const ids = moving ? options : game.attacks.map(a => a.to);
+				const followUp = game.attacks.find(attack => attack.followUp)?.followUp;
+				if (!moving && followUp) ids.push(followUp.to);
 				const index = ids.indexOf(selected);
 				const offset = key === 'next' ? index + 1 : index <= 0 ? ids.length - 1 : index - 1;
 				const id = ids[offset] ?? ids[0];
@@ -213,7 +215,10 @@ const mount = async function (root: HTMLElement) {
 			case 'help':
 			case 'history':
 			case 'orders': return open(key);
-			case 'end': return end();
+			case 'end':
+				if (moving) return;
+				if (counterattack(game)) return open('counter');
+				return end('hold');
 			case 'sound': sound = !sound; play('select'); break;
 			case 'center': camera = home; break;
 			case 'in': return zoom(1.5);
