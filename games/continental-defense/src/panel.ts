@@ -169,7 +169,7 @@ const manual = function (game: Game, device: Device) {
 			'Arrows or WASD select · Q/E cycle targets · F fortifies · M moves reserve · U undoes · Space ends turn · Drag to pan · Scroll to zoom · Esc opens menu'}</p>`;
 };
 
-export const dialog = function (menu: Menu, game: Game, device: Device) {
+export const dialog = function (menu: Menu, game: Game, device: Device, fullscreenLabel?: string) {
 	const won = game.result === 'won';
 	const lost = game.mission.protect.filter(id => game.infested.includes(id));
 	const end = menu === 'result';
@@ -190,6 +190,7 @@ export const dialog = function (menu: Menu, game: Game, device: Device) {
 				<button class=${end ? 'end' : ''} data-action="retry">Retry mission</button>
 				<button data-action="new">New mission</button>
 				<button data-action="history">Battle log</button>
+				${fullscreenLabel ? html`<button data-action="fullscreen">${fullscreenLabel}</button>` : ''}
 				<a href="../../">Back to Playground</a>` : ''}
 		</div>
 	</section></div>`;
