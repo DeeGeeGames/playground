@@ -26,7 +26,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/saltbound/cover.webp',
 		thumbnailAlt: 'A white salvage rig strides through the tidal flats at sunset.',
 		href: './games/saltbound/',
-		description: 'Pilot a salvage rig from the cockpit. Command your wing, refit between sorties and decide the fate of a flooded port across ten operations or an endless patrol.',
+		description: 'Pilot a salvage rig from the cockpit. Build a rescue company across five worlds, fight for Lock Nine in ten story operations or head out on endless patrol.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Mech simulation',
 	},

@@ -3,36 +3,42 @@ import {
 	Scene, Sprite, SpriteMaterial, type WebGLRenderer,
 } from 'three';
 import { createStack, ignition, lamp, type Stamp } from './rig-stack';
-import type { Gun, Sim } from './types';
+import { coatings } from './rig-paint';
+import type { Seat } from './suspension';
+import type { Gun, Livery, Sim } from './types';
 
 const steel = 0x76859b, blue = 0x374561, seam = 0x101729, iron = 0x222b42;
-const ivory = 0xeae0c7, signal = 0xee551f, lampBlue = lamp | 0x29eee0;
+const lampBlue = lamp | 0x29eee0;
+const stock = { shell: 0xeae0c7, stripe: 0xee551f, shade: blue };
 const flareColor = { rotary: 0xffab38, railgun: 0x9dbeff, shotgun: 0xff7a29, laser: 0x54ffd9, plasma: 0x99ff45 };
 
-const receiver = function (p: Stamp) {
+const receiver = function (p: Stamp, { shell, stripe, shade }: typeof stock) {
 	p(0, -2, -44, 21, 19, 35, iron, 4);
-	p(0, -2, -54, 22, 18, 8, blue, 3);
-	p(0, 0, -47, 24, 18, 14, ivory, 3);
-	p(0, 1, -51, 24, 16, 3, signal, 2);
-	p(0, 1, -37, 24, 21, 7, blue, 2);
+	p(0, -2, -54, 22, 18, 8, shade, 3);
+	p(0, 0, -47, 24, 18, 14, shell, 3);
+	p(0, 1, -51, 24, 16, 3, stripe, 2);
+	p(0, 1, -37, 24, 21, 7, shade, 2);
 	p(0, 6, -49, 12, 9, 17, iron, 2);
 	for (let i = 0; i < 4; i++) p(0, 10, -43 - 4 * i, 9, 2, 2, steel);
 	for (const s of [-1, 1]) {
-		p(10 * s, 2, -47, 6, 7, 11, blue, 1);
+		p(10 * s, 2, -47, 6, 7, 11, shade, 1);
 		p(12 * s, 2, -47, 4, 5, 9, seam, 1);
 		for (let i = 0; i < 3; i++) p(14 * s, 2, -44 - 3 * i, 1, 2, 2, lampBlue);
 		p(9 * s, -4, -56, 7, 6, 21, steel, 2);
 		p(9 * s, -4, -54, 8, 7, 9, iron, 1);
-		p(9 * s, -4, -62, 7, 7, 3, signal, 1);
+		p(9 * s, -4, -62, 7, 7, 3, stripe, 1);
 	}
 };
 
 // Separate assemblies let the breech travel in the cradle and the rotary
 // barrel turn independently of the housing.
-const barrel = function (p: Stamp, gun: Gun) {
-	p(0, 0, -59, 18, 17, 16, blue, 4);
+const barrel = function (p: Stamp, gun: Gun, finish: Livery) {
+	const company = finish !== 'standard';
+	const { shell, stripe, shade } = company ? coatings[finish] : stock;
+	p(0, 0, -59, 18, 17, 16, company ? shell : blue, 4);
 	p(0, 0, -63, 18, 17, 4, iron, 4);
-	p(0, 0, -64, 17, 16, 2, signal, 4);
+	p(0, 0, -64, 17, 16, 2, stripe, 4);
+	if (company) p(0, 0, -58, 19, 18, 2, stripe, 4);
 	const bright = lamp | flareColor[gun];
 	if (gun === 'rotary') {
 		for (const x of [-3, 3]) for (const y of [-3, 3]) {
@@ -41,32 +47,34 @@ const barrel = function (p: Stamp, gun: Gun) {
 		}
 		for (const z of [-73, -93]) {
 			p(0, 0, z, 15, 15, 6, iron, 4);
-			p(0, 0, z - 1, 16, 16, 2, blue, 4);
+			p(0, 0, z - 1, 16, 16, 2, company ? shell : blue, 4);
+			if (company) p(0, 0, z + 2, 16, 16, 1, stripe, 4);
 		}
 	} else if (gun === 'railgun') {
 		p(0, 0, -83, 8, 8, 40, steel, 2);
 		for (let i = 0; i < 5; i++) {
 			p(0, 0, -66 - i * 5, 12, 12, 3, iron, 3);
-			p(0, 0, -66 - i * 5, 13, 13, 1, i % 2 ? blue : bright, 3);
+			p(0, 0, -66 - i * 5, 13, 13, 1, i % 2 ? shade : bright, 3);
 		}
-		p(0, 0, -98, 11, 12, 13, blue, 2);
+		p(0, 0, -98, 11, 12, 13, company ? shell : blue, 2);
 		p(0, 0, -102, 12, 13, 3, iron, 2);
-		p(0, 5, -98, 3, 4, 9, signal);
+		p(0, 5, -98, 3, 4, 9, stripe);
 	} else if (gun === 'shotgun') {
 		for (const x of [-4, 4]) {
 			p(x, 0, -79, 8, 12, 31, steel, 2);
 			p(x, 0, -91, 8, 13, 9, iron, 2);
 			p(x, 0, -96, 8, 12, 4, ignition | blue, 1);
 		}
-		p(0, 0, -74, 19, 15, 17, signal, 3);
+		p(0, 0, -74, 19, 15, 17, company ? shell : stripe, 3);
+		if (company) p(0, 0, -80, 19, 15, 4, stripe, 3);
 		for (let i = 0; i < 3; i++) p(0, 6, -71 - 4 * i, 10, 4, 2, iron);
 	} else {
 		const laser = gun === 'laser';
 		p(0, 0, -78, 10, 10, 33, bright, 3);
 		for (const s of [-1, 1]) {
-			p(s * 6, 0, -81, 7, 14, laser ? 39 : 26, blue, 2);
-			p(s * 6, 0, -80, 7, 15, 21, ivory, 2);
-			p(s * 6, 0, -84, 7, 16, 4, signal, 1);
+			p(s * 6, 0, -81, 7, 14, laser ? 39 : 26, shade, 2);
+			p(s * 6, 0, -80, 7, 15, 21, shell, 2);
+			p(s * 6, 0, -84, 7, 16, 4, stripe, 1);
 			p(s * 9, 1, -77, 3, 4, 10, seam, 1);
 			p(s * 10, 1, -77, 2, 2, 7, bright);
 		}
@@ -94,7 +102,7 @@ const flareTexture = function () {
 	return texture;
 };
 
-export const createGuns = function (guns: readonly [Gun, Gun]) {
+export const createGuns = function (guns: readonly [Gun, Gun], seat: Seat, finish: Livery = 'standard') {
 	const scene = new Scene();
 	// The dashboard and weapon mounts share a fixed framing. Magnified
 	// sights move past the gun tips instead of changing the projection.
@@ -108,20 +116,23 @@ export const createGuns = function (guns: readonly [Gun, Gun]) {
 		const socket = new Group();
 		scene.add(socket);
 		const stack = createStack(1);
-		stack.attach(socket, 'cockpit-cradle', receiver);
-		const tube = stack.attach(socket, 'cockpit-' + gun, p => barrel(p, gun));
+		const key = 'cockpit-' + finish + '-';
+		stack.attach(socket, key + 'cradle', p => receiver(p, finish === 'standard' ? stock : coatings[finish]));
+		const tube = stack.attach(socket, key + gun, p => barrel(p, gun, finish));
 		const flare = new Sprite(new SpriteMaterial({
 			map: texture, blending: AdditiveBlending, color: flareColor[gun], depthWrite: false, depthTest: false,
 		}));
 		socket.add(flare);
 		let lastTime = 0;
 		const aim = function (sim: Sim, recoil: number, aspectScale: number) {
-			const travel = Math.sin(sim.gait) * Math.min(1, Math.abs(sim.player.speed) / 6);
+			const travel = Math.sin(sim.gait) * Math.min(1, Math.abs(sim.player.speed) / 10);
 			const kick = gun === 'rotary' ? 2 : gun === 'laser' ? 1 : 6;
 			const pulse = recoil ** 3;
-			socket.position.set(side * (43 + sim.zoom * 53) * Math.max(1, aspectScale) + travel,
-				(-19 + travel * side * .65 - sim.zoom * 41) / Math.min(1, aspectScale), 0);
-			socket.rotation.x = .036;
+			const sway = travel * .55 + seat.x * .095;
+			const lift = travel * side * .55 - seat.y * .088 - seat.roll * side * 28;
+			socket.position.set((side * (43 + sim.zoom * 53) + sway) * Math.max(1, aspectScale),
+				(-19 + lift - sim.zoom * 41) / Math.min(1, aspectScale), 0);
+			socket.rotation.set(.036 + pulse * kick * .002, -seat.x * .0007, -seat.roll);
 			tube.position.z = recoil * kick;
 			if (gun === 'rotary') tube.rotation.z += Math.min(.08, sim.time - lastTime) * recoil * 11;
 			lastTime = sim.time;

@@ -1,7 +1,7 @@
-export type Scene = 'menu' | 'sortie' | 'win' | 'loss' | 'ending';
+export type Scene = 'menu' | 'sortie' | 'win' | 'loss' | 'ending' | 'orbit';
 
 const themes = {
-	menu: 'long-tide', win: 'clear', loss: 'stranded', ending: 'homecoming',
+	menu: 'long-tide', win: 'clear', loss: 'stranded', ending: 'homecoming', orbit: 'lantern-line',
 } as const;
 const patrol = ['breach', 'undertow', 'bell-diver', 'lock-nine'] as const;
 type Suite = typeof patrol[number];
@@ -79,6 +79,23 @@ const mixer = function (ctx: AudioContext) {
 	const world = bus(compressor);
 	const drive = bus(world);
 	const wind = bus(world);
+	const jump = function () {
+		const start = ctx.currentTime;
+		const sweep = bus(world);
+		sweep.gain.setValueAtTime(0, start);
+		sweep.gain.linearRampToValueAtTime(.18, start + .58);
+		sweep.gain.exponentialRampToValueAtTime(.001, start + 1.85);
+		for (const ratio of [1, 1.5, 2.006]) {
+			const engine = ctx.createOscillator();
+			engine.type = 'triangle';
+			engine.frequency.setValueAtTime(43 * ratio, start);
+			engine.frequency.exponentialRampToValueAtTime(245 * ratio, start + .6);
+			engine.frequency.exponentialRampToValueAtTime(49 * ratio, start + 1.6);
+			engine.connect(sweep);
+			engine.start(start);
+			engine.stop(start + 1.9);
+		}
+	};
 	const lifetime = new AbortController();
 	const ready = new Map<string, number>();
 	let bank: AudioBuffer | undefined;
@@ -186,6 +203,7 @@ const mixer = function (ctx: AudioContext) {
 
 	return {
 		play,
+		jump,
 		change,
 		update(intensity: number, motion: number) {
 			if (!active || ctx.currentTime < nextUpdate) return;
@@ -248,6 +266,7 @@ export const createAudio = function () {
 
 	return {
 		unlock,
+		jump() { output?.jump(); },
 		locked() { return !!ctx && ctx.state !== 'running'; },
 		play(cue: Cue, pan = 0, volume = 1) {
 			if (fx && !document.hidden) output?.play(cue, pan, volume);

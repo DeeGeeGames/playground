@@ -4,17 +4,18 @@ import { type Contract } from './campaign';
 import { createRig, rigHeight } from './rigs';
 import { createGuns } from './guns';
 import { aimPoint, distance } from './field';
-import type { Frame, Gun, Position, Sim, SimEvent, Unit, Weapon } from './types';
+import { suspension } from './suspension';
+import type { Frame, Gun, Livery, Position, Sim, SimEvent, Unit, Weapon } from './types';
 
 export const sizeView = function (renderer: T.WebGLRenderer) {
 	const { clientWidth: w, clientHeight: h } = renderer.domElement;
 	const factor = Math.min(1, 880 / w, 510 / h);
 	renderer.setSize(Math.max(1, Math.round(w * factor)), Math.max(1, Math.round(h * factor)), false);
 };
-export const showroom = function (renderer: T.WebGLRenderer, frame: Frame, guns: readonly [Gun, Gun]) {
+export const showroom = function (renderer: T.WebGLRenderer, frame: Frame, guns: readonly [Gun, Gun], finish?: Livery) {
 	const scene = new T.Scene(),
 		camera = new T.PerspectiveCamera(34, 1, 0.1, 150);
-	const rig = createRig(frame, true, guns);
+	const rig = createRig(frame, true, guns, finish);
 	const sun = new T.DirectionalLight(0xffdfb7, 2.8);
 	sun.position.set(-2, 4, -3);
 	const h = rigHeight[frame];
@@ -149,8 +150,8 @@ const effects = function (scene: T.Scene) {
 		},
 	};
 };
-const unitView = function (scene: T.Scene, u: Unit) {
-	const rig = u.kind === 'tower' ? null : createRig(u.kind, u.team === 'ally');
+const unitView = function (scene: T.Scene, u: Unit, finish?: Livery) {
+	const rig = u.kind === 'tower' ? null : createRig(u.kind, u.team === 'ally', undefined, finish);
 	const tower = rig ? null : beaconTower(u.team === 'friendly');
 	const object = rig?.root ?? tower;
 	if (!object) throw new Error('Missing unit');
@@ -198,8 +199,9 @@ const unitView = function (scene: T.Scene, u: Unit) {
 export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, sim: Sim) {
 	const world = basin(site);
 	const { scene } = world;
-	const camera = new T.PerspectiveCamera(58, 1, 0.2, 1200);
-	const guns = createGuns(sim.loadout.guns);
+	const ride = suspension(sim);
+	const camera = Object.assign(new T.PerspectiveCamera(58, 1, 0.2, 1200), { seat: ride.seat });
+	const guns = createGuns(sim.loadout.guns, ride.seat, sim.loadout.livery);
 	const models = new Map<Unit, ReturnType<typeof unitView>>();
 	const fx = effects(scene);
 	const zone = new T.Mesh(new T.RingGeometry(0.96, 1, 72), new T.MeshBasicMaterial({ color: 0xffc337, side: T.DoubleSide }));
@@ -209,17 +211,16 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 		new T.MeshBasicMaterial({ color: 0xffbb45, transparent: true, opacity: 0.45, depthWrite: false })
 	);
 	scene.add(zone, beam);
-	let shake = 0,
-		left = 0,
+	let left = 0,
 		right = 0;
 	const effect = function (e: SimEvent) {
+		ride.effect(e);
 		if (e.kind === 'fire') {
 			const { weapon, from, to } = e;
 			if (e.source === sim.player) {
 				if (!e.mount) left = 1;
 				else if (e.mount === 1) right = 1;
 				const heavy = weapon === 'railgun' || weapon === 'shotgun';
-				shake = Math.max(shake, heavy ? 0.017 : 0.004);
 				if (weapon !== 'plasma' && weapon !== 'missiles') {
 					const a = new T.Vector3().copy(from),
 						b = new T.Vector3().copy(to);
@@ -231,10 +232,8 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 			const p = aimPoint(e.unit);
 			fx.emit(p, 74, 2.7, true, 0xffb128);
 			fx.emit(p, 19, 3.5, false, 0x453943);
-			shake = Math.max(shake, 0.018 / (1 + distance(sim.player, p) / 80));
 		}
 		if (e.kind === 'impact' && distance(sim.player, e.at) > 4) fx.emit(e.at, 8, e.weapon === 'plasma' ? 1.65 : 0.77, true, bolts[e.weapon]);
-		if (e.kind === 'hit' && e.unit === sim.player) shake = 0.027;
 	};
 	const draw = function (dt: number, drop: number, finish: number) {
 		const { player, eye, stage, time } = sim;
@@ -243,7 +242,7 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 			if (u === player) continue;
 			let view = models.get(u);
 			if (!view) {
-				view = unitView(scene, u);
+				view = unitView(scene, u, u.team === 'ally' ? sim.loadout.livery : undefined);
 				models.set(u, view);
 			}
 			view.draw(time, dt);
@@ -263,17 +262,17 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 		if (sim.status === 'won') camera.position.y += finish * finish * 43;
 		const collapse = sim.status === 'lost' ? Math.min(1, finish * finish * 2) : 0;
 		camera.position.y *= 1 - collapse * 0.6;
-		const kick = shake * (Math.sin(time * 83) + 0.32);
+		ride.update(dt, drop);
+		// Roll around the shot ray. Even at maximum recoil the sight stays on the hit point.
 		camera.rotation.set(
-			player.pitch + kick - drop * 0.3 - collapse * 0.24 - (sim.status === 'won' ? finish * 0.42 : 0),
+			player.pitch - drop * 0.3 - collapse * 0.24 - (sim.status === 'won' ? finish * 0.42 : 0),
 			-player.yaw,
-			shake * Math.cos(time * 112) + collapse * 0.3,
+			-ride.seat.roll * 0.56 + collapse * 0.3,
 			'YXZ'
 		);
 		camera.updateMatrixWorld();
 		renderer.render(scene, camera);
 		guns.draw(renderer, sim, left, right);
-		shake *= Math.exp(-14 * dt);
 		left = Math.max(0, left - dt * 6);
 		right = Math.max(0, right - dt * 6);
 	};

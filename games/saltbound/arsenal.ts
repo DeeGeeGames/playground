@@ -45,6 +45,11 @@ const damage = function (sim: Sim, source: Unit, unit: Unit, at: Position, amoun
 	unit.hp -= dealt;
 	if (source === sim.player) sim.damage += dealt;
 	sim.events.push({ kind: 'hit', unit, source, damage: dealt, at, section, broken });
+	if (unit === sim.player && sim.kitReady && unit.hp > 0 && unit.hp <= unit.maxHp * .35) {
+		sim.kitReady = false;
+		unit.hp += unit.maxHp * .25;
+		sim.events.push({ kind: 'repair' });
+	}
 	if (broken && section !== 'legs' && unit !== sim.player) {
 		unit.charge = 0;
 		unit.cooldown = Math.max(unit.cooldown, 2.4);
@@ -141,7 +146,8 @@ const sight = function (sim: Sim, input: Input, dt: number) {
 	sim.section = ray.target ? sectionAt(ray.target, ray.at) : 'core';
 	if (target && distance(eye, target) <= weapons.missiles.range) {
 		const locked = sim.lock >= 1;
-		sim.lock = Math.min(1, sim.lock + dt / .9);
+		const duration = sim.mission.conditions === 'storm' ? 1.26 : .9;
+		sim.lock = Math.min(1, sim.lock + dt / duration);
 		if (!locked && sim.lock >= 1) sim.events.push({ kind: 'lock' });
 	} else sim.lock = 0;
 	return target && !ray.target ? aimPoint(target) : ray.at;
@@ -199,7 +205,8 @@ const shoot = function (sim: Sim, slot: number, weapon: Weapon, from: Position, 
 export const fireControl = function (sim: Sim, input: Input, dt: number) {
 	const point = sight(sim, input, dt);
 	const frame = frames[sim.loadout.frame];
-	const cooling = 1 + sim.loadout.cooling * .14;
+	const climate = sim.mission.conditions === 'heat' ? .8 : sim.mission.conditions === 'frost' ? 1.25 : 1;
+	const cooling = (1 + sim.loadout.cooling * .14) * climate;
 	if (input.vent && sim.vent <= 0 && sim.heat > 5) {
 		sim.vent = .38 + sim.heat / (82 * cooling);
 		sim.events.push({ kind: 'vent' });

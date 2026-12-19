@@ -2,8 +2,9 @@ import { html, nothing, render, type TemplateResult } from 'lit-html';
 import type { Action } from './controls';
 import type { Input } from './types';
 import { crew } from './campaign';
+import type { CompanyPage } from './company-console';
 
-export type Page =
+export type Page = CompanyPage |
 	'title' | 'map' | 'brief' | 'bay' | 'settings' | 'guide' | 'battle' | 'pause' | 'choice' | 'report' | 'ending' | 'reset' | 'abort';
 export interface Row {
 	name: string;
@@ -16,6 +17,8 @@ export interface Display {
 	title: string;
 	rows: Row[];
 	detail?: TemplateResult;
+	ribbon?: TemplateResult;
+	footer?: string;
 	back?: () => void;
 }
 export const line = function (left: string, right: string | number) {
@@ -55,11 +58,11 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 		cursor = i;
 		row.run(direction);
 	};
-	const draw = function (page: Page, device: Input['device'], show: () => Display, notice: string, reset = false) {
-		if (reset) cursor = 0;
+	const draw = function (page: Page, device: Input['device'], show: () => Display, notice: string, focus?: number) {
+		if (focus !== undefined) cursor = focus;
 		const paint = function () {
 			current = show();
-			const { title, tag, rows, detail } = current;
+			const { title, tag, rows, detail, ribbon, footer } = current;
 			const pad = device === 'pad';
 			const hint = rows[cursor]?.dial;
 			render(
@@ -67,6 +70,7 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 				<aside>
 					<header>${tag}</header>
 					${page === 'title' ? logo : html`<h2>${title}</h2>`}
+					${ribbon ?? nothing}
 					<nav>${rows.map(
 						(row, i) => html`<button class=${cursor === i ? 'selected' : ''}
 						@pointermove=${(e: PointerEvent) => {
@@ -82,7 +86,7 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 				</aside>
 				${detail ? (page === 'bay' ? detail : html`<article>${detail}</article>`) : nothing}
 			</div>
-			<footer><b>${notice || (page === 'title' ? 'DeeGee Games   /   S–09' : 'Saltbound   /   ' + page)}</b>
+			<footer><b>${notice || footer || (page === 'title' ? 'DeeGee Games   /   S–09' : 'Saltbound   /   ' + page)}</b>
 			${
 				device === 'touch'
 					? nothing
@@ -95,7 +99,7 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 				node
 			);
 			const detailPanel = node.querySelector('article');
-			if (detailPanel && (reset || page === 'guide')) detailPanel.scrollTop = 0;
+			if (detailPanel && (focus !== undefined || page === 'guide')) detailPanel.scrollTop = 0;
 		};
 		redraw = paint;
 		paint();
@@ -114,7 +118,7 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 	return { draw, action, index: () => cursor };
 };
 
-export const instructions = function (section: number, device: Input['device']) {
+export const instructions = function (section: number, device: Input['device'], company: boolean) {
 	const pad = device === 'pad',
 		touch = device === 'touch';
 	const keys = function (p: string, k: string, t: string) {
@@ -140,6 +144,9 @@ export const instructions = function (section: number, device: Input['device']) 
 			return html`<h3>Read the fight</h3><p>Gold marks your objective. Stop inside the ring for scans, holds and extraction. A red chevron marks a hostile contact. Bright white means it’s charging a shot. Break sight behind cover.</p>
 			<p>Hit the rear for 35% extra damage. Shoot legs to slow a rig, arms to cut its fire rate. Hit a broken section for 50% extra damage. Sever an arm on the flood engine to cut its missile feed.</p>`;
 		default:
+			if (company) return html`${person(2, 'Hire me at the crew office and I’ll fly your wing. Order me to hunt your target, guard my position or follow you.')}
+				${line('Cycle order', keys('Y', 'C', 'Wing'))}
+				<p>Each contract lists a bonus goal. Stations and crew add income on every win. Spend credits on the bridge and scrap in the rig bay. Repairs are free.</p>`;
 			return html`${person(2, 'I fly your wing after the second job. Call a hunt and I’ll pick up your target. Call a guard and I’ll plant my feet. One more brings me back to you.')}
 			${line('Cycle order', keys('Y', 'C', 'Wing'))}
 			<p>Bring Ren home for one bonus scrap. Finish with over 60% core for another. Spend it in the rig bay. Repair and reload are free.</p>`;

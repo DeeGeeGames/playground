@@ -1,6 +1,6 @@
 import { Group, Object3D } from 'three';
 import { profiles } from './tactics';
-import type { Enemy, Gun } from './types';
+import type { Enemy, Gun, Livery } from './types';
 import { createStack } from './rig-stack';
 import { airframe, armament, barrel, battery, chassis, livery, rotor, sides } from './rig-paint';
 
@@ -36,12 +36,12 @@ const port = function (pivot: Group, z: number) {
 	return point;
 };
 
-export const createRig = function (kind: RigKind, player = false, guns = stockGuns(kind)) {
+export const createRig = function (kind: RigKind, player = false, guns = stockGuns(kind), finish: Livery = 'standard') {
 	const root = new Group();
 	const step = player ? 1 : 2;
 	const stack = createStack(step);
-	const paint = livery(kind, player);
-	const key = kind + (player ? '-rescue-' : '-blockade-');
+	const paint = livery(kind, player, finish);
+	const key = kind + (player ? '-rescue-' + finish + '-' : '-blockade-');
 	const muzzles: Object3D[] = [];
 	const drone = kind === 'drone', tank = kind === 'tank';
 	const link = new Group();

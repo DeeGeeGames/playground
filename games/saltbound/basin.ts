@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { farShore } from './landmarks';
-import { rng, type Contract, type Sky } from './campaign';
+import { atmosphere, overhead, skyline } from './skies';
+import { rng, type Contract } from './campaign';
 
 const palettes = {
 	amber: ['#1b425d', '#f48b62', '#ffcd84', '#fff6b6', '#604357', '#2d364a', '#ac7262', '#192f3e'],
@@ -25,8 +26,12 @@ const canvasTexture = function (w: number, h: number, paint: (c: CanvasRendering
 };
 
 // Cylindrical mural. Both the water and sky sample it, so reflections track head movement.
-const horizon = function (sky: Sky, seed: number) {
-	const [top, middle, base, sun, far, ridge] = palettes[sky];
+const palette = function ({ planet, sky }: Contract) {
+	return planet && planet !== 'brine' ? atmosphere[planet] : palettes[sky];
+};
+const horizon = function (site: Contract) {
+	const { sky, seed, planet } = site;
+	const [top, middle, base, sun, far, ridge] = palette(site);
 	const r = rng(seed);
 	return canvasTexture(3072, 560, function (c) {
 		const gradient = c.createLinearGradient(0, 165, 0, 500);
@@ -36,20 +41,22 @@ const horizon = function (sky: Sky, seed: number) {
 		c.fillStyle = gradient;
 		c.fillRect(0, 0, 3072, 560);
 		const x = 1682 + (seed % 185);
-		if (sky === 'night') {
+		if (sky === 'night' || planet === 'umbra' || planet === 'rime') {
 			c.fillStyle = '#e3eaff';
 			for (let i = 0; i < 1900; i++) c.fillRect(r() * 3072, r() * 410, 1, 1);
 		}
-		const glow = c.createRadialGradient(x, 410, 20, x, 410, 282);
+		const radius = planet === 'umbra' ? 11 : 45;
+		const glow = c.createRadialGradient(x, 410, radius === 11 ? 0 : 20, x, 410, radius === 11 ? 66 : 282);
 		glow.addColorStop(0, sun);
 		glow.addColorStop(1, sun + '00');
 		c.fillStyle = glow;
 		c.fillRect(x - 300, 0, 600, 560);
 		c.fillStyle = sun;
-		for (let j = -45; j <= 45; j++) {
-			const len = Math.floor(Math.sqrt(45 ** 2 - j * j));
+		for (let j = -radius; j <= radius; j++) {
+			const len = Math.floor(Math.sqrt(radius ** 2 - j * j));
 			c.fillRect(x - len, 410 + j, len * 2, 1);
 		}
+		if (planet) overhead(c, planet);
 		// Wrap each noise octave across the panorama seam. Terrace the
 		// density to shade long cloud banks in flat bands of pixel color.
 		const cloudField = function (cols: number, rows: number) {
@@ -72,6 +79,7 @@ const horizon = function (sky: Sky, seed: number) {
 			tufts = cloudField(137, 61);
 		const t = sky === 'night' || sky === 'storm' ? top : far;
 		const tones = ['', base + '38', t + '55', t + '88', t + 'bd'];
+		c.globalAlpha = planet === 'umbra' ? 0.12 : planet === 'rime' ? 0.42 : 1;
 		for (let y = 0; y < 340; y += 2) {
 			let start = 0,
 				previous = '';
@@ -101,6 +109,10 @@ const horizon = function (sky: Sky, seed: number) {
 			}
 		}
 		c.globalAlpha = 1;
+		if (planet && planet !== 'brine') {
+			skyline(c, planet, seed);
+			return;
+		}
 		for (let i = 0; i < 230; i++) {
 			const l = Math.floor(r() * 3072),
 				y = 446 + Math.floor(r() * 42);
@@ -163,6 +175,12 @@ export const beaconTower = function (friendly: boolean) {
 // sample separate tiles, leaving its collision dimensions untouched.
 const warehouses = function (site: Contract) {
 	const r = rng(site.seed + 133);
+	const { planet } = site;
+	const colour = planet === 'umbra' ? ['#34204a', '#534272', '#3c3463', '#373051', '#8269a5']
+		: planet === 'rime' ? ['#4b839e', '#809aba', '#4589b0', '#b9dced', '#74adae']
+		: planet === 'verdant' ? ['#d1c597', '#a5ae86', '#a6c6a8', '#c5c99c', '#d2c6a7']
+		: planet === 'cinder' ? ['#80322b', '#352b3a', '#a24d26', '#68504a', '#483c45']
+		: ['#b44b35', '#555f70', '#817467', '#416171', '#944332'];
 	const night = site.sky === 'night';
 	const tile = 192;
 	const atlas = canvasTexture(tile * 4, tile * 4, function (c) {
@@ -174,12 +192,15 @@ const warehouses = function (site: Contract) {
 			iron = '#313e51',
 			trim = '#9aa6a2',
 			chalk = '#dfd4ae';
-		const glow = night ? '#ffe878' : '#ffe8a2';
+		const glow = planet === 'umbra' ? '#ffb4ff' : planet === 'cinder' ? '#ffaf43' : night ? '#ffe878' : '#ffe8a2';
 		for (let i = 0; i < 16; i++) {
 			c.save();
 			c.translate((i % 4) * tile, Math.floor(i / 4) * tile);
-			const hull = ['#b44b35', '#555f70', '#817467', '#416171', '#944332'][i % 5] ?? iron;
-			const accent = i % 2 === 0 ? '#e6a24c' : '#d35f36';
+			c.beginPath();
+			c.rect(0, 0, tile, tile);
+			c.clip();
+			const hull = colour[i % 5] ?? iron;
+			const accent = planet === 'umbra' ? '#db88ff' : planet === 'rime' ? '#9efcfa' : i % 2 === 0 ? '#e6a24c' : '#d35f36';
 			const panel = function (x: number, y: number, w: number, h: number) {
 				rect(x, y, w, h, dark);
 				rect(x + 2, y + 1, w - 4, h - 4, iron);
@@ -192,7 +213,7 @@ const warehouses = function (site: Contract) {
 					const x = 9 + j * w;
 					const open = lit && r() > (night ? 0.13 : 0.42);
 					rect(x, y, w - 2, 9, open ? glow : '#4d5972');
-					rect(x, y, w - 2, 2, open ? '#ffa431' : '#27354a');
+					rect(x, y, w - 2, 2, open ? planet === 'umbra' ? '#8b61e5' : '#ffa431' : '#27354a');
 					rect(x, y + 9, w - 2, 2, open ? '#986142' : '#192232');
 				}
 			};
@@ -255,6 +276,62 @@ const warehouses = function (site: Contract) {
 				rect(6, 8, 180, 4, accent);
 				rect(6, 180, 180, 4, accent);
 			}
+			if (i === 15 && planet && planet !== 'brine') {
+				if (planet === 'verdant' || planet === 'rime') {
+					rect(0, 0, 192, 192, planet === 'rime' ? '#d9ecfc' : '#488441');
+					for (let j = 0; j < 400; j++) rect(Math.floor(r()*192), Math.floor(r()*192), 14, 11, j % 2 ? '#17395220' : '#ffffcb30');
+				}
+			} else if (planet === 'verdant') {
+				// Lintel stones, a stepped opening and vines growing down the joints.
+				const leaf = ['#17533f', '#28834d', '#6caf50', '#a6cf54'];
+				rect(0, 0, 192, 192, hull);
+				for (let j = 0; j < 8; j++) {
+					for (let k = -1; k < 5; k++) {
+						const x = k * 48 + 24 * (j % 2), y = j * 24;
+						rect(x, y, 47, 23, '#315846');
+						rect(x, y, 45, 20, hull);
+						rect(x, y, 45, 3, '#fff6d8');
+						rect(x, y, 46, 21, 'rgba(57,95,76,' + r() * 0.37 + ')');
+					}
+				}
+				for (let j = 0; j < 5; j++) {
+					rect(40 + j * 8, 94 - 14 * j, 112 - j * 16, 98 + 14 * j, '#576f52');
+					rect(45 + j * 8, 98 - 14 * j, 102 - j * 16, 94 + 14 * j, '#102f2a');
+				}
+				for (const x of [63, 94, 125]) rect(x, 108, 4, 84, '#5ebea7');
+				rect(0, 11, 192, 12, '#e4ddb5');
+				rect(0, 23, 192, 6, '#486456');
+				for (let x = 0; x < 192; x += 6) {
+					const length = 3 + Math.floor(8 * r() + r() ** 4 * 16);
+					for (let y = length; y > 0; y--) {
+						const left = Math.floor(x + r() * 6);
+						rect(left - 6, y * 5, 9, 6, leaf[Math.floor(r() * 2 + 1.8 - 1.6 * y / length)] ?? '#388458');
+					}
+					rect(x, 0, 6, 8, '#61933d');
+				}
+			} else if (planet === 'rime') {
+				rect(0, 0, 192, 9, '#d8fdff');
+				for (let x = 0; x < 192; x += 3) {
+					rect(x, 7, 3, Math.floor(9 * r()), '#97dbe5');
+					if (r() < 0.32) rect(x, 7, 2, Math.floor(r() * 26), '#e1f9ff');
+					rect(x, 170 + Math.floor(Math.sin(x * 0.05) * 7 + r() * 3), 3, 36, '#c1d9eb');
+				}
+			} else if (planet === 'cinder') {
+				rect(0, 119, 192, 73, '#2a2030');
+				for (let x = 0; x < 192; x += 16) {
+					for (let k = 0; k < 9; k++) rect(x + k, 119 + k, 8, 1, '#ff9e24');
+					rect(x + 4, 133, 7, 51, '#782627');
+					rect(x + 5, 139, 5, 43, '#ff5d13');
+					rect(x + 5, 149, 5, 33, '#ffbe27');
+				}
+				for (const y of [143, 159, 175]) rect(0, y, 192, 4, dark);
+			} else if (planet === 'umbra') {
+				for (const x of [9, 175]) {
+					rect(x, 9, 7, 183, '#221f4b');
+					for (let k = 0; k < 8; k++) rect(x + 2, 10 + 23 * k, 3, 17, glow);
+				}
+				rect(0, 6, 192, 4, glow);
+			}
 			c.restore();
 		}
 	});
@@ -298,12 +375,34 @@ const warehouses = function (site: Contract) {
 };
 
 export const basin = function (site: Contract) {
-	const data = palettes[site.sky];
+	const data = palette(site);
+	const clock = { value: 0 };
+	const defines = { [site.planet?.toUpperCase() ?? 'HOME']: 1 };
 	const { box, mesh } = blocks();
 	const wharf = warehouses(site);
 	farShore(site, box);
 	const shore = mesh();
+	shore.material.customProgramCacheKey = () => site.planet ?? 'home';
 	shore.material.onBeforeCompile = function (shader) {
+		shader.uniforms['time'] = clock;
+		shader.fragmentShader = '#define ' + (site.planet?.toUpperCase() ?? 'HOME') + '\nuniform float time;\n' + shader.fragmentShader.replace(
+			'#include <color_fragment>',
+			`
+			#include <color_fragment>
+			#ifdef UMBRA
+				if(diffuseColor.r>.43) totalEmissiveRadiance+=diffuseColor.rgb*(1.6+.42*sin(time*2.7));
+			#elif defined(CINDER)
+				if(diffuseColor.r>.75) totalEmissiveRadiance+=diffuseColor.rgb*(1.1+.16*sin(time*7.));
+			#elif defined(VERDANT)
+				if(diffuseColor.b>.5&&diffuseColor.g>.65) {
+					float crest=fract(vViewPosition.y*.08-time*.83);
+					totalEmissiveRadiance+=diffuseColor.rgb*(.46+.8*step(.82,crest));
+				}
+			#elif defined(BRINE)
+				if(diffuseColor.g>.86) totalEmissiveRadiance+=diffuseColor.rgb*(1.+pow(max(cos(time*1.8),0.),14.)*2.);
+			#endif
+		`
+		);
 		// A lighter veil keeps the far bank distinct from the painted skyline.
 		shader.vertexShader = shader.vertexShader.replace(
 			'#include <fog_vertex>',
@@ -345,11 +444,11 @@ export const basin = function (site: Contract) {
 	const light = new T.DirectionalLight(night ? 0xd6e7ff : 0xffecd4, night ? 1.2 : 2.2);
 	light.position.set(-250, 320, 140);
 	scene.add(wharf.mesh, shore, light, new T.HemisphereLight(night ? 0xb6cdff : 0xfff7ee, 0xb991a6, night ? 1.3 : 1.7));
-	const panorama = horizon(site.sky, site.seed);
-	const clock = { value: 0 };
+	const panorama = horizon(site);
 	const sky = new T.Mesh(
 		new T.BoxGeometry(2, 2, 2),
 		new T.ShaderMaterial({
+			defines,
 			uniforms: {
 				sky: { value: panorama },
 				map: { value: map },
@@ -390,19 +489,50 @@ export const basin = function (site: Contract) {
 					float range=-cameraPosition.y/dir.y;
 					vec2 p=cameraPosition.xz+dir.xz*range;
 					float grain=hash(floor(p*2.5));
-					float rip=noise(p*vec2(.49,2.5)+time*.72)+grain*.38;
-					vec3 reflection=texture2D(sky,vec2(u+.014*(rip-.7),v+.08*(rip-.7))).rgb;
 					float grit=noise(p*.086)+noise(p*.53)*.25;
 					float wet=step(grit+grain*.14,.77);
 					vec3 mud=mix(sea,haze,.28+.36*floor(grit*6.)/6.+.1*grain);
 					float shadow=texture2D(map,.5+p*vec2(1,-1)/(2.*size)).r;
-					rgb=mix(mud, mix(sea,reflection,.36+.31*rip)*(.7+step(1.,rip)*.56),wet);
+					#if defined(CINDER)
+						float fissure=abs(grit-.57);
+						float pulse=.5+.5*sin(time*2.3+noise(p*.17)*7.);
+						vec3 basalt=mix(sea,vec3(.49,.21,.15),.12+.13*floor(grit*5.)+.12*grain);
+						vec3 magma=mix(vec3(.96,.17,.03),vec3(1.,.85,.24),step(fissure,.025)*(.54+.4*pulse));
+						rgb=mix(basalt,magma,1.-smoothstep(.034,.09,fissure));
+					#elif defined(RIME)
+						vec3 ice=mix(vec3(.22,.53,.66),vec3(.82,.94,1.),.18+.11*floor(grit*6.)+.1*grain);
+						float crack=abs(noise(p*.09)+noise(p*.44)*.12-.51);
+						rgb=mix(ice,rgb,.27*wet);
+						if(crack<.017) rgb=mix(rgb,sea,.61);
+						if(crack>=.017&&crack<.031) rgb=vec3(.82,1.,1.);
+					#elif defined(UMBRA)
+						float ridge=abs(grit-.59);
+						vec3 dust=mix(sea,haze,.1+.15*floor(grit*4.)+.15*grain);
+						vec3 sparks=vec3(.65,.39,1.)*(.69+.31*sin(time*1.7+grain*70.));
+						rgb=mix(dust,sparks,step(ridge,.045)*step(.38,grain));
+					#else
+						float rip=noise(p*vec2(.49,2.5)+time*.72)+grain*.38;
+						vec3 reflection=texture2D(sky,vec2(u+.014*(rip-.7),v+.08*(rip-.7))).rgb;
+						#ifdef VERDANT
+							mud=mix(vec3(.05,.29,.18),vec3(.64,.82,.27),.09*floor(grit*5.)+.38*grain);
+							wet=step(grit+grain*.14,.57);
+						#endif
+						rgb=mix(mud, mix(sea,reflection,.36+.31*rip)*(.7+step(1.,rip)*.56),wet);
+					#endif
 					float road=abs(mod(p.x+51.,102.)-51.);
 					if(road<10.){
 						float tile=hash(floor(p/4.));
 						vec3 concrete=mix(sea,haze,.2+.2*grain+.16*tile);
 						if(min(abs(mod(p.y,4.)),abs(mod(p.x,4.)))<.08) concrete*=.68;
-						if((abs(road-8.7)<.26||road<.21&&mod(p.y,8.)<4.)&&grain>.17) concrete=vec3(.98,.64,.27);
+						#if defined(VERDANT)
+							concrete=mix(vec3(.43,.45,.3),vec3(.82,.8,.61),tile*.54+.25*grain)*(.77+.23*step(.13,mod(p.y,4.)));
+							wet=step(.4,noise(p*.16));
+							if(abs(road-7.)<.45) concrete*=.53;
+						#elif defined(UMBRA)
+							if(abs(road-8.7)<.25&&mod(p.y,12.)<10.) concrete=vec3(.8,.53,1.);
+						#else
+							if((abs(road-8.7)<.26||road<.21&&mod(p.y,8.)<4.)&&grain>.17) concrete=vec3(.98,.64,.27);
+						#endif
 						rgb=mix(concrete,rgb,.14+wet*.27);
 					}
 					rgb*=mix(vec3(.41,.56,.72),vec3(1.),shadow);
@@ -418,6 +548,8 @@ export const basin = function (site: Contract) {
 	sky.frustumCulled = false;
 	sky.renderOrder = -1;
 	scene.add(sky);
+	const drift = floatingDebris(site, clock);
+	if (drift) scene.add(drift);
 	return {
 		scene,
 		clock,
@@ -430,6 +562,54 @@ export const basin = function (site: Contract) {
 			sky.geometry.dispose();
 			sky.material.dispose();
 			map.dispose();
+			drift?.geometry.dispose();
+			drift?.material.dispose();
 		},
 	};
+};
+
+// A small, world-anchored volume wrapped around the pilot. Ash, snow,
+// blossom and electrostatic dust all use the same single point batch.
+const floatingDebris = function ({ planet, seed }: Contract, time: { value: number }) {
+	if (!planet || planet === 'brine') return;
+	const r = rng(seed + 914);
+	const tones = {
+		cinder: [620, 0xff9b31, 4.5, 1.8],
+		rime: [1300, 0xf9ffff, -6.2, -4],
+		verdant: [470, 0xffd78e, -1.3, 2.5],
+		umbra: [350, 0xe8a2ff, .7, -.33],
+	} as const;
+	const [amount, tint, rise, wind] = tones[planet];
+	const geometry = new T.BufferGeometry();
+	geometry.setAttribute('position', new T.BufferAttribute(Float32Array.from({ length: amount * 3 }, r), 3));
+	const material = new T.ShaderMaterial({
+		transparent: true,
+		depthWrite: false,
+		uniforms: { time, tint: { value: new T.Color(tint) }, flow: { value: new T.Vector2(wind, rise) } },
+		vertexShader: `
+			uniform float time;
+			uniform vec2 flow;
+			varying float brightness;
+			void main() {
+				vec3 p=position*vec3(96.,50.,96.);
+				p.xy+=flow*time*(.7+.5*position.z);
+				p.x+=sin(p.z+time*1.5)*.9;
+				p.xz=mod(p.xz-cameraPosition.xz+48.,96.)-48.;
+				p.y=mod(p.y,50.)-cameraPosition.y;
+				float dist=length(p);
+				brightness=smoothstep(.5,3.,dist)*(1.-smoothstep(25.,48.,dist))*(.7+.24*sin(time*3.+position.y*20.));
+				gl_PointSize=clamp(1.5*projectionMatrix[1][1]*17./max(1.,dist),1.,3.);
+				gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*p,1.);
+			}`,
+		fragmentShader: `
+			uniform vec3 tint;
+			varying float brightness;
+			void main(){
+				gl_FragColor=vec4(tint,brightness);
+				#include <colorspace_fragment>
+			}`,
+	});
+	const drift = new T.Points(geometry, material);
+	drift.frustumCulled = false;
+	return drift;
 };

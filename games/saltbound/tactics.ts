@@ -81,7 +81,7 @@ const attack = function (sim: Sim, unit: Unit, target: Unit) {
 		y: target.y + target.height * (.18 + random(sim) * .63),
 		z: intercept.z + error * (random(sim) * 2 - 1) };
 	const tubes = salvo ? 3 : 1;
-	const damage = allied ? 28 : profile.damage * (salvo ? 1.32 : 1);
+	const damage = allied ? (sim.loadout.wingVeteran ? 35 : 28) : profile.damage * (salvo ? 1.32 : 1);
 	for (let i = 0; i < tubes; i++) {
 		launch(sim, unit, from, to, weapon, speed, damage / tubes, salvo ? target : null, i - 1);
 	}
