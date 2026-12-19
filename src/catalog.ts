@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Sunderlight',
+		thumbnail: './games/sunderlight/cover.webp',
+		thumbnailAlt: 'Asha gathers blue fire above the flooded temples under an eclipse.',
+		href: './games/sunderlight/',
+		description: 'Outfly five sun guardians, break their chains in beam clashes and decide how much life to burn for a new dawn.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Aerial duels',
+		status: 'Full game',
+	},
+	{
 		title: 'Saltbound',
 		thumbnail: './games/saltbound/cover.webp',
 		thumbnailAlt: 'A white salvage rig strides through the tidal flats at sunset.',

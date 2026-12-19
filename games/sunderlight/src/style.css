@@ -1,0 +1,195 @@
+@font-face {font-family: Sun; src: url('../fonts/barlow-condensed-latin-700.woff2')}
+@font-face {font-family: Text; src: url('../fonts/barlow-latin-600.woff2')}
+:root {
+	--gold: #ffd58b;
+	--ivory: #fff6de;
+	--aqua: #82faff;
+	--ink: #051320;
+	--u: min(1vh, .68vw);
+	--edge: max(4vw, env(safe-area-inset-left));
+}
+* {box-sizing: border-box; user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent}
+body {margin: 0; color: var(--ivory); background: var(--ink); font: calc(2.65 * var(--u))/1.35 Text,sans-serif; overflow: hidden}
+button, a {
+	padding: 0; color: inherit; border: 0; font: inherit; text-decoration: none; background: none;
+	cursor: pointer; -webkit-appearance: none; appearance: none; outline: none;
+}
+button:active {transform: translateY(1px)}
+#game, #art, canvas, #shade, #ui, .hud {position: absolute; inset: 0; height: 100%; width: 100%; overflow: hidden}
+#art {background: center center / cover no-repeat}
+#sparks, #shade {pointer-events: none}
+#shade {background: linear-gradient(90deg, #030e1cf8 0%, #030e1cda 37%, #030e1c77 55%, transparent 78%), linear-gradient(0deg,#030612cc, transparent 20%)}
+[data-page=title] #shade {background: linear-gradient(90deg, #03102065, #03102024 36%,transparent 58%),linear-gradient(0deg,#030915ed, transparent 24%)}
+[data-page=battle] #shade {background: radial-gradient(ellipse closest-side,transparent 75%,#0818310a 98%,#02081c73 167%)}
+:is([data-page=pause],[data-page=guide],[data-page=options]) #shade {background: linear-gradient(90deg,#040f1dea 0% 40%,#06142177 76%),#04112042}
+[data-page=credits] #art, [data-page=ending] #art {background-position: 75% 50%}
+header, footer {position: absolute; display: flex; align-items: center; left: var(--edge); right: var(--edge); z-index: 3}
+header {top: max(env(safe-area-inset-top),4vh); justify-content: space-between}
+header a, header button {display:flex; align-items:center; gap: .55em; font: 2.4vh Sun; letter-spacing: .09em; text-transform: uppercase; text-shadow: 0 2px 3px #050e20}
+header a span {font: 1.75em/.5 Text; color: var(--gold); transform: translateY(-.07em)}
+header svg {width: max(26px, 4.4vh); stroke: currentColor; fill: none; stroke-width: 2; filter: drop-shadow(0px 2px 4px #031021)}
+header :is(a,button):hover, footer button:hover {color: var(--gold)}
+footer {gap: 1.6em; bottom: max(env(safe-area-inset-bottom),4vh); font: max(13px,2.38vh) Sun; letter-spacing: .06em; text-transform: uppercase}
+footer span, footer button {display: flex; align-items: center; gap: .55em; text-transform: inherit; letter-spacing: inherit}
+kbd {font: inherit; letter-spacing: .025em; min-width: 1.6em; line-height: 1.23; padding: .05em .33em .13em; text-align: center; border-radius: .2em; border: .08em solid; color: var(--gold)}
+[data-device=pad] kbd {border-radius: 1em}
+section {position: absolute; left: 7.3vw; top: 47%; transform: translateY(-50%); width: 43vw}
+.title {left: 5.3vw; width: min(44vw, 82vh); top: 46.8%}
+h1 {margin: 0 0 5.3vh; line-height: 0}
+h1 img {width: 100%; filter: drop-shadow(0 .4vh .7vh #061321)}
+nav {display: flex; flex-direction: column; width: min(100%, 53vh); gap: .45vh; margin-top: 3.1vh}
+.title nav {width: 76%; margin: 0 0 0 6%}
+nav button {
+	display: flex; align-items: center; padding: 0 .54em 0 .8em; gap: .66em; position: relative;
+	isolation: isolate;
+	text-align: left; text-transform: uppercase; font: calc(var(--u) * 3.45) Sun;
+	letter-spacing: .065em; line-height: 1; text-shadow: .05em .08em .15em #071424;
+	height: calc(6.5 * var(--u)); transition: padding .14s, color .12s;
+}
+.title nav button {font-size: calc(3.66 * var(--u)); height: calc(7.15 * var(--u))}
+nav button::before, nav button::after {content: ''; position: absolute; inset: 0; z-index: -1}
+nav button::before {
+	background: linear-gradient(98deg,#071523ba, #091b2a77 65%,transparent);
+	clip-path: polygon(1% 0,100% 0,96% 100%,0 100%,2.5% 50%);
+}
+nav button svg {width: .73em; fill: var(--gold); transition: transform .2s; overflow: visible; flex-shrink: 0}
+nav circle {fill: none; stroke: currentColor; stroke-width: 1.1}
+nav button b {margin-left: auto; font-size: .81em; font-weight: 400; white-space: pre}
+nav .chosen {padding-left: 1.35em; color: #1b1b28; text-shadow: none}
+nav .chosen svg {fill: #ae3c21; transform: scale(1.24) rotate(90deg)}
+nav .chosen::before {background: linear-gradient(100deg,#ffbf59,#fff2c5 40%,#ffcd75 82%,#f89f42c9 98%); clip-path: polygon(2% 0,100% 0,98% 14%,100% 16%,96% 80%,98% 79%,95% 100%,0 100%,2.5% 50%)}
+nav .chosen::after {border-block: .1vh solid #fff7c299; top: 6%; bottom: 6%; left: -2%; right: 3%}
+nav .chosen b {padding-right: .82em}
+h2,h3,p,blockquote {margin: 0}
+.kicker,.tip,h3 {font: calc(2.7 * var(--u)) Sun; color: var(--gold); text-transform: uppercase; letter-spacing: .12em}
+.kicker {display:flex; align-items:center; gap: .65em}
+.kicker::after {content:''; width: 6em; height: 1px; background: linear-gradient(90deg,var(--gold),transparent)}
+h2 {font: calc(8.1 * var(--u))/.99 Sun; letter-spacing: .012em; margin: 1.05vh 0 1.6vh; text-transform: uppercase; text-shadow: 0 .2vh .6vh #05121e}
+h3 {color: var(--aqua); font-size: 1.35em}
+p, blockquote, .tip {margin-top: 2.3vh; max-width: 43em; text-shadow: 0 .14em .33em #000}
+blockquote {border-left: .14em solid var(--gold); padding: .16em 0 .16em 1.1em; color: var(--gold)}
+blockquote p:first-child {margin-top: 0}
+blockquote strong {color: var(--ivory)}
+.tip {font-size: 1em; letter-spacing: .04em; color: var(--aqua)}
+.guide {margin-top: 2.4vh; display: grid; gap: .95vh}
+.guide div {display: grid; grid-template-columns: 4.1em 1fr; align-items: center; gap: 1em}
+.guide kbd {font: 1em Sun; text-transform: uppercase}
+[data-page=guide] section {width: 56vw; font-size: calc(var(--u) * 2.55)}
+[data-page=guide] p {color: var(--gold)}
+[data-page=options] nav, [data-page=archive] nav {width:min(100%,60vh)}
+.stats {display: flex; gap: 1.5em; margin-block: 4vh; color: var(--aqua); font: 1em Sun; text-transform:uppercase; white-space: nowrap}
+.stats b {display: block; font-size: 1.6em; color: var(--ivory)}
+#status,#error {position: absolute; bottom: 3vh; right: 4vw; background: #03142de6; padding: .4em 1em; max-width: 60%; font-size: max(12px, 2vh); pointer-events: none}
+#status:empty {display: none}
+.hud {
+	background: linear-gradient(180deg, #040f23b8, transparent 22%, transparent 75%, #040d2180);
+	color: #fff; font: calc(3 * var(--u)) Sun; text-shadow: .02em .08em .14em #000; text-transform: uppercase;
+}
+.critical {box-shadow: inset 0 0 12vh #f21a33ad}
+.vitals {position: absolute; left: var(--edge); right: var(--edge); top: 4.5%; display: flex; justify-content: space-between}
+.fighter {width: 40%; letter-spacing: .05em}
+.row, .reserve {display: flex; align-items: center; justify-content: space-between}
+.row {font-size: 1.24em; margin-bottom: .15em}
+.row b {font-size: .87em; color: var(--ivory); letter-spacing: .04em}
+.rival .row b {font-size: .69em; color: var(--gold)}
+.bar,.line {position:relative; background:#081325df; height: 1em; border: .12em solid #0f1828; transform: skewX(-23deg); box-shadow: 0 0 0 1px #ffe9b5aa, 0 .14em .15em #020c2188}
+.bar i,.line i,.warning i {display: block; height: 100%; background: linear-gradient(0deg,#099ed5,#69ffff 68%,#e7ffff); transform-origin: left}
+.rival .bar {transform: skewX(23deg)}
+.rival .bar i {transform-origin: right; background: linear-gradient(0deg, #df3320,#ff8150 70%,#fff6ad)}
+.reserve {font-size:.8em; gap:.55em; width:80%; margin-top:.45em}
+.reserve .bar {height:.65em; flex:1}
+.reserve .bar i {background: var(--gold)}
+.reserve .bar::after {content:''; position:absolute; left:18%; width:2px; background:white; inset-block: -35%; box-shadow:0 0 3px black}
+.rival .reserve {margin-left:auto}
+.rival .reserve .bar::after {display: none}
+.clock {display:flex; flex-direction: column; align-items:center; gap:.22em; font:inherit; text-shadow:inherit; width:12%}
+.clock i {border: 1px solid #fff1c387; padding:.25em .66em; font: .79em Text; border-radius: 3px; background:#08172987}
+.warning,.front,.prompt {position:absolute; left:50%; transform: translateX(-50%); text-align: center}
+.warning {top:20%; padding: .32em 2em .42em; background: linear-gradient(90deg, transparent,#6a1425ed 17% 83%,transparent); white-space: nowrap; letter-spacing:.05em}
+.warning.sun {background: linear-gradient(90deg, transparent,#173b50f7 17% 83%,transparent); color:var(--gold)}
+.warning i {position:absolute; bottom:0; left:10%; width:80%; height:.1em; background: #fff}
+.front {top:21%; display:flex; align-items:center; gap: .7em; color:var(--aqua); font-size:1.3em}
+.front strong:last-child {color:var(--gold)}
+.line {width:33vw; height:.36em; background:#ff6236}
+.line i {border-right:3px solid #fff}
+.prompt {bottom:6%; display:grid; justify-items:center; gap:.1em; min-width: 70%; letter-spacing:.042em; line-height:1.08}
+.prompt strong {font-size:1.34em; color:var(--gold)}
+.prompt span, .prompt b, .prompt strong {background:linear-gradient(90deg,transparent,#081322ca 12% 88%,transparent); padding:.16em 1.7em; white-space:pre}
+.prompt :empty {display:none}
+.prompt b {color:#ffac83}
+#touch {display:none}
+[data-device=touch][data-page=battle] #touch {display:block}
+#touch button {position:absolute; bottom:5%; right:4vw; width:13vh; height:13vh; border: 1.5px solid #fff9; border-radius: 50%; color: white; background:#07172fbf; font: 2.95vh Sun; text-transform:uppercase}
+#touch button.held {background:#139bb5aa; border-color:white}
+#touch #stick {width:31vh; height:31vh; left:6vw; bottom:8%; background:#0923414d}
+#stick i {position:absolute; inset:29%; border:1px solid #bdffff; border-radius:50%; background:#9dfcff66}
+#stick.held i {transform:translate(calc(var(--x) * 2.4),calc(var(--y) * 2.4))}
+#touch [data-touch=focus] {left:calc(6vw + 31vh); bottom:6%}
+#touch [data-touch=beam] {bottom:20%; width:16vh; height:16vh; background:#006e8cad; border-color:var(--aqua)}
+#touch [data-touch=rise] {right:calc(4vw + 15vh)}
+#touch [data-touch=quick] {right:calc(4vw + 18vh); bottom:21%}
+#touch [data-touch=assault] {right:calc(4vw + 15vh); bottom:37%}
+#touch [data-touch=burn] {bottom:39%; color:var(--gold)}
+[data-device=touch] .prompt {font-size: .86em}
+@media(max-aspect-ratio: 6/5) {
+	:root {--u: min(.88vh, 1.27vw)}
+	section, [data-page=guide] section {width:85vw; left:7.5vw}
+	.title {width:84vw; top:51%}
+	.title nav {width:83%}
+	#art {background-position: 72% center}
+	#shade, [data-page=title] #shade {background:linear-gradient(0deg,#031020f5 3%,#03102095 62%,transparent 93%)}
+	[data-page=title] #shade {background:linear-gradient(0deg,#031020e8 3%,#03102079 55%,transparent)}
+	[data-page=story] section, [data-page=victory] section, [data-page=defeat] section {top:auto; bottom:11%; transform:none}
+	[data-page=guide] section {font-size:min(2.5vh,3.78vw)}
+	.stats {gap: 1em}
+	.hud {font-size: 3.55vw}
+	.vitals {top:6%}
+	.fighter {width:42%}
+	.reserve {width:98%}
+	.warning {top:18%}
+	.prompt {bottom:39%; font-size:.94em}
+	.prompt span {white-space:pre-wrap; max-width: 94vw}
+	.locked .prompt {bottom: 26%}
+	.front {top:26%}
+	#touch button {width:15vw; height:15vw; font-size:3.3vw}
+	#touch #stick {bottom:7%; left:4vw; width:34vw; height:34vw}
+	#touch [data-touch=focus] {left:17vw; bottom:calc(7% + 37vw)}
+	#touch [data-touch=beam] {bottom:calc(5% + 17vw); width:19vw; height:19vw}
+	#touch [data-touch=rise] {right:22vw}
+	#touch [data-touch=quick] {right:26vw; bottom:calc(5% + 19vw)}
+	#touch [data-touch=assault] {right:23vw; bottom:calc(5% + 37vw)}
+	#touch [data-touch=burn] {bottom:calc(5% + 38vw)}
+}
+@media(max-height:540px) and (orientation:landscape) {
+	:root {--u:1.06vh}
+	section {width:48vw}
+	.panel {font-size: 3.18vh}
+	[data-page=guide] section {width:74vw; font-size:2.9vh}
+	.panel nav {margin-top:1.6vh}
+	.title nav {width:92%}
+	footer {bottom:2.5vh; font-size:3vh}
+	.hud {font-size:3.64vh}
+	.vitals {top:2.9%}
+	.warning {top:22%}
+}
+[data-page=fall] #shade {
+	background: linear-gradient(#0a101d 0 8%, transparent 8% 92%, #0a101d 92%);
+	animation: finish 1s ease-out forwards;
+}
+@keyframes finish {
+	0% {background-color: #fff9d9}
+	23%,78% {background-color: transparent}
+	100% {background-color: #040e1ae6}
+}
+[data-page=battle]:has(.locked) #touch button:not([data-touch=focus],[data-touch=burn]) {visibility:hidden}
+[data-page=battle]:has(.locked) #touch [data-touch=burn] {bottom:6%}
+@media (orientation:landscape) {
+	[data-page=battle]:has(.locked) #touch [data-touch=focus] {left:4vw}
+}
+[data-page=options] .tip {min-height: 1.35em}
+[data-page=archive] nav button {height: calc(5.9 * var(--u))}
+[data-page=title] .title {animation: reveal .48s ease-out both}
+@keyframes reveal {
+	from {opacity: 0; transform: translate(-1.2vw,-50%)}
+	to {opacity: 1; transform: translate(0,-50%)}
+}
