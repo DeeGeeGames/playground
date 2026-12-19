@@ -1,3 +1,5 @@
+import { slash, type StrikeFrame } from './slashes';
+
 export interface KnightPose {
 	time: number;
 	cloth: 'none' | 'red' | 'teal';
@@ -5,6 +7,7 @@ export interface KnightPose {
 	move: number;
 	swing: number;
 	combo: number;
+	chain: number;
 	guard: number;
 	parry: number;
 	hurt: number;
@@ -179,13 +182,13 @@ const surface = function(width: number, height: number) {
 	return canvas.getContext('2d');
 };
 
-const clothMotion = function(ctx: CanvasRenderingContext2D, c: typeof scarlet, t: number, speed: number) {
+const clothMotion = function(ctx: CanvasRenderingContext2D, c: typeof scarlet, t: number, speed: number, floor: number) {
 	// Two hems travel out of phase so the underside shows as the cape lifts.
 	for (let i = 0; i < 42; i++) {
 		const f = i / 42;
 		const wave = sin(10 * f - 4 * t);
 		const top = round(f * (4 + 4 * wave - 7 * speed));
-		const end = round(13 + f * (6 - 12 * speed + 4 * sin(10 * f - 4 * t + 1.8)));
+		const end = Math.min(floor, round(13 + f * (6 - 12 * speed + 4 * sin(10 * f - 4 * t + 1.8))));
 		const seam = round(top + (end - top) * (.48 + .2 * wave));
 		const x = -i - 4;
 		const band = function(y: number, bottom: number, color: string) {
@@ -212,14 +215,25 @@ const clothMotion = function(ctx: CanvasRenderingContext2D, c: typeof scarlet, t
 	}
 };
 
-const drawLeg = function(ctx: CanvasRenderingContext2D, colors: Palette, side: number, phase: number, move: number, plated: boolean, kneel: number) {
-	const x = round(side * (6 * (1 - Math.abs(move)) + 9 * sin(phase) * move) + kneel * 3);
-	const y = -round(Math.max(0, Math.cos(phase) * side) * Math.abs(move) * 5);
-	const kneeX = round((x + side * 4) * .5 + 2 + kneel * 3);
-	const kneeY = round(-10 + y * .5 + kneel * 7);
-	for (let row = -15; row < y; row++) {
+const drawLeg = function(ctx: CanvasRenderingContext2D, colors: Palette, side: number, phase: number, move: number, plated: boolean, kneel: number, cut: StrikeFrame) {
+	const plant = smooth(cut.at / .2) * (1 - smooth((cut.at - .63) / .37));
+	const stride = move * (1 - plant);
+	// Both armor speeds cover about 31 pixels per moving attack. Roll the
+	// weight from the trailing boot to the lead boot as the body passes it.
+	const travel = 50 * move * plant;
+	const catchUp = smooth((cut.at - .37) / .33);
+	const step = side > 0 ? .37 - Math.max(.3, cut.at) : .21 - cut.at + .59 * catchUp;
+	const lift = side < 0 ? 5 * Math.abs(move) * sin(Math.PI * catchUp) : 0;
+	const x = round(side * (6 * (1 - Math.abs(stride)) + 9 * sin(phase) * stride) + kneel * 3
+		+ (side > 0 ? cut.foot[0] : -plant * 2) + step * travel);
+	const y = round((side > 0 ? cut.foot[1] : 0) - lift - Math.max(0, Math.cos(phase) * side) * Math.abs(stride) * 5);
+	const hip = side * 4 + cut.chest[0] * .7;
+	const kneeX = round((x + hip) * .5 + 2 + kneel * 3 + Math.max(0, cut.chest[1]) * .65);
+	const kneeY = round(-10 + y * .5 + kneel * 7 + cut.chest[1] * .42);
+	const hipY = -15 + round(Math.min(0, cut.chest[1]));
+	for (let row = hipY; row < y; row++) {
 		const shift = row < kneeY
-			? (side * 4 - kneeX) * (kneeY - row) / (15 + kneeY)
+			? (hip - kneeX) * (kneeY - row) / (kneeY - hipY)
 			: (x - kneeX) * (row - kneeY) / (y - kneeY);
 		const shin = kneeX + round(shift);
 		ctx.fillStyle = steel[0];
@@ -239,7 +253,7 @@ const drawLeg = function(ctx: CanvasRenderingContext2D, colors: Palette, side: n
 	]);
 };
 
-const drawHead = function(ctx: CanvasRenderingContext2D, pose: KnightPose, colors: Palette) {
+const drawHead = function(ctx: CanvasRenderingContext2D, pose: KnightPose, colors: Palette, lift: number) {
 	const { time, armor, dead } = pose;
 	const plated = armor !== 'none';
 	if (plated) {
@@ -250,7 +264,7 @@ const drawHead = function(ctx: CanvasRenderingContext2D, pose: KnightPose, color
 				const color = colors[row.charAt(j)];
 				if (!color) continue;
 				const f = (23 - j) / 23;
-				const offset = round(f * (3 * sin(4.5 * time - 6 * f) - 6 * Math.abs(pose.move)));
+				const offset = round(f * (3 * sin(4.5 * time - 6 * f) - 6 * Math.max(lift, Math.abs(pose.move))));
 				ctx.fillStyle = color;
 				ctx.fillRect(j - 25, i - 25 + offset, 1, 1);
 			}
@@ -269,58 +283,77 @@ const drawHead = function(ctx: CanvasRenderingContext2D, pose: KnightPose, color
 	stamp(ctx, colors, x, y, shut ? [' ', eyes] : [eyes, plated ? 'e  e' : 'e   e', eyes]);
 };
 
-let sword: CanvasRenderingContext2D | null = null;
-const drawWeapon = function(ctx: CanvasRenderingContext2D, pose: KnightPose, colors: Palette, lift: number, cut: number, extend: number) {
-	const { combo, time, guard, parry, swing, dead } = pose;
-	const up = combo === 1;
+const trail = function(ctx: CanvasRenderingContext2D, pose: KnightPose) {
+	const { combo, swing } = pose;
 	const heavy = combo === 2;
-	const ready = .56 + .04 * sin(time * 2.4) - guard * 1.8 - parry * .3 * (1 - lift) - .56 * smooth(dead / .66);
-	const raised = up ? .36 : heavy ? -2.15 : -1.65;
-	const through = up ? -1.58 : .42;
-	const angle = ready + (raised - ready) * lift + (through - raised) * cut;
-	const x = round(13 + extend * 5 - 4 * (lift - cut) - guard * 6);
-	const y = round(7 - (up ? 2 : 9) * (lift - cut) - 4 * cut + dead * 4);
-	stamp(ctx, colors, 5, 2, [' 0000', '945678', '934458', ' 02348', '  0bc0']);
-	ctx.fillStyle = steel[0];
-	ctx.fillRect(8, y - 2, Math.max(4, x - 6), 5);
-	ctx.fillRect(8, Math.min(y, 6), 5, Math.abs(y - 6));
-	ctx.fillStyle = steel[4];
-	ctx.fillRect(9, y - 1, Math.max(2, x - 9), 2);
+	const start = heavy ? .235 : combo === 1 ? .24 : .25;
+	const finish = heavy ? .43 : combo === 1 ? .51 : .45;
+	if (swing <= start || swing >= finish + .17) return;
+	const end = Math.min(finish, swing);
+	const begin = Math.max(start, swing - (heavy ? .23 : .2));
+	const points = Array.from({ length: 17 }, (_, i) => slash(combo, begin + (end - begin) * i / 16));
+	const band = function(width: number, color: string) {
+		ctx.beginPath();
+		for (const { tip } of points) ctx.lineTo(tip[0], tip[1]);
+		for (let i = points.length - 1; i >= 0; i--) {
+			const p = points[i];
+			if (!p) continue;
+			const f = width * sin(Math.PI * .62 * i / 16);
+			const [x, y] = p.tip;
+			if (combo === 0) ctx.lineTo(x - f * 24, y + f * (10 - 21 * smooth((p.at - .31) / .1)));
+			else ctx.lineTo(x + (p.hand[0] - x) * f, y + (p.hand[1] - y) * f);
+		}
+		ctx.fillStyle = color;
+		ctx.fill();
+	};
+	ctx.save();
+	ctx.globalAlpha = smooth((swing - start) / .065) * (1 - smooth((swing - finish) / .17));
+	band(.65, heavy ? '#ff792a75' : '#377bf078');
+	band(.22, heavy ? '#ffc64eec' : '#65eafaeb');
+	band(.083, '#fffde4');
+	ctx.restore();
+};
+
+let sword: CanvasRenderingContext2D | null = null;
+const drawWeapon = function(ctx: CanvasRenderingContext2D, pose: KnightPose, colors: Palette, cut: StrikeFrame) {
+	const { time, guard, parry, dead } = pose;
+	const x = round(cut.hand[0] - cut.chest[0] - guard * 6);
+	const y = round(cut.hand[1] - cut.chest[1] + 27 + dead * 4);
+	const vx = cut.tip[0] - cut.hand[0];
+	const vy = cut.tip[1] - cut.hand[1];
+	const sway = .04 * sin(time * 2.4) - guard * 1.8 - parry * .3 - .56 * smooth(dead / .66);
+	const angle = Math.atan2(vy, vx) + sway * (1 - smooth(cut.at / .1) + smooth((cut.at - .82) / .18));
+	const length = Math.hypot(vx, vy);
+	// The elbow folds on the draw and opens as the shoulder comes forward.
+	const elbowX = round((5 + x) / 2 - Math.max(0, 5 - Math.abs(x - 5) * .4));
+	const elbowY = round((4 + y) / 2 + Math.max(0, 6 - Math.hypot(x - 5, y - 4) * .45));
+	const arm = function(ax: number, ay: number, bx: number, by: number) {
+		const steps = Math.max(1, Math.abs(ax - bx), Math.abs(ay - by));
+		// Paint the entire outline before laying down metal across it.
+		for (const [color, radius, height] of [[steel[0], 3, 7], [steel[3], 2, 5], [steel[6], 2, 2]] as const) {
+			ctx.fillStyle = color;
+			for (let i = 0; i <= steps; i++) {
+				const u = round(ax + (bx - ax) * i / steps);
+				const v = round(ay + (by - ay) * i / steps);
+				ctx.fillRect(u - radius, v - radius, radius * 2, height);
+			}
+		}
+	};
+	arm(6, 4, elbowX, elbowY);
+	arm(elbowX, elbowY, x, y);
+	stamp(ctx, colors, 4, 1, [' 00000', '9456778', '9344558', ' 023348', '  0bcd0']);
 	ctx.save();
 	ctx.translate(x, y);
-	const trail = smooth((swing - .18) / .12) * (1 - smooth((swing - .45) / .24));
-	if (trail > 0) {
-		const from = angle + (raised - angle) * trail;
-		const band = function(radius: number, width: number, ink: string) {
-			ctx.beginPath();
-			ctx.arc(0, 0, radius, from, angle, up);
-			// Taper the arc back to the blade tip at the beginning of the cut.
-			for (let step = 0; step <= 12; step++) {
-				const t = step / 12;
-				const a = angle + (from - angle) * t;
-				const r = radius - width * (1 - t * t);
-				ctx.lineTo(r * Math.cos(a), r * sin(a));
-			}
-			ctx.fillStyle = ink;
-			ctx.fill();
-		};
-		ctx.globalAlpha = trail;
-		ctx.save();
-		ctx.scale(.71 + .29 * extend, .71 + .29 * extend);
-		band(43, 25, heavy ? '#ff883c7a' : '#428aff85');
-		band(44, 8, heavy ? '#ffcb54ed' : '#5eefffee');
-		band(44, 3, '#fffddb');
-		ctx.restore();
-		ctx.globalAlpha = 1;
-	}
 	ctx.rotate(angle);
-	ctx.scale(.71 + .29 * extend, 1);
 	if (!sword) {
 		sword = surface(54, 11);
 		if (sword) stamp(sword, steel, 0, 0, blade);
 	}
 	ctx.imageSmoothingEnabled = false;
-	if (sword) ctx.drawImage(sword.canvas, -9, -5);
+	if (sword) {
+		ctx.drawImage(sword.canvas, 0, 0, 18, 11, -9, -5, 18, 11);
+		ctx.drawImage(sword.canvas, 18, 0, 36, 11, 9, -5, Math.max(3, length - 8), 11);
+	}
 	ctx.restore();
 	stamp(ctx, colors, x - 3, y - 3, [
 		' 00000', '9345670', '9234658', '9234358', ' 023230', '  0000',
@@ -366,34 +399,36 @@ const render = function(ctx: CanvasRenderingContext2D, pose: KnightPose) {
 		? { ...steel, ...dye, 3: '#644044', 4: '#c46b34', 5: '#ffaf45', 6: '#ffe989' }
 		: { ...steel, ...dye };
 	const pace = time * (armor === 'gold' ? 14 : 11.5);
-	const recovery = 1 - smooth((swing - .52) / .48);
-	const lift = smooth(swing / .19) * recovery;
-	const cut = (pose.combo === 1 ? smooth((swing - .24) / .31) : smooth((swing - .17) / .25)) * recovery;
-	const extend = smooth((swing - .19) / .14) * (1 - smooth((swing - .52) / .35));
+	const cut = slash(pose.combo, swing, guard || hurt || dead ? 0 : pose.chain);
+	const drive = smooth((swing - .18) / .16) * (1 - smooth((swing - .54) / .4));
+	const billow = smooth((swing - .24) / .21) * (1 - smooth((swing - .56) / .43));
 	const kneel = smooth(dead / .72);
 	const bob = (1 - speed) * .78 * sin(2.4 * time) - speed * 2 * Math.abs(Math.cos(pace));
-	const dx = round(move * 2 + 4 * extend - lift - 3 * hurt + 2 * dead);
-	const dy = round(-27 + bob + 3 * guard + 11 * kneel + 2 * extend);
+	const dx = round(move * 2 * (1 - drive) + cut.chest[0] - 3 * hurt + 2 * dead);
+	const dy = round(-27 + bob * (1 - drive) + 3 * guard + 11 * kneel + cut.chest[1]);
+	trail(ctx, pose);
 	ctx.save();
 	ctx.translate(dx, dy);
-	if (cloth !== 'none') clothMotion(ctx, dye, time, Math.max(speed, extend, kneel * .75));
+	if (cloth !== 'none') clothMotion(ctx, dye, time, Math.max(speed, billow, kneel * .75), -dy);
 	ctx.restore();
-	drawLeg(ctx, colors, 1, pace, move, plated, kneel);
-	drawLeg(ctx, colors, -1, pace, move, plated, kneel);
+	drawLeg(ctx, colors, 1, pace, move, plated, kneel, cut);
+	drawLeg(ctx, colors, -1, pace, move, plated, kneel, cut);
 	ctx.translate(dx, dy);
 	ctx.fillStyle = steel[1];
 	ctx.fillRect(-3, -4, 8, 8);
 	ctx.fillStyle = steel[2];
 	ctx.fillRect(-4, -1, 10, 2);
-	if (plated) drawWeapon(ctx, pose, colors, lift, cut, extend);
-	else stamp(ctx, colors, 5, 3, ['00000', '222328', '122328', '012238', ' 01238', '  01238', '  01228', '   000']);
+	const crossing = pose.combo === 0 && swing > .075 && swing < .32;
+	if (plated && !crossing) drawWeapon(ctx, pose, colors, cut);
+	if (!plated) stamp(ctx, colors, 5, 3, ['00000', '222328', '122328', '012238', ' 01238', '  01238', '  01228', '   000']);
 	stamp(ctx, cloth === 'none' ? { ...colors, A: steel[1], B: steel[2], C: steel[3], D: steel[4], E: steel[5] } : colors, -6, 2, plated ? plate : coat);
 	ctx.save();
-	ctx.translate(round(move + dead * 3 - hurt), round(.6 * sin(time * 2.4 - 1) + dead * 4 + guard));
-	drawHead(ctx, pose, colors);
+	ctx.translate(round(move + dead * 3 - hurt + cut.lean), round(.6 * sin(time * 2.4 - 1) + dead * 4 + guard));
+	drawHead(ctx, pose, colors, billow);
 	ctx.restore();
 	if (cloth !== 'none') stamp(ctx, colors, -10, -2, mantle);
-	if (plated) drawShield(ctx, pose, colors, extend, round(bob));
+	if (plated && crossing) drawWeapon(ctx, pose, colors, cut);
+	if (plated) drawShield(ctx, pose, colors, drive, round(bob - cut.chest[1] * .6));
 	else stamp(ctx, colors, -9, 3 + round(bob), [' 0000', '923330', '922220', '922220', '02220', '92330', '823220', ' 92320', ' 0000']);
 };
 

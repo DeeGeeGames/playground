@@ -1,3 +1,4 @@
+import { contact } from './slashes';
 import type { Cue } from './audio';
 import type { Kind } from './monsters';
 
@@ -77,6 +78,7 @@ export class Battle {
 	counter = 0;
 	swing = 0;
 	combo = 0;
+	chain = 0;
 	hurt = 0;
 	invincible = 0;
 	dead = 0;
@@ -85,7 +87,6 @@ export class Battle {
 	kills = 0;
 	stop = 0;
 	private refill = 0;
-	private chain = 0;
 	private knock = 0;
 	private stride = 0;
 	private interlude = 0;
@@ -277,7 +278,7 @@ export class Battle {
 		if (!this.swing) return;
 		const prev = this.swing;
 		this.swing += dt / this.duration;
-		if (prev < .34 && this.swing >= .34) {
+		if (prev < contact && this.swing >= contact) {
 			const damage = this.combo === 2 ? this.outfit.cloth === 'red' ? 4 : 3 : 2;
 			for (const e of living) {
 				const gap = (e.x - this.x) * this.facing;
