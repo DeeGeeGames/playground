@@ -3,7 +3,7 @@ import { drawMonster } from './monsters';
 import type { Battle, Effect } from './combat';
 
 const { round, sin, cos } = Math;
-const rest = { guard: 0, dead: 0, parry: 0, hurt: 0, move: 0, swing: 0, combo: 0 };
+const rest = { chain: 0, guard: 0, dead: 0, parry: 0, hurt: 0, move: 0, swing: 0, combo: 0 };
 const gold = '#ffdd5b';
 const ice = '#74faff';
 const ink = '#100d28';
@@ -155,7 +155,6 @@ export class Art {
 				this.rect(e.x - 13, top + 1, 26 * e.hp / e.max, 3, '#ff5363');
 				this.rect(e.x - 13, top + 1, 26 * e.hp / e.max, 1, '#ffbd8f');
 			}
-			if (e.wind || b.gold(e)) this.alert(e.x, top - 15, b.gold(e), e.wind);
 		}
 		this.shadow(b.x, y, 18);
 		c.save();
@@ -163,7 +162,7 @@ export class Art {
 		c.scale(b.facing, 1);
 		drawKnight(c, {
 			...b.outfit, time: t, move: b.dead ? 0 : b.move * b.facing, swing: b.swing,
-			combo: b.combo, guard: Number(b.guarding), hurt: b.dead ? 0 : b.hurt / .33,
+			combo: b.combo, chain: b.chain, guard: Number(b.guarding), hurt: b.dead ? 0 : b.hurt / .33,
 			parry: b.counter / .42, dead: Math.min(1, b.dead),
 		});
 		c.restore();
@@ -183,6 +182,10 @@ export class Art {
 			this.star(b.x, y - 25 - b.dead * 56, 5, '#fff');
 		}
 		this.sparks();
+		// Sword trails pass through the same space as the parry cues.
+		for (const e of b.enemies) {
+			if (!e.dead && !e.delay && (e.wind || b.gold(e))) this.alert(e.x, y - heights[e.kind] - 15, b.gold(e), e.wind);
+		}
 		c.restore();
 	}
 
