@@ -1,6 +1,7 @@
 import type { WebGLRenderer } from 'three';
 import { makeBoard, tileAt } from './away-art';
 import { hands } from './frontier';
+import { randomSequence } from './universe';
 
 export { awayWidth, awayHeight } from './away-art';
 export type Expedition = 'planet' | 'wreck' | 'boarding' | 'defense';
@@ -103,9 +104,40 @@ const aimDamage = function(unit: Fighter, at: number, cover: boolean, guard: boo
 	return Math.ceil(aimed * (cover && !close ? .5 : 1) * (guard ? .5 : 1));
 };
 
-export const createAway = function(kind: Expedition, squad: Hand[], difficulty: number, seed: number) {
+// Keep the approach and extraction column open. One isolated obstacle
+// per interior column cannot seal a passage, even diagonally.
+export const landing = function (kind: 'planet' | 'wreck', seed: number) {
+	const random = randomSequence(seed);
+	const cells = Array<string>(35).fill('.');
+	cells[7] = '2'; cells[14] = '1'; cells[21] = '3';
+	const place = function (tile: string, available: (x: number, y: number) => boolean) {
+		const options = cells.flatMap((c,i) => c === '.' && available(column(i),row(i)) ? [i] : []);
+		const at = options[Math.floor(random() * options.length)];
+		if (at === undefined) throw new Error('No available landing tile');
+		cells[at] = tile;
+		return row(at);
+	};
+	let previous = -2;
+	for (let col = 1; col <= 5; col++) {
+		previous = place('#', (x,y) => x === col && Math.abs(y - previous) > 1);
+	}
+	if (kind === 'planet') {
+		place('*', (x,y) => x >= 5 && y < 2);
+		place('*', (x,y) => x >= 5 && y > 2);
+	} else place('*', x => x === 6);
+	place('A', (x,y) => (x === 4 || x === 5) && y < 2);
+	place('B', (x,y) => (x === 4 || x === 5) && y > 2);
+	place('C', x => x === 3);
+	place('D', x => x >= 5);
+	place('+', x => x === 2 || x === 3);
+	for (let col = 1; col <= 4; col++) place('=', x => x === col);
+	return cells.join('');
+};
+
+export const createAway = function(kind: Expedition, squad: Hand[], difficulty: number, seed: number, terrain?: number) {
 	const site = sites[kind];
-	const map = (seed % 2 ? site.map : [...site.map].reverse()).join('');
+	const map = terrain !== undefined && (kind === 'planet' || kind === 'wreck') ? landing(kind,terrain) :
+		(seed % 2 ? site.map : [...site.map].reverse()).join('');
 	const targets = new Set<number>();
 	const kits = new Set<number>();
 	for (let i = 0; i < map.length; i++) {

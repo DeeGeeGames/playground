@@ -2,18 +2,10 @@ import {
 	Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Object3D, OrthographicCamera,
 	RingGeometry, Scene, ShaderMaterial, SphereGeometry, type WebGLRenderer,
 } from 'three';
-import { sites } from './frontier';
+import { sectorSize, type Site } from './universe';
 
-const worlds = {
-	Mercy:      { tilt: .32, pitch: .25, terrain: 0 },
-	Cinder:     { tilt: .42, pitch: .32, terrain: 1 },
-	Abilene:    { tilt: -.24, pitch: .52, terrain: 2 },
-	Coldwater:  { tilt: .51, pitch: .23, terrain: 3 },
-	Brass:      { tilt: -.38, pitch: .27, terrain: 0 },
-	Calico:     { tilt: -.51, pitch: .39, terrain: 1 },
-	Stillwater: { tilt: .12, pitch: -.35, terrain: 3 },
-	'Last Gate': { tilt: .24, pitch: .41, terrain: 1 },
-} as const;
+const tilts = [.32,.42,-.24,.51,-.38,-.51,.12,.24];
+const pitches = [.25,.32,.52,.23,.27,.39,-.35,.41];
 
 // Keep the surface features fixed to the rotating globe, while the sun
 // and the terminator stay fixed in chart space.
@@ -104,35 +96,52 @@ export const createPlanets = function () {
 	const planets = new InstancedMesh(
 		new SphereGeometry(1, 32, 20),
 		new ShaderMaterial({ vertexShader, fragmentShader: globeShader, defines: { GLOBE: 1 } }),
-		sites.length,
+		sectorSize,
 	);
 	const rings = new InstancedMesh(
 		new RingGeometry(1.16, 1.68, 64).rotateX(-Math.PI / 2),
 		new ShaderMaterial({ vertexShader, fragmentShader: ringShader, side: DoubleSide }),
-		sites.filter(site => site.sky === 'ring').length,
+		sectorSize,
 	);
-	const geology = sites.flatMap((site, i) => [worlds[site.name].terrain, i * 2.8]);
-	planets.geometry.setAttribute('geology', new InstancedBufferAttribute(new Float32Array(geology), 2));
-	let ringIndex = 0;
-	for (const [i, site] of sites.entries()) {
-		const pigment = new Color(site.color);
-		planets.setColorAt(i, pigment);
-		if (site.sky === 'ring') rings.setColorAt(ringIndex++, pigment);
-	}
+	const geology = new InstancedBufferAttribute(new Float32Array(sectorSize * 2), 2);
+	planets.geometry.setAttribute('geology', geology);
+	let loaded: readonly Site[] | undefined;
+	let offset = -1;
+	const load = function (world: readonly Site[], start: number) {
+		loaded = world;
+		offset = start;
+		let ring = 0;
+		for (let i=0; i<sectorSize; i++) {
+			const site = world[start+i];
+			if (!site) continue;
+			const pigment = new Color(site.color);
+			const terrain = site.sky === 'ring' ? 1 : site.sky === 'ice' ? 3 : i % 4 < 2 ? 0 : 2;
+			geology.setXY(i, terrain, (start+i)*2.8);
+			planets.setColorAt(i,pigment);
+			if (site.sky === 'ring') rings.setColorAt(ring++,pigment);
+		}
+		rings.count = ring;
+		geology.needsUpdate = true;
+		if (planets.instanceColor) planets.instanceColor.needsUpdate = true;
+		if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
+	};
 	// Every instance has an on-chart anchor, including after rotation of the device.
 	planets.frustumCulled = rings.frustumCulled = false;
 	scene.add(planets, rings);
 	const pose = new Object3D();
 	return {
-		draw(renderer: WebGLRenderer, width: number, height: number, diameter: number, time: number) {
+		draw(renderer: WebGLRenderer, width: number, height: number, diameter: number, time: number, world: readonly Site[], start: number) {
 			if (width <= 0 || height <= 0 || diameter <= 0) return;
+			if (world !== loaded || start !== offset) load(world,start);
 			camera.right = width;
 			camera.top = height;
 			camera.updateProjectionMatrix();
 			pose.scale.setScalar(diameter / 2);
 			let ring = 0;
-			for (const [i, site] of sites.entries()) {
-				const { tilt, pitch } = worlds[site.name];
+			for (let i=0; i<sectorSize; i++) {
+				const site = world[start+i];
+				if (!site) continue;
+				const tilt = tilts[i] ?? 0, pitch = pitches[i] ?? 0;
 				pose.position.set(site.x * width / 100, (100 - site.y) * height / 100, 0);
 				pose.rotation.set(pitch, time * (.11 + .017 * (i % 4)), tilt, 'ZXY');
 				pose.updateMatrix();

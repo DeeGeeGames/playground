@@ -1,3 +1,5 @@
+import { generate, sectorSize, sites, validUniverse, type Site, type Universe } from './universe';
+
 export const hulls = [
 	{ name: 'Morrow', type: 'Gunship', hp: 160, shield: 38, slots: 2, bays: 1, hold: 6, speed: 1, price: 0 },
 	{ name: 'Sidewinder', type: 'Cutter', hp: 185, shield: 44, slots: 3, bays: 2, hold: 10, speed: 1.25, price: 1150 },
@@ -8,7 +10,7 @@ export const hulls = [
 export const gear = [
 	{ name: 'Faraday coils', use: 'Adds 16 shield to every facing.' },
 	{ name: 'Boiler kit', use: 'One extra reactor pip. Resets to guns.' },
-	{ name: 'Sawbones rig', use: 'Restore 20 crew HP every jump.' },
+	{ name: 'Sawbones rig', use: 'Restore 20 extra crew HP per travel day.' },
 	{ name: 'Burn nozzles', use: '25% more speed and turning force.' },
 	{ name: 'Cargo sling', use: 'Adds 6 tons of freight capacity.' },
 ] as const;
@@ -38,27 +40,19 @@ export const hands = [
 ] as const;
 export const faces = ['Bow', 'Starboard', 'Aft', 'Port'];
 export const hireCost = 320;
-export const sites = [
-	{ name: 'Mercy', x: 15, y: 43, color: '#f88546', threat: 1, sky: 'mesa', enemy: 'Tin Jack', story: 'Windmills, red dust and one good well. The water co-op needs a gun.' },
-	{ name: 'Cinder', x: 32, y: 17, color: '#f5ba5c', threat: 1, sky: 'ring', enemy: 'The Bailiff', story: 'Wrecks drift in the rings. The toll men still collect from the dead.' },
-	{ name: 'Abilene', x: 40, y: 63, color: '#55cfba', threat: 2, sky: 'mesa', enemy: 'Dry Gulch', story: 'Mint fields under glass. A dust storm uncovered a company vault.' },
-	{ name: 'Coldwater', x: 64, y: 36, color: '#74beff', threat: 2, sky: 'ice', enemy: 'Moon Dog', story: 'A frozen tug still calls for help. The voice is a century old.' },
-	{ name: 'Brass', x: 19, y: 79, color: '#d2ad83', threat: 2, sky: 'ring', enemy: 'Red Jenny', story: 'A broken shipyard turned free port. No questions, no receipts.' },
-	{ name: 'Calico', x: 78, y: 75, color: '#ffa880', threat: 3, sky: 'mesa', enemy: 'Catspaw', story: 'The last silver town. Company guns took the lift down to the mines.' },
-	{ name: 'Stillwater', x: 87, y: 19, color: '#96a1f2', threat: 3, sky: 'ice', enemy: 'Sundog', story: 'They towed a prison hulk here and cut the engines. Somebody got out.' },
-	{ name: 'Last Gate', x: 51, y: 86, color: '#ed5064', threat: 4, sky: 'ring', enemy: 'Iron Tithe', story: 'The company flagship guards the toll relay. One last fight to open the line.' },
-] as const;
 export type JobKind = 'freight' | 'bounty' | 'wreck' | 'planet';
 export type Job = { kind: JobKind; target: number; pay: number; tons: number };
 export type Crew = { id: number; hp: number; xp: number; station: number };
 export type Run = {
+	universe?: Universe;
 	day: number; port: number; money: number; hull: number; hp: number;
 	crew: Crew[]; job: Job | null; fitted: number[]; levels: number[]; gear: number[];
 	wins: number; jobs: number; loads: number; surveyed: number[]; hunted: number[]; liberated: boolean; ambush: boolean;
 };
 
-export const newRun = function (): Run {
+export const newRun = function (universe?: Universe): Run {
 	return {
+		...(universe ? { universe } : {}),
 		day: 1, port: 0, money: 210, hull: 0, hp: hulls[0].hp,
 		crew: hands.slice(0, 2).map((h, id) => ({ id, hp: 100, xp: 0, station: h.station })),
 		job: null, fitted: [0, 1], levels: [1, 1, 0, 0, 0, 0], gear: [],
@@ -66,7 +60,37 @@ export const newRun = function (): Run {
 	};
 };
 export const frame = function (r: Run) { return hulls[r.hull] ?? hulls[0]; };
-export const location = function (i: number) { return sites[i] ?? sites[0]; };
+// Persist the chart seed, never a second copy of the generated ports.
+const maps = new WeakMap<Universe, readonly Site[]>();
+export const world = function (r: Run): readonly Site[] {
+	if (!r.universe) return sites;
+	const existing = maps.get(r.universe);
+	if (existing) return existing;
+	const ports = generate(r.universe);
+	maps.set(r.universe, ports);
+	return ports;
+};
+export const location = function (r: Run, i = r.port) { return world(r)[i] ?? sites[0]; };
+export const sector = function (port: number) { return Math.floor(port / sectorSize); };
+export const sectorReport = function (r: Run, port = r.port) {
+	const local = function (i: number) { return sector(port) === sector(i); };
+	const hunt = r.hunted.some(local), site = r.surveyed.some(local);
+	return { hunt, site, allied: !!r.universe && hunt && site };
+};
+export const allies = function (r: Run) {
+	return world(r).filter((_,i) => i % sectorSize === 0 && sectorReport(r,i).allied).length;
+};
+export const needed = function (r: Run) {
+	if (!r.universe || r.universe.size === 1) return 0;
+	return r.universe.size === 3 ? 2 : 3;
+};
+export const jumpDays = function (r: Run, i: number) {
+	return 1 + Math.abs(sector(r.port) - sector(i));
+};
+export const stepPort = function (r: Run, port: number, direction: number) {
+	const length = world(r).length;
+	return (port + direction + length) % length;
+};
 export const person = function (i: number) { return hands[i] ?? hands[0]; };
 export const level = function (c: Crew) { return Math.min(5, 1 + Math.floor(c.xp / 100)); };
 export const skill = function (r: Run, id: number) {
@@ -74,12 +98,15 @@ export const skill = function (r: Run, id: number) {
 	return c ? level(c) : 0;
 };
 export const capacity = function (r: Run) { return frame(r).hold + (r.gear.includes(4) ? 6 : 0); };
-export const siteKind = function (i: number) { return location(i).sky === 'mesa' ? 'planet' : 'wreck'; };
-export const ready = function (r: Run) { return r.surveyed.length >= 2 && r.hunted.length >= 3 && r.jobs >= 4; };
+export const siteKind = function (r: Run, i = r.port) { return location(r,i).sky === 'mesa' ? 'planet' : 'wreck'; };
+export const ready = function (r: Run) { return r.surveyed.length >= 2 && r.hunted.length >= 3 && r.jobs >= 4 && allies(r) >= needed(r); };
 export const milestone = function (r: Run) {
-	if (r.liberated) return 'Free line  ·  ' + r.wins + ' victories  ·  ' + r.jobs + ' jobs';
+	const support = allies(r);
+	if (r.liberated) return 'Free line · ' + r.wins + ' wins · ' + r.jobs + ' jobs' +
+		(r.universe ? ' · Allies ' + support + '/' + r.universe.size : '');
 	if (ready(r)) return 'Break the blockade at Last Gate';
-	return 'Free the line  ·  Jobs ' + Math.min(4, r.jobs) + '/4   •   Hunt ' + Math.min(3, r.hunted.length) + '/3   •   Sites ' + Math.min(2, r.surveyed.length) + '/2';
+	return 'Jobs ' + Math.min(4, r.jobs) + '/4 · Hunts ' + Math.min(3, r.hunted.length) + '/3 · Sites ' +
+		Math.min(2, r.surveyed.length) + '/2' + (needed(r) ? ' · Allies ' + support + '/' + needed(r) : '');
 };
 
 export const jobName = { bounty: 'Bounty', planet: 'Survey', wreck: 'Salvage', freight: 'Freight' };
@@ -87,18 +114,30 @@ export const tollDue = function (r: Run) { return !r.liberated && r.loads % 2 ==
 export const opponent = function (r: Run, port = r.port) {
 	if (r.ambush) return 'Tax Cutter';
 	if (r.hunted.includes(port)) return port === 7 ? 'Tithe Remnant' : 'Rim Raider';
-	return location(port).enemy;
+	return location(r,port).enemy;
 };
 export const jobs = function (r: Run): Job[] {
-	const ports = sites.map((_, i) => i).filter(i => i !== r.port && i !== 7);
-	const next = function (offset: number) { return ports[(r.day + r.port + offset) % ports.length] ?? 0; };
+	const ports = world(r).map((_, i) => i).filter(i => i !== r.port && i !== 7);
+	const next = function (offset: number) {
+		return ports[(r.day + r.port + offset) % ports.length] ?? 0;
+	};
+	// Local work stays on the board until it pays off. After that send
+	// captains toward a missing half of an alliance in another sector.
+	const choose = function (done: readonly number[], offset: number) {
+		if (r.port !== 7 && !done.includes(r.port)) return r.port;
+		const options = ports.map((_, i) => next(i + offset)).filter(i => !done.includes(i));
+		return options.find(i => !done.some(n => sector(n) === sector(i))) ?? options[0] ?? next(offset);
+	};
 	const load = capacity(r);
-	const hunt = [r.port, ...ports].find(i => i !== 7 && !r.hunted.includes(i)) ?? next(3);
-	const site = [r.port, ...ports].find(i => i !== 7 && !r.surveyed.includes(i)) ?? next(4);
+	const hunt = choose(r.hunted, 3);
+	const site = choose(r.surveyed, 4);
+	const bulk = next(r.universe ? 3 + r.universe.seed % (ports.length - 1) : 1);
+	const premium = r.universe ? (jumpDays(r,bulk) - 1) * 28 + 25 * (location(r,bulk).threat - 1) +
+		(sectorReport(r,bulk).allied ? 100 : 0) : 0;
 	return [
-		{ kind: 'bounty', target: hunt, tons: 0, pay: 160 + location(hunt).threat * 80 },
-		{ kind: siteKind(site), target: site, tons: 0, pay: 180 + location(site).threat * 75 },
-		{ kind: 'freight', target: next(1), tons: load, pay: 55 + load * 19 },
+		{ kind: 'bounty', target: hunt, tons: 0, pay: 160 + location(r,hunt).threat * 80 },
+		{ kind: siteKind(r,site), target: site, tons: 0, pay: 180 + location(r,site).threat * 75 },
+		{ kind: 'freight', target: bulk, tons: load, pay: 55 + load * 19 + premium },
 		{ kind: 'freight', target: next(2), tons: 3, pay: 65 },
 	];
 };
@@ -112,10 +151,11 @@ export const complete = function (r: Run, kind: JobKind) {
 	return pay;
 };
 export const travel = function (r: Run, target: number) {
+	const days = jumpDays(r,target);
 	r.port = target;
-	r.day++;
+	r.day += days;
 	const healing = 6 + 5 * skill(r, 2) + (r.gear.includes(2) ? 20 : 0);
-	for (const c of r.crew) c.hp = Math.min(100, c.hp + healing);
+	for (const c of r.crew) c.hp = Math.min(100, c.hp + healing * days);
 	r.ambush = tollDue(r) && r.job?.kind === 'freight' && r.job.target === target && r.job.tons > 3;
 	return r.ambush ? 0 : complete(r, 'freight');
 };
@@ -124,10 +164,10 @@ export const saveKey = 'experiments:dustline:v1';
 const integer = function (n: unknown, max = 1e9, min = 0): n is number {
 	return typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
 };
-const validJob = function (j: unknown): j is Job | null {
+const validJob = function (j: unknown, last: number): j is Job | null {
 	return j === null || (typeof j === 'object' && j !== null && 'kind' in j && 'target' in j && 'pay' in j && 'tons' in j &&
 		(j.kind === 'freight' || j.kind === 'bounty' || j.kind === 'planet' || j.kind === 'wreck') &&
-		integer(j.target, 6) && integer(j.pay, 1000) && integer(j.tons, 36));
+		integer(j.target, last) && j.target !== 7 && integer(j.pay, 1100) && integer(j.tons, 36));
 };
 const validCrew = function (c: unknown): c is Crew {
 	return typeof c === 'object' && c !== null && 'id' in c && integer(c.id, 5) && 'hp' in c && integer(c.hp, 100) &&
@@ -138,10 +178,15 @@ const list = function (values: unknown, max: number): values is number[] {
 };
 export const validRun = function (r: unknown): r is Run {
 	if (typeof r !== 'object' || !r || !('hull' in r) || !integer(r.hull, 3)) return false;
+	let last = sectorSize - 1;
+	if ('universe' in r) {
+		if (!validUniverse(r.universe)) return false;
+		last = r.universe.size * sectorSize - 1;
+	}
 	const ship = hulls[r.hull];
 	return !!ship && 'day' in r && integer(r.day, 1e7, 1) && 'money' in r && integer(r.money) &&
-		'port' in r && integer(r.port, 7) && 'hp' in r && integer(r.hp, ship.hp, 1) &&
-		'job' in r && validJob(r.job) && 'liberated' in r && typeof r.liberated === 'boolean' &&
+		'port' in r && integer(r.port, last) && 'hp' in r && integer(r.hp, ship.hp, 1) &&
+		'job' in r && validJob(r.job, last) && 'liberated' in r && typeof r.liberated === 'boolean' &&
 		'ambush' in r && typeof r.ambush === 'boolean' && (!r.ambush || r.job?.kind === 'freight') &&
 		'crew' in r && Array.isArray(r.crew) && r.crew.length >= 2 && r.crew.length <= hands.length &&
 		r.crew.every(validCrew) && new Set(r.crew.map((c: Crew) => c.id)).size === r.crew.length &&
@@ -149,6 +194,6 @@ export const validRun = function (r: unknown): r is Run {
 		'fitted' in r && list(r.fitted, 5) && r.fitted.length > 0 && r.fitted.length <= ship.slots &&
 		r.fitted.every(i => Array.isArray(r.levels) && r.levels[i] > 0) && 'gear' in r && list(r.gear, 4) && r.gear.length <= ship.bays &&
 		(r.job?.tons ?? 0) <= ship.hold + (r.gear.includes(4) ? 6 : 0) &&
-		'loads' in r && integer(r.loads) && 'wins' in r && integer(r.wins) && 'jobs' in r && integer(r.jobs) && 'surveyed' in r && list(r.surveyed, 7) &&
-		'hunted' in r && list(r.hunted, 7);
+		'loads' in r && integer(r.loads) && 'wins' in r && integer(r.wins) && 'jobs' in r && integer(r.jobs) && 'surveyed' in r && list(r.surveyed, last) &&
+		'hunted' in r && list(r.hunted, last);
 };
