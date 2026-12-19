@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Vesper Fang',
+		thumbnail: './games/vesper-fang/cover.webp',
+		thumbnailAlt: 'A wolf-masked swordswoman draws her blade above a moonlit shrine.',
+		href: './games/vesper-fang/',
+		description: 'Launch spirits into the air, parry their blades and chain diving finishers. Choose a relic and a new route after each fight on the hunt for the stolen dawn.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Action roguelike',
+		status: 'Full game',
+	},
+	{
 		title: 'Chainwake',
 		thumbnail: './games/chainwake/cover.webp',
 		thumbnailAlt: 'A yellow tugboat throws a spiked wrecking ball into the surf.',
