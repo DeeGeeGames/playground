@@ -4,12 +4,23 @@ export interface Experiment {
 	readonly description: string;
 	readonly controls: string;
 	readonly category: string;
+	readonly status?: 'Prototype' | 'Full game';
 	readonly thumbnail?: string;
 	readonly thumbnailAlt?: string;
 }
 
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
+	{
+		title: 'Sunbell Express',
+		thumbnail: './games/sunbell/art/0.webp',
+		thumbnailAlt: 'Pip, a flying squirrel in a blue postal cap, delivers a letter above the clouds.',
+		href: './games/sunbell/',
+		description: 'Bank a shot, ring the golden bells and catch the rebound. Visit 48 stops with Pip, a squirrel carrying a letter addressed to the Sun.',
+		controls: 'Gamepad · Keyboard · Mouse · Touch',
+		category: 'Ricochet puzzle',
+		status: 'Full game',
+	},
 	{
 		title: 'Cinderwing',
 		thumbnail: './games/cinderwing/cover.webp',
