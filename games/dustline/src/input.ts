@@ -4,7 +4,7 @@ const keys = new Map<string, Command>([
 	['KeyW','up'], ['ArrowUp','up'], ['KeyS','down'], ['ArrowDown','down'], ['KeyA','left'], ['ArrowLeft','left'],
 	['KeyD','right'], ['ArrowRight','right'], ['KeyQ','prev'], ['KeyE','next'], ['Enter','ok'], ['Escape','back'],
 	['Space','pause'], ['KeyF','fire'], ['KeyB','board'], ['KeyR','brace'], ['KeyG','guard'],
-	['Digit1','left'], ['Digit2','up'], ['Digit3','right'], ['Digit4','balance'],
+	['BracketLeft','brace'], ['BracketRight','fire'], ['Digit1','left'], ['Digit2','up'], ['Digit3','right'], ['Digit4','balance'],
 ]);
 const viewKeys = new Set(['KeyJ','KeyL','KeyI','KeyK','Home']);
 const buttons = new Map<number, Command>([

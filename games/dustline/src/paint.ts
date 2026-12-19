@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { current, face, local, weaponReady, type Battle, type Ship } from './combat';
+import { current, dangerRadius, salvoWarning, face, local, weaponReady, type Battle, type Ship } from './combat';
 
 type Pen = CanvasRenderingContext2D;
 const mint = '#67fbe8';
@@ -35,9 +35,32 @@ export const instruments = function (c: Pen, camera: PerspectiveCamera, b: Battl
 			c.fillStyle = color + '13'; c.fill();
 			c.lineWidth = 1.3; c.strokeStyle = color + '77'; c.stroke();
 		}
-		c.beginPath(); point(p.x, p.y, true); point(e.x, e.y);
-		c.setLineDash([3, 7]); c.strokeStyle = b.countdown < 2.4 ? red : '#ffffff66'; c.stroke();
+		const warning = salvoWarning(b);
+		const mark = warning?.mark;
+		const aim = mark ?? p;
+		c.beginPath(); point(aim.x, aim.y, true); point(e.x, e.y);
+		c.setLineDash([3, 7]); c.strokeStyle = mark ? red : '#ffffff66'; c.stroke();
 		c.setLineDash([]);
+		if (mark) {
+			const radius = dangerRadius(b);
+			const free = warning.safe;
+			c.beginPath();
+			for (let i=0; i<=64; i++) {
+				const a = Math.PI*i/32;
+				point(mark.x + radius*Math.cos(a), mark.y + radius*Math.sin(a), i === 0);
+			}
+			c.fillStyle = '#fb3b2855'; c.fill();
+			c.strokeStyle = '#1f0a19'; c.lineWidth = 5; c.stroke();
+			c.strokeStyle = free ? mint : '#ff8064'; c.lineWidth = 2.5; c.stroke();
+			for (let i=0; i<8; i++) {
+				const a = Math.PI*i/4;
+				const u = Math.cos(a), v = Math.sin(a);
+				const r = radius + 17 + 6*Math.sin(b.time*8);
+				c.beginPath();
+				point(mark.x+radius*u,mark.y+radius*v,true); point(mark.x+r*u,mark.y+r*v);
+				c.stroke();
+			}
+		}
 	}
 	const gauges = function (s: Ship, target: Ship) {
 		if (!s.hp) return;

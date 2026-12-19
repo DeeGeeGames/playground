@@ -3,10 +3,11 @@ import {
 	SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
 import { createInk, disposeGeometry } from './cel';
-import { bearing, clamp, distance, type Battle, type Ship } from './combat';
+import { bearing, clamp, dangerRadius, dangerZone, distance, type Battle, type Point, type Ship } from './combat';
 import { createHull } from './fleet';
 import { instruments } from './paint';
 import { createPlanets } from './planets';
+import type { Site } from './universe';
 import { ordnance } from './weapons-fx';
 
 const shield = function (enemy: boolean) {
@@ -50,6 +51,8 @@ const cameraRig = function () {
 	const center = new Vector3();
 	const forward = new Vector3(), right = new Vector3(), up = new Vector3(), offset = new Vector3();
 	let yaw = 0, tilt = 0;
+	let mark: Point | undefined;
+	let weight = 0, lastTime = 0;
 	const reset = function () { yaw = tilt = 0; };
 	return {
 		camera, reset,
@@ -91,6 +94,22 @@ const cameraRig = function () {
 					}
 					include(s.x, 60*s.size, s.y);
 					include(s.x, -30*s.size, s.y);
+				}
+				// Ease out to keep a distant lead marker above the helm, then
+				// close back in after the last shell without snapping the view.
+				if (time < lastTime) { weight = 0; mark = undefined; }
+				const aim = dangerZone(battle);
+				if (aim) mark = aim;
+				const dt = Math.max(0, time - lastTime);
+				lastTime = time;
+				weight += ((aim ? 1 : 0) - weight) * (1 - Math.exp(-dt * 8));
+				if (mark && weight > .001) {
+					const radius = dangerRadius(battle) + 24;
+					for (let i = 0; i < 16; i++) {
+						const angle = i * Math.PI / 8;
+						include(p.x + weight * (mark.x - p.x + radius * Math.cos(angle)), 0,
+							p.y + weight * (mark.y - p.y + radius * Math.sin(angle)));
+					}
 				}
 			} else {
 				center.set(-5, 7, 0);
@@ -146,9 +165,8 @@ export const createSpace = function (renderer: WebGLRenderer) {
 		root.scale.setScalar(unit.size);
 		root.rotation.set(roll,-unit.angle,.015*Math.cos(b.time*1.7)-fall*.28,'YZX');
 		root.position.set(unit.x, 2*Math.sin(b.time*1.25)-fall*32, unit.y);
-		root.translateX(-rail*6);
-		root.translateZ(-unit.side*unit.recoil*5);
-		model.pose(bearing(unit,target),recoil,unit.side,rail,b.time,distance(unit,target)/unit.size);
+		const aim = hostile ? dangerZone(b) ?? target : target;
+		model.pose(bearing(unit,aim),recoil,unit.side,rail,b.time,distance(unit,aim)/unit.size);
 		root.updateMatrixWorld();
 		return model;
 	};
@@ -171,9 +189,9 @@ export const createSpace = function (renderer: WebGLRenderer) {
 			else rig.orbit(dx,dy,yard);
 		},
 		reset: battleCam.reset,
-		chart(host: HTMLElement, diameter: number, time: number) {
+		chart(host: HTMLElement, diameter: number, time: number, world: readonly Site[], start: number) {
 			const {w,h} = mount(host);
-			planets.draw(renderer,w,h,diameter,time);
+			planets.draw(renderer,w,h,diameter,time,world,start);
 		},
 		yard(host: HTMLElement, index: number, time: number) {
 			const {w,h} = mount(host);

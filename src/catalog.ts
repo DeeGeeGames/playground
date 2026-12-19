@@ -16,7 +16,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/dustline/cover.webp',
 		thumbnailAlt: 'A frontier captain watches a gunship sail over the red mesas at sundown.',
 		href: './games/dustline/',
-		description: 'Run freight, hunt outlaws and lead boarding parties across eight frontier ports. Pause to route power, turn your broadsides and keep the crew flying.',
+		description: 'Run freight, hunt outlaws and lead boarding parties across up to 48 frontier ports. Dodge salvos, route power and turn your broadsides to keep the crew flying.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Space western RPG',
 	},

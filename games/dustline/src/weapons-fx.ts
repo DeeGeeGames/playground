@@ -1,5 +1,5 @@
 import { Color, Vector3, type Object3D } from 'three';
-import { bearing, clamp, contact, current, type Battle, type Blast, type Shot } from './combat';
+import { bearing, clamp, contact, current, nextAttack, type Battle, type Blast, type Shot } from './combat';
 import { createParticles, type Particles } from './particles';
 import type { Ink } from './cel';
 import type { createHull } from './fleet';
@@ -42,8 +42,8 @@ const exhaust = function (fx: Particles, model: Hull, enemy: boolean, throttle: 
 const windup = function (fx: Particles, ink: Ink, b: Battle, model: Hull, enemy: boolean) {
 	const f = enemy ? clamp(1-b.countdown/3,0,1) : b.charging > 0 ? 1-b.charging/b.duration : 0;
 	if (!f || b.status !== 'live') return;
-	const gun = enemy ? b.pod ? 'pod' : b.volley%3 === 1 ? 'torpedo' : b.volley%3 === 2 ? 'plasma' : 'cannon' : current(b).type;
-	const side = Math.sign(enemy ? bearing(b.enemy,b.player) : bearing(b.player,b.enemy));
+	const gun = enemy ? nextAttack(b) : current(b).type;
+	const side = Math.sign(enemy ? bearing(b.enemy,b.lock ?? b.player) : bearing(b.player,b.enemy));
 	const tint = enemy ? ember : hue[gun];
 	const count = battery(gun) ? 4 : 1;
 	for (let i=0; i<count; i++) {

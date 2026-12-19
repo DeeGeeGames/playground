@@ -3,7 +3,8 @@ import { mountGame } from '../../../shared/lifecycle';
 import { createAudio } from './audio';
 import { createAway, awayWidth, awayHeight, type Expedition } from './away';
 import { battle, boardable, brace, cycle, fire, power, tick, type Battle } from './combat';
-import { complete, frame, level, location, milestone, newRun, opponent, person, saveKey, siteKind, sites, skill, travel, validRun, type Crew, type Run } from './frontier';
+import { complete, frame, level, location, milestone, newRun, opponent, person, saveKey, sector, sectorReport, siteKind, skill, stepPort, travel, validRun, world, type Crew, type Run } from './frontier';
+import { sectorName, sectorSize, type Universe } from './universe';
 import { bind, type Command, type Device } from './input';
 import { manual } from './manual';
 import { drawStars } from './paint';
@@ -12,7 +13,7 @@ import { WebGLRenderer } from 'three';
 import { createSpace } from './space';
 import { choices, cockpit, crewCard, icon, key, portrait, type Choice, type Content } from './ui';
 
-type Screen = 'title' | 'reset' | 'intro' | 'guide' | 'settings' | 'port' | 'squad' | 'away' | 'fight' | 'menu' | 'report' | 'toll';
+type Screen = 'title' | 'size' | 'reset' | 'intro' | 'guide' | 'settings' | 'port' | 'squad' | 'away' | 'fight' | 'menu' | 'report' | 'toll';
 type Party = Crew & { name: string; color: string; level: number };
 const start = async function (root: HTMLElement) {
 	const ui = document.getElementById('ui');
@@ -45,6 +46,12 @@ const start = async function (root: HTMLElement) {
 	} catch { storage = false; }
 	audio.volume(volume / 10);
 	let r = newRun();
+	const sizes = [
+		{ name: 'Home range', size: 1, description: 'One sector · Classic campaign' },
+		{ name: 'Open frontier', size: 3, description: 'Three sectors · Win two allies' },
+		{ name: 'Far reaches', size: 6, description: 'Six sectors · Win three allies' },
+	] as const;
+	let size: Universe['size'] = 3;
 	let screen: Screen = 'title';
 	let returnTo: Screen = 'title';
 	let returnFocus = 0, pausedFocus = 0;
@@ -80,8 +87,8 @@ const start = async function (root: HTMLElement) {
 		toast.hidden = true;
 		screen = to;
 		root.dataset['screen'] = screen;
-		const bg = screen === 'title' || screen === 'reset' || screen === 'intro' || (screen === 'report' && victory) ||
-			((screen === 'guide' || screen === 'settings') && returnTo === 'title') ? 'sky' : location(r.port).sky;
+		const bg = screen === 'title' || screen === 'size' || screen === 'reset' || screen === 'intro' || (screen === 'report' && victory) ||
+			((screen === 'guide' || screen === 'settings') && returnTo === 'title') ? 'sky' : location(r).sky;
 		sky.style.backgroundImage = 'url(./' + bg + '.webp)';
 		audio.scene(screen === 'fight' ? freeze ? 'pause' : 'battle' : screen === 'away' ? 'away' :
 			screen === 'menu' || ((screen === 'guide' || screen === 'settings') && returnTo === 'menu') ? 'pause' :
@@ -96,19 +103,20 @@ const start = async function (root: HTMLElement) {
 	};
 	const select = function (n: number) { target = n; index = 0; dirty = true; };
 	const newGame = function () {
-		r = newRun(); quick = false; target = 0; save(); go('intro');
+		const seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+		r = newRun({ seed, size }); quick = false; target = 0; save(); go('intro');
 	};
 	const fight = function () {
 		freeze = false;
 		space.reset();
-		duel = battle(r, audio.cue, r.ambush ? Math.min(2, location(r.port).threat) : location(r.port).threat);
+		duel = battle(r, audio.cue, r.ambush ? Math.min(2, location(r).threat) : location(r).threat);
 		go('fight');
 	};
 	const practice = function () { quick = true; r = newRun(); fight(); };
 	const summary = function (won: boolean, heading: string, message: Content) {
 		victory = won;
 		report = {
-			title: heading, label: quick ? 'Practice duel' : 'Day ' + r.day + '  /  ' + location(r.port).name,
+			title: heading, label: quick ? 'Practice duel' : 'Day ' + r.day + '  /  ' + location(r).name,
 			info: message,
 			items: quick ? [{ title: 'Fight again', run: practice }, { title: 'Title screen', run: title }] :
 				[{ title: 'Keep flying', run: () => port() }, { title: 'Crew report', run: () => port('Crew') }],
@@ -126,7 +134,11 @@ const start = async function (root: HTMLElement) {
 		if (names.length) audio.cue('level');
 		return names.length ? names.join(' & ') + ' leveled up' : '+' + xp + ' XP per survivor';
 	};
-	const finishFight = function (won: boolean, capture = false) {
+	const charter = function (previous: boolean) {
+		if (previous || !sectorReport(r).allied) return '';
+		return html`<p class="mint">${sectorName(sector(r.port))} allied · Half-price repairs and +$100 on inbound bulk freight.</p>`;
+	};
+	const finishFight = function (won: boolean, capture = false, teamXp = '') {
 		if (!duel) return;
 		if (!won) {
 			const cost = Math.min(165, Math.floor(r.money / 4));
@@ -141,18 +153,22 @@ const start = async function (root: HTMLElement) {
 		const defeated = opponent(r);
 		r.ambush = false;
 		const payout = complete(r, toll ? 'freight' : 'bounty');
-		const fee = 90 + duel.threat * 85 + (capture ? 210 : 0) + 35 * skill(r, 5);
-		r.money += fee;
+		const allied = sectorReport(r).allied;
+		const repeat = !toll && r.universe && r.hunted.includes(r.port);
+		const fee = (repeat ? 45 + duel.threat * 45 : 90 + duel.threat * 85) + 35 * skill(r, 5);
+		r.money += fee + (capture ? 210 : 0);
 		r.wins++;
 		if (!toll && !r.hunted.includes(r.port)) r.hunted.push(r.port);
 		const final = !toll && r.port === 7 && !r.liberated;
 		if (final) r.liberated = true;
-		const xp = train(r.crew, 50);
+		const xp = train(r.crew, repeat ? 20 : 50);
 		summary(true, final ? 'The line is free' : capture ? 'Prize taken' : 'Clear skies', html`
 			${final ? 'The toll relay goes dark. One by one the freighters light their drives. For the first time, every dollar stays on board. The frontier is yours.' :
-				defeated + (capture ? ' surrendered the bridge.' : ' broke apart over ' + location(r.port).name + '.')}
-			<p class="gold">${r.hp} hull remaining · ${duel.time.toFixed(1)}s</p>
-			${quick ? 'Practice leaves your voyage untouched.' : credits(fee) + ' salvage' + (payout ? ' + ' + credits(payout) + ' contract' : '') + ' · ' + xp}`);
+				defeated + (capture ? ' surrendered the bridge.' : ' broke apart over ' + location(r).name + '.')}
+			<p class="gold">${r.hp} hull · ${duel.time.toFixed(1)}s · ${duel.evaded} salvo${duel.evaded === 1 ? '' : 's'} evaded</p>
+			${quick ? 'Practice leaves your voyage untouched.' : html`${credits(fee)} salvage${payout ? ' + ' + credits(payout) + ' contract' : ''} · ${xp}
+				${capture ? html`<p>+$210 capture · Boarding party ${teamXp}</p>` : ''}
+				${charter(allied)}`}`);
 	};
 	const deploy = function () {
 		const bonus = Math.ceil(skill(r, 3) / 2);
@@ -160,7 +176,8 @@ const start = async function (root: HTMLElement) {
 			...c, name: person(c.id).name, color: person(c.id).color, level: level(c) + bonus,
 		}));
 		if (!team.length) return tell('Select at least one healthy hand');
-		away = createAway(kind, team, duel?.threat ?? location(r.port).threat, r.day + r.port + r.wins);
+		const terrain = r.universe && r.port > 0 ? r.universe.seed ^ Math.imul(r.port, 0x9e3779b1) : undefined;
+		away = createAway(kind, team, duel?.threat ?? location(r).threat, r.day + r.port + r.wins + (r.universe?.seed ?? 0), terrain);
 		afterAway = 0;
 		go('away');
 	};
@@ -181,9 +198,10 @@ const start = async function (root: HTMLElement) {
 		syncTeam();
 		leaveAway();
 		const crew = r.crew.filter(c => picks.includes(c.id));
-		const xp = won ? train(crew, 75) : '';
+		const repeat = !duel && r.universe && r.surveyed.includes(r.port);
+		const xp = won ? train(crew, repeat ? 20 : 75) : '';
 		if (duel) {
-			if (kind === 'boarding' || !won) return finishFight(won, won);
+			if (kind === 'boarding' || !won) return finishFight(won, won, xp);
 			duel.status = 'live';
 			go('fight');
 			if (duel.charging) audio.cue('charge', duel.charging);
@@ -191,12 +209,13 @@ const start = async function (root: HTMLElement) {
 			return;
 		}
 		if (!won) return summary(false, 'Pulled out', 'No salvage this time. Treat the wounded or jump to let them rest.');
-		const fee = 100 + 55 * location(r.port).threat;
-		const payout = complete(r, siteKind(r.port));
+		const allied = sectorReport(r).allied;
+		const fee = repeat ? 45 + 25 * location(r).threat : 100 + 55 * location(r).threat;
+		const payout = complete(r, siteKind(r));
 		r.money += fee;
 		if (!r.surveyed.includes(r.port)) r.surveyed.push(r.port);
 		summary(true, kind === 'planet' ? 'Cases recovered' : 'Black box safe',
-			credits(fee) + ' salvage' + (payout ? ' + ' + credits(payout) + ' contract' : '') + ' · ' + xp);
+			html`${credits(fee)} salvage${payout ? ' + ' + credits(payout) + ' contract' : ''} · ${xp}${charter(allied)}`);
 	};
 	const retreat = function () {
 		if (away) syncTeam();
@@ -210,7 +229,7 @@ const start = async function (root: HTMLElement) {
 	const changeTab = function (dir: number) { port(tabs[(tabs.indexOf(tab) + dir + tabs.length) % tabs.length] ?? 'Chart'); };
 	const dockPage = function () {
 		return page(tab, {
-			run: r, index, device, target, select, tell, tab: port, battle: fight, survey: () => squad(siteKind(r.port)),
+			run: r, index, device, target, select, tell, tab: port, battle: fight, survey: () => squad(siteKind(r)),
 			buy(price, msg, change) {
 				if (r.money < price) { audio.cue('deny'); return tell('Need ' + credits(price - r.money) + ' more'); }
 				r.money -= price; change(); save(); dirty = true;
@@ -221,13 +240,13 @@ const start = async function (root: HTMLElement) {
 				r.job = job;
 				target = job?.target ?? r.port;
 				save(); port();
-				tell(job ? contract(job) + ' signed' : 'Contract dropped');
+				tell(job ? contract(r,job) + ' signed' : 'Contract dropped');
 			},
 			jump() {
 				const payout = travel(r, target);
 				save(); port(); audio.cue('jump');
 				if (payout) { audio.cue('pay'); tell('Delivered · +' + credits(payout)); }
-				else if (!r.ambush) tell('Arrived at ' + location(r.port).name);
+				else if (!r.ambush) tell('Arrived at ' + location(r).name);
 			},
 		});
 	};
@@ -239,7 +258,8 @@ const start = async function (root: HTMLElement) {
 	const back = function () {
 		switch (screen) {
 			case 'title': case 'toll': return;
-			case 'reset': return title();
+			case 'size': return title();
+			case 'reset': return go('size', sizes.findIndex(v => v.size === size));
 			case 'menu': return resume();
 			case 'report': return quick ? title() : port();
 			case 'intro': return port();
@@ -276,16 +296,29 @@ const start = async function (root: HTMLElement) {
 					...(saved ? [{ title: 'Continue', icon: 'play', run() {
 						if (saved) { r = structuredClone(saved); target = r.port; port(); }
 					} } as const] : []),
-					{ title: 'New voyage', icon: 'wheel', run: () => saved ? go('reset', 1) : newGame() },
+					{ title: 'New voyage', icon: 'wheel', run: () => go('size',1) },
 					{ title: 'Quick duel', icon: 'guns', run: practice }, explain, settings,
 				],
 			};
-			case 'reset': return { label: 'New voyage', title: 'Leave the old ship?', info: 'This replaces your saved voyage.', items: [
+			case 'size': return {
+				label: 'New voyage', title: 'Choose your frontier',
+				info: html`Mercy is home. Each voyage brings new ports and outlaws beyond it. Complete a hunt and a site in the same sector to win an ally.`,
+				items: [...sizes.map(v => ({
+					title: html`<span class="grow">${v.name}<small>${v.description}</small></span><b>${v.size * sectorSize} ports</b>`,
+					run() {
+						size = v.size;
+						if (saved) go('reset', 1);
+						else newGame();
+					},
+				})), close],
+			};
+			case 'reset': return { label: 'New voyage', title: 'Leave the old ship?', info: 'Starting a new ' + size * sectorSize + '-port frontier replaces your saved voyage.', items: [
 				{ title: 'Start over', run: newGame }, close,
 			] };
 			case 'intro': return { label: 'Mercy   /   Day 1', title: 'The last well', art: portrait(0),
 				info: html`“The company taxes every drop we drink. Tin Jack’s here to collect. Take him down and the co-op pays cash.” <p class="gold">Kit Rojas · Gunner</p>
-				Fire ${k('RT','F')} while the enemy is in your side arc. Switch ${k('RB','E')} to Bluejay for shields. Brace ${k('LT','R')} at impact. Pause ${k('☰','Space')} to issue orders.`,
+				Switch ${k('RB','E')} to Bluejay for shields. Fire ${k('RT','F')} Long Tom side-on. Each shot pushes you back.
+				<p>Thrust out of red to earn +50% counterfire. Brace ${k('LT','R')} against torpedoes. Pause ${k('☰','Space')} to issue orders.</p>`,
 				items: [
 					{ title: 'Take the bounty', hint: '$240', run() { r.job = { kind: 'bounty', pay: 240, target: 0, tons: 0 }; save(); fight(); } },
 					{ title: 'Fly free', run: () => port() }, explain,
@@ -294,8 +327,8 @@ const start = async function (root: HTMLElement) {
 			case 'guide': {
 				const pages = manual(device);
 				const [name, body] = pages[guide] ?? pages[0];
-				return { label: 'Field manual   /   ' + (guide + 1) + ' of 4', title: name, info: body, items: [
-					{ title: guide === 3 ? 'First page' : 'Next page', run: () => { guide = (guide + 1) % 4; dirty = true; } }, close,
+				return { label: 'Field manual   /   ' + (guide + 1) + ' of ' + pages.length, title: name, info: body, items: [
+					{ title: guide === pages.length - 1 ? 'First page' : 'Next page', run: () => { guide = (guide + 1) % pages.length; dirty = true; } }, close,
 				] };
 			}
 			case 'settings': return { label: 'Ship systems', title: 'Settings', info: 'Use left and right to adjust the mix.',
@@ -316,7 +349,7 @@ const start = async function (root: HTMLElement) {
 				label: kind === 'defense' ? 'Boarders inside' : 'Away team  /  ' + kind,
 				title: 'Pick your hands',
 				info: html`Deploy up to three. Select a hand to toggle duty. Wounds follow you home.
-					<p>${kind === 'defense' || kind === 'boarding' ? 'Losing the deck fight costs the ship.' : 'Recover gold targets. Guard to return fire.'}</p>`,
+					<p>${kind === 'boarding' ? 'Capture pays +$210 and 75 extra XP. Lose the fight and lose your ship.' : kind === 'defense' ? 'Losing the deck fight costs the ship.' : 'Recover gold targets. Guard to return fire.'}</p>`,
 				items: [{ title: 'Deploy', hint: picks.length + ' / 3', run: deploy }, ...r.crew.map(c => ({
 					title: html`<b>${picks.includes(c.id) ? '◆' : '◇'}</b>${crewCard(c)}`,
 					run() {
@@ -382,16 +415,23 @@ const start = async function (root: HTMLElement) {
 		if (cmd === 'pause' && screen === 'menu') return resume();
 		if (cmd === 'pause' && screen === 'port') return menu();
 		if (cmd === 'ok') return choose(index);
+		if (screen === 'port' && tab === 'Chart' && (cmd === 'brace' || cmd === 'fire') && (r.universe?.size ?? 1) > 1) {
+			audio.cue('move');
+			return select(stepPort(r, target, cmd === 'brace' ? -sectorSize : sectorSize));
+		}
 		const dir = cmd === 'prev' || cmd === 'left' || cmd === 'up' ? -1 : 1;
+		if (screen === 'guide' && (cmd === 'next' || cmd === 'prev' || cmd === 'left' || cmd === 'right')) {
+			const count = manual(device).length;
+			guide = (guide + dir + count) % count;
+			return;
+		}
 		if (cmd === 'next' || cmd === 'prev') {
 			if (screen === 'port') return changeTab(dir);
-			if (screen === 'guide') guide = (guide + dir + 4) % 4;
 			return;
 		}
 		if (cmd === 'left' || cmd === 'right') {
-			if (screen === 'port' && tab === 'Chart') return select((target + dir + sites.length) % sites.length);
+			if (screen === 'port' && tab === 'Chart') return select(stepPort(r, target, dir));
 			if (screen === 'settings' && index === 0) return sound(dir);
-			if (screen === 'guide') { guide = (guide + dir + 4) % 4; return; }
 		} else if (cmd !== 'up' && cmd !== 'down') return;
 		if (items.length) hover((index + dir + items.length) % items.length);
 	};
@@ -448,11 +488,11 @@ const start = async function (root: HTMLElement) {
 		if (screen === 'title') return html`<div class="title">
 			<h1><img src="./brand.svg" alt="Dustline"></h1>
 			<div class="tag">Keep flying</div><div class="list">${list}</div>
-			${saved ? html`<small>Day ${saved.day} · ${frame(saved).name} · ${location(saved.port).name}</small>` : ''}
+			${saved ? html`<small>Day ${saved.day} · ${frame(saved).name} · ${location(saved).name} · ${world(saved).length} ports</small>` : ''}
 		</div><div class="legend">${device === 'touch' ? 'Touch to select' :
 			html`${k('✚','↑ ↓')} Navigate  ${k('A','Enter')} Select`}</div>`;
 		if (screen === 'port') return html`<div class="bridge">
-			<header><div>${icon('wheel')}<b>${location(r.port).name}</b> · Day ${r.day}</div>
+			<header><div>${icon('wheel')}<b>${location(r).name}</b> · Day ${r.day}</div>
 				<div class="stats">${status(r)}</div>
 				<button @click=${menu}>${k('☰','Esc')}Menu</button></header>
 			<nav>${k('LB','Q')}${tabs.map(name => html`<button @click=${() => port(name)} class=${tab === name ? 'selected' : ''}>${name}</button>`)}${k('RB','E')}</nav>
@@ -461,7 +501,7 @@ const start = async function (root: HTMLElement) {
 				<div class="detail"><small>${panel.label}</small><h2>${panel.title}</h2>${panel.info}</div>
 				<div class="list">${list}</div>
 			</div>
-			<footer><span>${milestone(r)}</span><b>${r.job ? contract(r.job) : 'No contract'}</b></footer>
+			<footer><span>${milestone(r)}</span><b>${r.job ? contract(r,r.job) : 'No contract'}</b></footer>
 		</div>`;
 		return html`<div class="overlay"><div class="paper">
 			<div class="kicker">${icon('wheel')}${panel.label}</div>
@@ -541,7 +581,7 @@ const start = async function (root: HTMLElement) {
 		} else if (screen === 'port' && tab === 'Chart') {
 			const chart = ui.querySelector<HTMLElement>('.globes');
 			const marker = ui.querySelector('.planet i');
-			if (chart && marker) space.chart(chart, marker.getBoundingClientRect().width, time);
+			if (chart && marker) space.chart(chart, marker.getBoundingClientRect().width, time, world(r), sector(target) * sectorSize);
 		} else space.hide();
 		raf = requestAnimationFrame(frameStep);
 	};

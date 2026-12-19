@@ -1,5 +1,5 @@
 import { html, svg, type TemplateResult } from 'lit-html';
-import { boardable, current, distance, face, reloadRate, weaponReady, type Battle, type Ship } from './combat';
+import { boardable, current, salvoWarning, distance, face, nextAttack, reloadRate, weaponReady, type Battle, type Ship } from './combat';
 import { faces, frame, opponent, marks, person, level, type Crew } from './frontier';
 import type { Command, Device } from './input';
 
@@ -62,25 +62,38 @@ export const cockpit = function (b: Battle, device: Device, paused: boolean, sen
 	const lock = weaponReady(b);
 	const enemy = b.enemy, p = b.player;
 	const incoming = b.shots.find(s => s.hostile && s.age < s.time);
-	const warning = incoming || b.countdown < 3;
-	const threat = incoming ? incoming.type === 'pod' ? 'Boarders · Brace now' : 'Brace now' :
-		(b.pod ? 'Boarding pod' : 'Hostile salvo') + ' · ' + Math.ceil(b.countdown) + 's';
+	const salvo = salvoWarning(b);
+	const safe = salvo?.safe;
+	const attack = incoming?.type ?? nextAttack(b);
+	const weapon = attack === 'pod' ? 'Boarding pod' : attack === 'torpedo' ? 'Torpedo' : 'Hostile salvo';
+	const eta = incoming ? incoming.time - incoming.age : b.countdown;
+	const warning = !b.brace && !safe && (incoming || b.countdown <= 3);
+	const clock = function (seconds: number) { return (Math.ceil(seconds * 10) / 10).toFixed(1) + 's'; };
+	const threat = salvo ? (safe ? 'Clear' : salvo.gap < 0 ? 'Change course' : 'Evade ' + Math.ceil(salvo.gap) + ' m') + ' · ' + clock(salvo.end) :
+		incoming ? (attack === 'pod' ? 'Boarders' : 'Torpedo') + (eta < 1.8 ? ' · Brace now' : ' · Tracking') :
+		weapon + ' · ' + Math.ceil(b.countdown) + 's';
 	const live = b.status === 'live';
 	const status = b.charging ? 'Charging ' + b.charging.toFixed(1) : wait ? 'Reload ' + (wait / reloadRate(b)).toFixed(1) : lock || (!b.power[0] ? 'Offline' : 'Fire');
 	const firing = b.charging > 0;
 	const ratio = firing ? 1 - b.charging / b.duration : wait ? 1 - wait / w.reload : 1;
 	const near = enemy.hp <= enemy.max * .4;
-	const notice = b.time < b.until ? b.note : near && !boardable(b) ? 'Board within 440 m' :
-		b.time < 8 ? 'Keep the target in your firing arc' : '';
+	const drift = Math.round(Math.hypot(p.drift.x, p.drift.y));
+	const orders = 'Orders live · ' + (device === 'pad' ? 'R stick' : device === 'keys' ? 'Drag / IJKL' : 'Drag') + ' to orbit';
+	const notice = b.counter > 0 ? 'Counterfire +50% · ' + clock(b.counter) :
+		paused ? orders :
+		salvo && !b.brace ? safe ? 'Stay clear until salvo ends' : salvo.gap < 0 ? 'On course for a hit · Turn or reverse' : 'Thrust or reverse out of red' :
+		b.time < b.until ? b.note : near && !boardable(b) ? 'Board within 440 m' :
+		drift > 4 ? 'Recoil drift · ' + drift + ' m/s' :
+		b.time < 5 ? 'Keep the target in your firing arc' : '';
 	return html`<div class="topHud">
 		${integrity(p, enemy, frame(b.run).name)}
 		<div class="helmMenu ${live ? '' : 'spent'}"><button @pointerdown=${down('pause')}>${k('☰','Space')}${paused ? 'Resume' : 'Pause'}</button>
 			<button @pointerdown=${down('back')}>${k('B','Esc')}Menu</button></div>
 		${integrity(enemy, p, opponent(b.run))}
 	</div>
-	<div class="threat ${live && warning ? 'danger' : ''}">${!live ? b.status === 'won' ? 'Target down' : 'Hull breach' : b.brace ? 'Braced · ' + b.brace.toFixed(1) + 's' : threat}</div>
+	<div class="threat ${live && warning ? 'danger' : safe ? 'clear' : ''}">${!live ? b.status === 'won' ? 'Target down' : 'Hull breach' : b.brace ? 'Braced · ' + b.brace.toFixed(1) + 's' : threat}</div>
 
-	<div class="callout ${paused ? 'paused' : ''}">${paused ? 'Orders live · ' + (device === 'pad' ? 'R stick' : device === 'keys' ? 'Drag / IJKL' : 'Drag') + ' to orbit'  : live ? notice : ''}</div>
+	<div class="callout ${paused ? 'paused' : ''}">${live ? notice : ''}</div>
 	<div class="bottomHud ${live ? '' : 'spent'}">
 		<div class="steer">${[['left','↶'],['up','▲'],['right','↷'],['down','▼']].map(([cmd, label]) =>
 			html`<button data-steer=${cmd}>${label}</button>`)}

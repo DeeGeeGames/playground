@@ -1,7 +1,8 @@
 import { html, svg } from 'lit-html';
 import { capacity, damage, faces, frame, gear, hands, hireCost, hulls, jobName, jobs, level,
-	location, marks, opponent, person, ready, siteKind, sites, tollDue, weapons, type Job, type Run } from './frontier';
+	jumpDays, location, marks, milestone, opponent, person, ready, sector, sectorReport, siteKind, stepPort, tollDue, weapons, world, type Job, type Run } from './frontier';
 import { crewCard, key, portrait, type Choice, type Content } from './ui';
+import { sectorName, sectorSize } from './universe';
 import type { Device } from './input';
 
 export const tabs = ['Chart', 'Contracts', 'Arsenal', 'Systems', 'Shipyard', 'Crew'] as const;
@@ -14,8 +15,8 @@ export type Dock = {
 };
 export type Page = { label: string; title: string; info: Content; items: Choice[]; art?: Content };
 export const credits = function (n: number) { return '$' + n.toLocaleString('en-US'); };
-export const contract = function (j: Job) {
-	return jobName[j.kind] + ' · ' + location(j.target).name + (j.tons ? ' · ' + j.tons + ' t' : '');
+export const contract = function (r: Run, j: Job) {
+	return jobName[j.kind] + ' · ' + location(r,j.target).name + (j.tons ? ' · ' + j.tons + ' t' : '');
 };
 const summary = function (title: string, sub: string, detail: Content): Content {
 	return html`<span class="grow">${title}<small>${sub}</small></span><b>${detail}</b>`;
@@ -23,35 +24,52 @@ const summary = function (title: string, sub: string, detail: Content): Content 
 const chart = function (d: Dock): Page {
 	const { run: r, target: i } = d;
 	const here = i === r.port;
-	const site = location(i);
-	const step = function (n: number) { d.select((i + n + sites.length) % sites.length); };
-	const kind = siteKind(i);
+	const site = location(r,i);
+	const page = sector(i), count = r.universe?.size ?? 1;
+	const start = page * sectorSize;
+	const sites = world(r).slice(start,start+sectorSize);
+	const report = sectorReport(r,i);
+	const home = location(r);
+	const local = page === sector(r.port);
+	const days = jumpDays(r,i);
+	const step = function (n: number) { d.select(stepPort(r,i,n)); };
+	const kind = siteKind(r,i);
 	const raid = r.job?.kind === 'freight' && r.job.tons > 3 && r.job.target === i && tollDue(r);
 	const items: Choice[] = [];
-	if (!here) items.push({ title: 'Jump to ' + site.name, hint: raid ? 'Toll patrol' : '1 day', run: d.jump, icon: 'map' });
+	if (!here) items.push({ title: 'Jump to ' + site.name, hint: raid ? 'Toll patrol' : days === 1 ? '1 day' : days + ' days', run: d.jump, icon: 'map' });
 	else {
 		if (i !== 7 || ready(r)) items.push({ title: 'Hunt ' + opponent(r), run: d.battle, hint: r.hunted.includes(i) ? 'Patrol' : 'Duel' });
 		items.push({ title: kind === 'planet' ? 'Land at the dig' : 'Explore derelict', run: d.survey, hint: r.surveyed.includes(i) ? 'Return' : 'Away' });
 		if (r.job && r.job.target === i && r.job.kind === kind) items.reverse();
-		if (i === 7 && !ready(r)) items.push({ title: 'Blockade sealed', run: () => d.tell('Finish 4 jobs, hunt in 3 ports and clear 2 sites.') });
+		if (i === 7 && !ready(r)) items.push({ title: 'Blockade sealed', run: () => d.tell(milestone(r)) });
 		items.push({ title: 'Contracts', icon: 'book', run: () => d.tab('Contracts') });
 	}
-	if (r.job && i !== r.job.target) items.push({ title: 'Plot contract', hint: location(r.job.target).name, run: () => d.select(r.job?.target ?? i) });
+	if (r.job && i !== r.job.target) items.push({ title: 'Plot contract', hint: location(r,r.job.target).name, run: () => d.select(r.job?.target ?? i) });
 	return {
-		label: (here ? 'In orbit' : 'Destination') + '   /   Threat ' + site.threat + ' of 4',
+		label: (here ? 'In orbit' : 'Destination') + ' / Threat ' + site.threat + ' of 4' +
+			(r.hunted.includes(i) ? ' · Hunted' : '') + (r.surveyed.includes(i) ? ' · Surveyed' : ''),
 		title: site.name,
 		info: html`${i === 7 && r.liberated ? 'The relay is silent. Former toll ships now raid the unguarded convoy lanes.' : site.story}
 			<div class="selector course"><button @click=${() => step(-1)}>‹</button>
 			${key(d.device,'← →','← →')} Choose port <button @click=${() => step(1)}>›</button></div>`,
 		items,
-		art: html`<div class="map">
-			<svg viewBox="0 0 100 100" preserveAspectRatio="none">
-				${sites.map((a, n) => svg`<line x1=${location(r.port).x} y1=${location(r.port).y} x2=${a.x} y2=${a.y} class=${n === i ? 'plotted' : ''}/>`)}
-			</svg><div class="globes"></div>
-			${sites.map((p, n) => html`<button style="left:${p.x}%;top:${p.y}%"
-				class="planet ${i === n ? 'target' : ''} ${r.port === n ? 'here' : ''}" @click=${() => d.select(n)}>
-				<i></i><span>${r.job?.target === n ? '★ ' : ''}${p.name}</span>
-			</button>`)}
+		art: html`<div class="atlas">
+			${r.universe ? html`<div class="sector">
+				${count > 1 ? html`<button @click=${() => step(-sectorSize)}>${key(d.device,'LT','[')}‹</button>` : ''}
+				<strong>${sectorName(page)} ${page+1}/${count}</strong>
+				<small class=${report.allied ? 'mint' : ''}>${report.allied ? 'Allied · ½ repairs' :
+					(report.hunt ? '✓ Hunt' : 'Hunt') + ' + ' + (report.site ? '✓ Site' : 'Site')}</small>
+				${count > 1 ? html`<button @click=${() => step(sectorSize)}>›${key(d.device,'RT',']')}</button>` : ''}
+			</div>` : ''}
+			<div class="map">
+				<svg viewBox="0 0 100 100" preserveAspectRatio="none">
+					${sites.map((a, n) => svg`<line x1=${local ? home.x : 0} y1=${local ? home.y : 50} x2=${a.x} y2=${a.y} class=${n+start === i ? 'plotted' : ''}/>`)}
+				</svg><div class="globes"></div>
+				${sites.map((p, n) => html`<button style="left:${p.x}%;top:${p.y}%"
+					class="planet ${i === start+n ? 'target' : ''} ${r.port === start+n ? 'here' : ''}" @click=${() => d.select(start+n)}>
+					<i></i><span>${r.job?.target === start+n ? '★ ' : ''}${p.name}</span>
+				</button>`)}
+			</div>
 		</div>`,
 	};
 };
@@ -62,18 +80,19 @@ const board = function (d: Dock): Page {
 	const postings = jobs(r);
 	const j = active ?? postings[d.index];
 	const desc = !j ? '' : j.kind === 'freight' ?
-		'Deliver ' + j.tons + ' tons of ' + (j.tons === 3 ? 'mail' : 'machine parts') + ' to ' + location(j.target).name + '. ' +
+		'Deliver ' + j.tons + ' tons of ' + (j.tons === 3 ? 'mail' : 'machine parts') + ' to ' + location(r,j.target).name + '. ' +
 			(j.tons === 3 ? 'Mail runs are exempt from tolls.' : tollDue(r) ? 'Toll patrol waiting at destination. Be ready to fight.' : 'Route clear. No toll patrol.') :
-		j.kind === 'bounty' ? 'Destroy or capture ' + opponent(r, j.target) + ' over ' + location(j.target).name + '. Collect salvage on top of the fee.' :
+		j.kind === 'bounty' ? 'Destroy or capture ' + opponent(r, j.target) + ' over ' + location(r,j.target).name + '. Collect salvage on top of the fee.' :
 		j.kind === 'planet' ? 'Lead a ground team into the diggings and bring out both survey cases.' : 'Board the lost transport and bring its black box back to the airlock.';
 	return {
-		label: active ? 'Under contract' : 'Marshal’s office  /  choose one job',
-		title: active ? contract(active) : 'Work wanted',
+		label: j ? (active ? 'Under contract' : 'Work wanted') + ' / ' + sectorName(sector(j.target)) +
+			(j.target === r.port ? ' · Local' : ' · ' + jumpDays(r,j.target) + 'd') : 'Marshal’s office',
+		title: active ? contract(r,active) : 'Work wanted',
 		info: html`${desc}<p class="gold">${j ? credits(j.pay) + ' on completion' : ''}</p>`,
 		items: active ? [
 			{ title: 'Plot contract', run: () => { d.select(active.target); d.tab('Chart'); } },
 			{ title: 'Drop contract', run: () => d.sign(null) },
-		] : postings.map(a => ({ title: summary(contract(a), a.kind === 'freight' ? 'Delivery' : 'Threat ' + location(a.target).threat, credits(a.pay)), run: () => d.sign(a) })),
+		] : postings.map(a => ({ title: summary(contract(r,a), a.kind === 'freight' ? 'Delivery' : 'Threat ' + location(r,a.target).threat, credits(a.pay)), run: () => d.sign(a) })),
 	};
 };
 
@@ -136,6 +155,8 @@ const systems = function (d: Dock): Page {
 const yard = function (d: Dock): Page {
 	const r = d.run;
 	const missing = frame(r).hp - r.hp;
+	const rate = sectorReport(r).allied ? 2 : 1;
+	const cost = Math.min(Math.ceil(missing / rate), r.money);
 	const n = d.index === 0 ? r.hull : d.index - 1;
 	const h = hulls[n] ?? frame(r);
 	const clears = r.surveyed.length + r.hunted.length;
@@ -145,11 +166,11 @@ const yard = function (d: Dock): Page {
 		title: h.name, info: html`${h.slots} guns · ${h.bays} kit${h.bays === 1 ? '' : 's'} · ${h.hold} t · ${Math.round(h.speed * 100)}% thrust
 			<p>${required > clears ? 'Clear more sites or hunt in new ports for a license (' + clears + '/' + required + ').' : 'Trade up with all your gear and crew.'}</p>`,
 		art: html`<div class="shipArt" data-hull=${n}><small>${d.device === 'pad' ? 'R Stick' : 'Drag'} to orbit</small></div>`,
-		items: [{ title: 'Repair hull', hint: missing ? credits(Math.min(missing, r.money)) : 'Sound', run() {
+		items: [{ title: rate === 2 ? 'Repair hull · ½ price' : 'Repair hull', hint: missing ? credits(cost) : 'Sound', run() {
 			if (!missing) return d.tell('Hull at full strength');
-			const amount = Math.min(missing, r.money);
+			const amount = Math.min(missing, cost * rate);
 			if (!amount) return d.tell('Run freight for repair money');
-			d.buy(amount, '+' + amount + ' hull', function () { r.hp += amount; });
+			d.buy(cost, '+' + amount + ' hull', function () { r.hp += amount; });
 		} }, ...hulls.map((v, i) => {
 			const price = v.price - frame(r).price;
 			return {
@@ -173,7 +194,7 @@ const roster = function (d: Dock): Page {
 	return {
 		label: selected ? h.role + '  /  ' + (level(selected) === 5 ? 'Veteran' : selected.xp % 100 + ' / 100 XP') : 'Hands  /  ' + r.crew.length + ' aboard',
 		title: id < 0 ? 'Sick bay' : h.name,
-		info: id < 0 ? 'Wounded hands heal a little on every jump. A downed specialist can’t work until treated.' :
+		info: id < 0 ? 'Wounded hands heal each travel day. A downed specialist can’t work until treated.' :
 			html`${h.line}<p class="mint">${h.skill} · Scales with level</p>${selected ? 'Select to change station. Hull hits wound everyone in that section.' : 'Hire to unlock this specialty and join away teams.'}`,
 		art: id >= 0 ? portrait(id) : '',
 		items: [{ title: 'Treat all hands', hint: medical ? credits(medical) : 'Healthy', run() {
