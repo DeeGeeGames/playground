@@ -1,5 +1,7 @@
-import { type Art, type Pen, disc, halo, heart, label, ring, sprite, star, tau, tongue, unit } from './paint';
-import { power, type Bullet, type Combat, type Enemy, type Strike } from './combat';
+import { type Art, type Pen, type Pose, cel, disc, drawStarbell, ease, halo, heart, label, ring, sprite, star, tau, tongue, unit } from './paint';
+import { beat, enemyPhase, flightPose, turnFrame, type Frame } from './motion';
+import { power, type Bullet, type Combat, type Enemy, type Point, type Strike } from './combat';
+import { emitter } from './foes';
 import { episodeAt } from './season';
 import type { Effects } from './effects';
 
@@ -39,32 +41,42 @@ const foreground = function (p: Pen, art: Art, t: number) {
 	p.restore();
 };
 
-const foe = function (p: Pen, art: Art, e: Enemy, still: boolean) {
-	const { x, y, r, kind, age, hit, telegraph, boss } = e;
-	const alt = boss ? telegraph > 0.18
-		: kind === 'flower' ? telegraph > 0 || e.turn === 1
-			: Math.sin(age * (kind === 'bee' ? 44 : kind === 'bat' ? 24 : kind === 'ghost' ? 5 : 10)) > 0;
-	const size = kind === 'bat' ? (alt ? 2.64 : 3.32) : kind === 'knight' ? (alt ? 3.07 : 2.7)
-		: kind === 'bee' ? 2.75 : kind === 'moth' ? 3.17 : kind === 'sticky' ? 2.77 : 2.55;
-	const bank = still ? 0 : Math.sin(age * (boss ? 3.1 : 6.4)) * (boss ? 0.043 : 0.09);
+const widths: Record<Enemy['kind'], number> = {
+	bat: 87, bee: 79, knight: 117, flower: 84, ghost: 76,
+	toad: 208, moth: 246, boar: 218, snake: 242, sticky: 270,
+};
+
+const foe = function (p: Pen, art: Art, e: Enemy, frame: Frame, still: boolean) {
+	const { r, kind, hit, telegraph, boss } = e;
+	const { x, y } = frame.at(e);
+	const { pose, bank } = frame.gesture(e);
+	const age = e.age - frame.lag;
+	const phase = enemyPhase(e, age, pose, still);
+	const tilt = still ? 0 : bank * (boss ? 0.055 : 0.14)
+		+ Math.sin(age * (boss ? 3.1 : 6.4)) * (boss ? 0.023 : 0.049) * (1 - pose);
 	halo(p, x, y, r * 1.55, boss ? '#180323cc' : '#09031f9e');
 	p.save();
 	if (!still && !boss && hit > 0.06) p.filter = 'brightness(1.22)';
-	const frame = alt ? kind + '2' : kind;
-	const shift = alt && kind === 'sticky' ? -20 : alt && kind === 'bat' ? 9 : alt && kind === 'bee' ? 7 : alt && kind === 'knight' ? 1 : 0;
-	sprite(p, art(frame), x + (alt && kind === 'knight' ? -6 : 0), y + shift, r * size * (alt && kind === 'sticky' ? 0.9 : 1), bank);
+	cel(p, art, kind, phase, x, y, widths[kind], tilt);
 	p.restore();
 	if (telegraph > 0) {
 		const radius = telegraph * (boss ? 37 : 21);
-		const tx = x - r * (kind === 'sticky' ? 0.46 : 0.62);
-		const ty = y + r * (kind === 'sticky' ? -0.52 : 0.16);
+		// Carry the charge from the moving mouth to the fixed launch point.
+		const origin = emitter(e, { x, y });
+		const follow = 1 - ease((telegraph - 0.52) / 0.44);
+		const dx = kind === 'snake' ? -64 : kind === 'sticky' ? -10 : origin.x - x;
+		const dy = kind === 'snake' ? 29 - 89 * phase : kind === 'sticky' ? -50 : origin.y - y;
+		const tx = origin.x + (x + dx - origin.x) * follow;
+		const ty = origin.y + (y + dy - origin.y) * follow;
 		halo(p, tx, ty, radius + 8, '#ff1f31');
 		star(p, tx, ty, radius * 0.7, '#fffce6', '#dc1446', age * 4, 4);
 	}
 };
 
-const projectile = function (p: Pen, b: Bullet) {
-	const { x, y, r, kind, age } = b;
+const projectile = function (p: Pen, b: Bullet, frame: Frame, wand: Point | null = null) {
+	const { r, kind } = b;
+	const { x, y } = frame.shot(b, wand);
+	const age = b.age - frame.lag;
 	if (b.friendly) {
 		const tone = kind === 'mirror' || kind === 'comet' ? '#54faff' : kind === 'firefly' ? '#ffe765' : '#ff90d0';
 		p.save();
@@ -105,12 +117,15 @@ const projectile = function (p: Pen, b: Bullet) {
 	disc(p, x - 0.28 * r, y - 0.36 * r, 0.29 * r, '#fffde6');
 };
 
-const danger = function (p: Pen, s: Strike) {
-	const { x, y, endX, endY, r, kind, live, progress } = s;
+const danger = function (p: Pen, s: Strike, frame: Frame) {
+	const { x, y, endX, endY, r, kind, live } = s;
+	const progress = frame.progress(s);
 	if (live && kind === 'charge') return;
 	const tx = x + (endX - x) * (live ? progress : 1);
 	const ty = y + (endY - y) * (live ? progress : 1);
 	if (live && kind === 'tongue') {
+		// Bridge the mouth to the locked attack line inside the boss's body.
+		tongue(p, x + 31, y - 4, x, y, r);
 		tongue(p, x, y, tx, ty, r);
 		return;
 	}
@@ -143,18 +158,21 @@ const danger = function (p: Pen, s: Strike) {
 	p.restore();
 };
 
-const princess = function (p: Pen, art: Art, c: Combat, fx: Effects, still: boolean) {
-	const h = c.hero;
-	const t = c.time;
-	const { x, y, safe, dash, cast } = h;
-	if (c.fairy) sprite(p, art(Math.sin(t * 31) > 0 ? 'fairy' : 'fairy2'), c.fairy.x, c.fairy.y, 42, 0, -1);
+const princess = function (p: Pen, art: Art, c: Combat, fx: Effects, frame: Frame, still: boolean) {
+	const { time: t, steering } = frame;
+	const { safe, dash, cast } = c.hero;
+	const { x, y } = frame.at(c.hero);
+	if (c.fairy) {
+		const fairy = frame.at(c.fairy);
+		cel(p, art, 'fairy', still ? 0.4 : beat(t * 4), fairy.x, fairy.y, 52, 0, -1);
+	}
 	const spin = dash > 0;
 	const radius = c.upgrades.includes('ballet') ? 82 : 58;
 	const bob = still || spin ? 0 : Math.sin(t * 4.8) * 2.2;
-	const bank = spin || still ? 0 : h.vy * 0.00032;
-	const pose = spin ? dash > 0.185 ? 'front' : dash > 0.12 ? 'side' : dash > 0.054 ? 'spin' : 'dash'
-		: fx.hurting() ? 'hurt' : t % 3.43 > 3.31 ? 'wink' : cast > 0 ? t % 2.36 > 1.86 ? 'focus' : 'cast'
-			: h.vx > 150 ? 'dash' : 'idle';
+	const hurt = fx.recoil();
+	const bank = spin || still ? 0 : steering.bank * 0.098 + Math.sin(t * 4.8 + 0.65) * 0.021 - 0.06 * hurt;
+	const pose: Pose = spin ? { strip: 'turn', phase: turnFrame(dash) / 11 }
+		: hurt > 0 ? { strip: 'recoil', phase: ease(hurt) } : flightPose(steering, t, still);
 	halo(p, x, y, 69, safe > 0 ? '#b2f8ffdc' : '#ffb2db96');
 	if (spin || safe > 0) {
 		ring(p, x, y, spin ? radius : 45, '#8affffd0', 2.5);
@@ -170,18 +188,16 @@ const princess = function (p: Pen, art: Art, c: Combat, fx: Effects, still: bool
 				(1 - phase) * 5.3, i % 2 === 0 ? '#fffbbb' : '#ff95d8', '', phase, 4);
 		}
 	}
-	const width = spin ? 78 : pose === 'cast' || pose === 'dash' ? 98 : 91;
-	sprite(p, art(pose), x - (spin ? 0 : 6), y + bob, width, bank);
-	if (!spin && !fx.hurting()) {
-		const wandX = x + (pose === 'idle' ? 34 : 38);
-		const wandY = y + bob + (pose === 'idle' ? -16 : -11) + 40 * bank;
-		halo(p, wandX, wandY, (cast * 85 + 14) * power(c), '#fff284');
-		star(p, wandX, wandY, (6 + cast * 44) * power(c), '#fffce0', '', t * 2.5, 4);
+	const tip = drawStarbell(p, art, pose, x, y + bob, bank);
+	if (tip) {
+		halo(p, tip.x, tip.y, (cast * 85 + 14) * power(c), '#fff284');
+		star(p, tip.x, tip.y, (6 + cast * 44) * power(c), '#fffce0', '', t * 2.5, 4);
 	}
 	disc(p, x, y, 5, '#601155');
 	disc(p, x, y, 3.9, '#ffdf90');
 	disc(p, x, y, 2.5, '#ff407f');
 	disc(p, x - 0.8, y - 1, 1.2, '#fff');
+	return tip;
 };
 
 const bar = function (p: Pen, x: number, y: number, w: number, ratio: number, color: string) {
@@ -209,7 +225,7 @@ const brambles = function (p: Pen, art: Art, c: Combat) {
 		const a = i * tau / 12;
 		star(p, x + Math.cos(a) * radius, y + Math.sin(a) * radius, 4 + ratio * 5, '#ff4764', '#5e0e3f', a, 4);
 	}
-	if (ready) sprite(p, art('flower2'), x, y, 114);
+	if (ready) cel(p, art, 'flower', ease((age - delay) * 5), x, y, 129);
 	else label(p, 'Move!', x, y > 124 ? y - 69 : y + 69, 19, '#fffac4');
 };
 
@@ -248,17 +264,17 @@ const hud = function (p: Pen, c: Combat, rushTime: number | null) {
 	}
 };
 
-export const drawGame = function (p: Pen, art: Art, c: Combat, fx: Effects, reduced: boolean, rushTime: number | null, compact: boolean) {
+export const drawGame = function (p: Pen, art: Art, c: Combat, fx: Effects, frame: Frame, reduced: boolean, rushTime: number | null, compact: boolean) {
 	p.save();
 	fx.shake(p);
-	const t = reduced ? 0 : c.time;
+	const t = reduced ? 0 : frame.time;
 	landscape(p, art, c.episode, t, c.progress);
 	foreground(p, art, t);
 	brambles(p, art, c);
-	for (const e of c.enemies) foe(p, art, e, reduced);
-	for (const s of c.strikes) danger(p, s);
+	for (const e of c.enemies) foe(p, art, e, frame, reduced);
+	for (const s of c.strikes) danger(p, s, frame);
 	for (const item of c.pickups) {
-		const { x, y } = item;
+		const { x, y } = frame.at(item);
 		halo(p, x, y, 23, item.kind === 'heart' ? '#ff5cb8' : '#ffb830');
 		if (item.kind === 'note') {
 			halo(p, x, y, 26, '#2eefff');
@@ -269,10 +285,10 @@ export const drawGame = function (p: Pen, art: Art, c: Combat, fx: Effects, redu
 			star(p, x - 1, y - 1, 7, '#fff4b5', '');
 		}
 	}
-	for (const b of c.bullets) if (b.friendly) projectile(p, b);
-	princess(p, art, c, fx, reduced);
+	const wand = princess(p, art, c, fx, frame, reduced);
+	for (const b of c.bullets) if (b.friendly) projectile(p, b, frame, wand);
 	fx.draw(p);
-	for (const b of c.bullets) if (!b.friendly) projectile(p, b);
+	for (const b of c.bullets) if (!b.friendly) projectile(p, b, frame);
 	p.restore();
 	if (!compact) hud(p, c, rushTime);
 };

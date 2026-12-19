@@ -12,12 +12,17 @@ export const loadImage = async function (name: string) {
 	return img;
 };
 
+const strips = [
+	'glide', 'pitch', 'speed', 'cast', 'recoil', 'turn', 'pip', 'fairy', 'run',
+	'sticky', 'toad', 'moth', 'boar', 'snake', 'bat', 'bee', 'ghost', 'flower', 'knight',
+] as const;
+export type Strip = typeof strips[number];
+
 export const loadArt = async function () {
 	const images = new Map<string, HTMLImageElement>();
 	await Promise.all([
-		'idle', 'cast', 'dash', 'spin', 'hurt', 'prince', 'run', 'sticky', 'toad', 'moth', 'boar', 'snake',
-		'bat', 'bee', 'ghost', 'flower', 'knight', 'fairy', 'bat2', 'bee2', 'ghost2', 'flower2', 'knight2', 'fairy2',
-		'hedge', 'toad2', 'moth2', 'boar2', 'snake2', 'sticky2', 'run2', 'front', 'side', 'wink', 'focus', 'scene0', 'scene1', 'scene2', 'scene3', 'scene4', 'ending',
+		'hedge', 'scene0', 'scene1', 'scene2', 'scene3', 'scene4', 'ending',
+		...strips.map(name => 'motion/' + name),
 	].map(async function (name) {
 		images.set(name, await loadImage(name));
 	}));
@@ -138,4 +143,44 @@ export const tongue = function (p: Pen, x: number, y: number, tx: number, ty: nu
 	disc(p, length, 0, r * 0.98, '#eb2158');
 	disc(p, length + r * 0.32, -r * 0.39, r * 0.33, '#ffadc4');
 	p.restore();
+};
+
+// Transparent square cels share an anchor in each single-row strip.
+export const cel = function (
+	p: Pen, art: Art, name: Strip, phase: number, x: number, y: number, width: number, angle = 0, facing = 1,
+) {
+	const img = art('motion/' + name);
+	const edge = img.height;
+	const index = Math.round(unit(phase) * (img.width / edge - 1));
+	p.save();
+	p.translate(x, y);
+	p.rotate(angle);
+	p.scale(facing, 1);
+	p.drawImage(img, index * edge, 0, edge, edge, -width / 2, -width / 2, width, width);
+	p.restore();
+	return index;
+};
+
+// Waist and star registrations in stage units, shared by the show and flight.
+const costumes = {
+	glide: { width: 123, tips: [[34, -18]] },
+	speed: { width: 126, tips: [[30, -16], [30, -15], [29, -15], [30, -14], [30, -12], [30, -11], [31, -10], [33, -9]] },
+	pitch: { width: 127, tips: [[29, -28], [31, -20], [32, -14], [31, -8], [32, -5], [34, 0], [33, 8], [33, 13]] },
+	cast: { width: 130, tips: [[32, -17], [30, -17], [30, -14], [31, -13], [31, -12], [31, -11], [31, -12], [33, -13]] },
+	recoil: { width: 125, tips: [] },
+	turn: { width: 94, tips: [] },
+} as const;
+export interface Pose { strip: keyof typeof costumes; phase: number }
+export const drawStarbell = function (
+	p: Pen, art: Art, pose: Pose, x: number, y: number, angle: number, scale = 1,
+) {
+	const { width, tips } = costumes[pose.strip];
+	const index = cel(p, art, pose.strip, pose.phase, x, y, width * scale, angle);
+	const tip = tips[index] ?? tips[0];
+	if (!tip) return null;
+	const [dx, dy] = tip;
+	return {
+		x: x + (Math.cos(angle) * dx - Math.sin(angle) * dy) * scale,
+		y: y + (Math.sin(angle) * dx + Math.cos(angle) * dy) * scale,
+	};
 };

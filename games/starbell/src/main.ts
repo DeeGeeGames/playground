@@ -7,8 +7,9 @@ import { createEffects } from './effects';
 import { menus, mobileHud, type Dispatch, type Screen, type View } from './menus';
 import { loadArt } from './paint';
 import { episodeAt, levels, loadSeason, pendingCharm, record, saveSeason, soundtrack } from './season';
-import { ending, opening, sceneLength } from './show';
+import { ending, endingLines, opening, openingLines, sceneLength } from './show';
 import { drawGame } from './stage';
+import { createMotion } from './motion';
 
 const start = async function (root: HTMLElement) {
 	const canvas = root.querySelector('canvas');
@@ -32,6 +33,7 @@ const start = async function (root: HTMLElement) {
 		saved: true, fromPause: false, track: 0,
 	};
 	let fx = createEffects();
+	let motion = createMotion();
 	let raf = 0;
 	let last = performance.now();
 	let accumulator = 0;
@@ -85,6 +87,7 @@ const start = async function (root: HTMLElement) {
 		const create = v.rush === null ? createCombat : createDuel;
 		v.combat = create(v.episode, season.difficulty, [...upgrades]);
 		fx = createEffects();
+		motion = createMotion();
 		finish = 0;
 		accumulator = 0;
 		go('flight');
@@ -220,7 +223,7 @@ const start = async function (root: HTMLElement) {
 			ending(p, art, v.time, season.reduced);
 		}
 		if (v.time >= sceneLength) go(v.screen === 'opening' ? 'brief' : 'curtain');
-		else present();
+		else if ((v.screen === 'opening' ? openingLines : endingLines).some(([cue]) => passed(cue))) present();
 	};
 	const portrait = matchMedia('(max-aspect-ratio: 1/1)');
 	const flight = function (dt: number) {
@@ -234,7 +237,9 @@ const start = async function (root: HTMLElement) {
 				continue;
 			}
 			const boss = c.boss;
+			motion.beforeTick(c);
 			tick(c, input.sample(c, season.cast));
+			motion.afterTick(c);
 			if (!boss && c.boss) audio.music('boss', v.episode);
 			for (const event of c.events) {
 				fx.apply(event, season.reduced);
@@ -246,7 +251,7 @@ const start = async function (root: HTMLElement) {
 			}
 		}
 		const rushTime = v.rush === null ? null : v.rush + c.time;
-		drawGame(p, art, c, fx, season.reduced, rushTime, portrait.matches);
+		drawGame(p, art, c, fx, motion.sample(c, accumulator * 60), season.reduced, rushTime, portrait.matches);
 		const gauges = menu.querySelector<HTMLElement>('.mobile-hud');
 		if (portrait.matches && gauges) render(mobileHud(c, rushTime), gauges);
 		root.classList.toggle('charged', c.hero.charge >= 100);
@@ -267,7 +272,7 @@ const start = async function (root: HTMLElement) {
 		canvas.width = Math.round(960 * scale);
 		canvas.height = Math.round(540 * scale);
 		p.setTransform(canvas.width / 960, 0, 0, canvas.height / 540, 0, 0);
-		if (v.fromPause) drawGame(p, art, v.combat, fx, season.reduced, v.rush, portrait.matches);
+		if (v.fromPause) drawGame(p, art, v.combat, fx, motion.sample(v.combat, accumulator * 60), season.reduced, v.rush, portrait.matches);
 	};
 	const frame = function (now: number) {
 		const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
