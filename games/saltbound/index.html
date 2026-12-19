@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+		<meta name="theme-color" content="#0a1924">
+		<title>Saltbound · DeeGee Games</title>
+		<link rel="icon" href="data:,">
+		<link rel="stylesheet" href="./style.css">
+	</head>
+	<body>
+		<main id="game" style="--harbor:url('./harbor.webp');--cover:url('./cover.webp');--crew:url('./crew.webp')">
+			<div id="art"></div>
+			<div id="embers"></div>
+			<canvas id="world"></canvas>
+			<canvas id="hud"></canvas>
+			<div id="touch">
+				<button id="pause" data-bind="pause">Ⅱ</button>
+				<div id="stick" data-bind="stick"><i></i></div>
+				<button class="brake" data-bind="brake">Stop</button>
+				<button class="align" data-bind="align">Align</button>
+				<button class="order" data-bind="command">Wing</button>
+				<button class="zoom" data-bind="zoom">Zoom</button>
+				<button class="vent" data-bind="vent">Vent</button>
+				<button class="guns" data-bind="primary">I</button>
+				<button class="alt" data-bind="secondary">II</button>
+				<button class="salvo" data-bind="missiles">Lock</button>
+			</div>
+			<section id="menu"></section>
+			<div id="error" hidden></div>
+		</main>
+		<script type="module" src="./main.ts"></script>
+	</body>
+</html>
