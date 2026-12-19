@@ -1,8 +1,10 @@
 import {
 	Bone, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group,
-	MeshBasicMaterial, MeshLambertMaterial, Skeleton, SkinnedMesh, Sphere,
+	MeshBasicMaterial, type MeshLambertMaterial, Skeleton, SkinnedMesh, Sphere,
 	Uint16BufferAttribute, Vector3,
 } from 'three';
+import { foot, gait } from './footwork';
+import { furMaterial, groom, type Groom } from './fur';
 
 export type Coat = {
 	fur: string;
@@ -15,7 +17,6 @@ export type Coat = {
 
 export type Pose = {
 	time: number;
-	speed: number;
 	turn: number;
 	bite: number;
 	swing?: number;
@@ -29,6 +30,8 @@ export type Pose = {
 
 export type Creature = {
 	root: Group;
+	spine: Bone;
+	paws: readonly Vector3[];
 	pose: (pose: Pose) => void;
 	dispose: () => void;
 };
@@ -37,15 +40,17 @@ type Species = 'wolf' | 'deer' | 'boar' | 'hare';
 type Point = readonly [number, number, number];
 type Joint = { bone: Bone; origin: Vector3; index: number };
 type Section = readonly [position: number, center: number, width: number, radius: number, offsetX?: number];
-type Paint = Color | ((section: number, band: number) => Color | [Color, Color]);
+type Paint = Color | ((section: number, band: number) => Color);
+type Pigment = Color | ((point: Point) => Color);
 
-const { PI, sin, cos, min, max, hypot, atan2, acos } = Math;
+const { PI, sin, cos, min, max } = Math;
 const blend = function(a: Color, b: Color, t: number) {
 	return a.clone().lerp(b, t);
 };
 const ink = new Color('#17161d');
 const snow = new Color('#fff8e8');
 const sides = [-1, 1] as const;
+const vertical = new Vector3(0, 1, 0);
 const skins = new Map<string, {
 	geometry: BufferGeometry;
 	material: MeshLambertMaterial;
@@ -55,7 +60,7 @@ const skins = new Map<string, {
 
 // One skin per animal. All rigid parts share the same vertex buffers, including
 // the small tufts, fangs and paws. Only the irises and catchlights are unlit.
-const buildSkin = function(key: string) {
+const buildSkin = function(key: string, cut: number) {
 	const shared = skins.get(key);
 	const bones: Bone[] = [];
 	const positions: number[] = [];
@@ -64,6 +69,9 @@ const buildSkin = function(key: string) {
 	const joints: number[] = [];
 	const lit: number[] = [];
 	const bright: number[] = [];
+	const uv: number[] = [];
+	const hair = groom(cut, lit);
+	const normals = new Map<number, Vector3>();
 
 	const joint = function(parent: Joint | null, x: number, y: number, z: number): Joint {
 		const bone = new Bone();
@@ -74,42 +82,62 @@ const buildSkin = function(key: string) {
 		return { bone, origin, index: bones.push(bone) - 1 };
 	};
 
-	const polygon = function(part: Joint, color: Color, points: readonly Point[], glow = false) {
+	const vertex = function(part: Joint, p: Vector3, color: Color, u = .5, v = .03): number {
+		const index = positions.length / 3;
+		positions.push(p.x + part.origin.x, p.y + part.origin.y, p.z + part.origin.z);
+		colors.push(color.r, color.g, color.b);
+		joints.push(part.index, 0, 0, 0);
+		weights.push(1, 0, 0, 0);
+		uv.push(u, v);
+		return index;
+	};
+
+	const polygon = function(part: Joint, color: Pigment, points: readonly Point[], glow = false) {
 		if (shared) return;
 		const indices = glow ? bright : lit;
 		const offset = positions.length / 3;
-		for (const [i, [x, y, z]] of points.entries()) {
-			positions.push(x + part.origin.x, y + part.origin.y, z + part.origin.z);
-			colors.push(color.r, color.g, color.b);
-			joints.push(part.index, 0, 0, 0);
-			weights.push(1, 0, 0, 0);
+		for (const [i, point] of points.entries()) {
+			vertex(part, new Vector3(...point), typeof color === 'function' ? color(point) : color);
 			if (i > 1) indices.push(offset, offset + i - 1, offset + i);
 		}
 	};
 
-	// Sweep elliptical contours about the spine (Z) or a limb (Y).
+	// Share vertices between rings so shading and markings flow over the skin.
 	// Band 0 is the dorsal/front edge. Higher bands wrap around to the belly.
-	const loft = function(part: Joint, axis: 'y' | 'z', paint: Paint, sections: readonly Section[], count = 8) {
+	const loft = function(part: Joint, axis: 'y' | 'z', paint: Paint, sections: readonly Section[], bands = 8, style?: Groom, yaw = 0) {
 		if (shared) return;
-		const point = function([along, center, w, h, x = 0]: Section, i: number): Point {
-			const a = i * 2 * PI / count;
-			const width = x + w * sin(a);
-			const b = center + h * cos(a);
-			return axis === 'y' ? [width, along, b] : [width, b, along];
+		const detailed = style !== 'short' && (style || typeof paint === 'function');
+		const count = detailed ? bands * 2 : bands;
+		const lock = function(p: Vector3, color: Color, normal: Vector3, u: number, v: number) {
+			const index = vertex(part, p, color, u, v);
+			normals.set(index, normal.normalize());
+			return index;
 		};
-		for (const [row, current] of sections.entries()) {
-			const next = sections[row + 1];
+		const rings = sections.map(function([along, center, w, h, x = 0], row) {
+			return Array.from({ length: count }, function(_, i) {
+				const a = i * 2 * PI / count;
+				const width = x + w * sin(a);
+				const b = center + h * cos(a);
+				const p = axis === 'y' ? new Vector3(width, along, b) : new Vector3(width, b, along);
+				const band = Math.floor(min(i, count - i) * bands / count);
+				const color = typeof paint === 'function' ? paint(row, min(bands / 2 - 1, band)) : paint;
+				const radial = axis === 'y' ? new Vector3(sin(a), 0, cos(a)) : new Vector3(sin(a), cos(a), 0);
+				if (yaw) {
+					p.applyAxisAngle(vertical, yaw);
+					radial.applyAxisAngle(vertical, yaw);
+				}
+				return { p, index: vertex(part, p, color), color, radial };
+			});
+		});
+		for (const [row, current] of rings.entries()) {
+			const next = rings[row + 1];
 			if (!next) break;
-			for (let i = 0; i < count; i++) {
-				const color = typeof paint === 'function' ? paint(row, min(i, count - i - 1)) : paint;
-				const near = i < count / 2 ? i : i + 1;
-				const far = i < count / 2 ? i + 1 : i;
-				const a = point(current, near);
-				const b = point(next, near);
-				const c = point(next, far);
-				const d = point(current, far);
-				polygon(part, color instanceof Color ? color : color[0], [a, b, c]);
-				polygon(part, color instanceof Color ? color : color[1], [a, c, d]);
+			for (const [i, a] of current.entries()) {
+				const b = next[i], c = next[(i + 1) % count], d = current[(i + 1) % count];
+				if (!b || !c || !d) continue;
+				if (axis === 'y') lit.push(a.index, d.index, c.index, a.index, c.index, b.index);
+				else lit.push(a.index, b.index, c.index, a.index, c.index, d.index);
+				if (style) hair(style, axis, a, b, c, d, lock);
 			}
 		}
 	};
@@ -128,6 +156,7 @@ const buildSkin = function(key: string) {
 	const upload = function() {
 		const geometry = new BufferGeometry();
 		geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+		geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
 		geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
 		geometry.setAttribute('skinIndex', new Uint16BufferAttribute(joints, 4));
 		geometry.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
@@ -135,7 +164,9 @@ const buildSkin = function(key: string) {
 		geometry.addGroup(0, lit.length, 0);
 		geometry.addGroup(lit.length, bright.length, 1);
 		geometry.computeVertexNormals();
-		const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+		const normal = geometry.getAttribute('normal');
+		for (const [i, n] of normals) normal.setXYZ(i, n.x, n.y, n.z);
+		const material = skins.values().next().value?.material ?? furMaterial();
 		const highlights = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
 		const buffers = { geometry, material, highlights, users: 0 };
 		skins.set(key, buffers);
@@ -167,7 +198,10 @@ const buildSkin = function(key: string) {
 			if (buffers.users) return;
 			skins.delete(key);
 			geometry.dispose();
-			material.dispose();
+			if (!skins.size) {
+				material.map?.dispose();
+				material.dispose();
+			}
 			highlights.dispose();
 		};
 		return { root, dispose };
@@ -182,34 +216,46 @@ const wolfFace = function(skin: Skin, head: Joint, jaw: Joint, coat: Coat) {
 	const fur = new Color(coat.fur);
 	const pale = new Color(coat.chest);
 	const shadow = blend(fur, ink, .57);
-	const mask = coat.pattern === 2 ? blend(pale, snow, .36) : blend(fur, pale, .18);
-	const brow = coat.pattern === 2 ? shadow : blend(fur, pale, .52);
-	const ear = blend(shadow, new Color('#ba7d73'), .49);
+	const mask = coat.pattern === 2 ? blend(pale, snow, .36) : blend(fur, pale, .46);
+	const brow = coat.pattern === 2 ? shadow : blend(fur, pale, .32);
+	const ear = blend(shadow, new Color('#865a47'), .31);
 	const fang = new Color('#ffeccc');
 	const gold = new Color(coat.eyes);
-	const scars = new Color('#a65d50');
-	const scarRim = new Color('#e7b69c');
-
+	const scars = new Color('#843b26');
+	const scarRim = new Color('#a16553');
+	const skull: readonly Section[] = [
+		[-.217, -.035, 0, 0], [-.175, .012, .151, .147], [-.096, .007, .212, .213],
+		[.015, .01, .221, .215], [.083, .019, .201, .191], [.117, .018, .187, .165],
+		[.152, .011, .166, .134], [.198, -.004, .136, .106],
+		[.234, -.017, .114, .082], [.278, -.021, .105, .075],
+		[.346, -.029, .09, .064], [.383, -.03, .061, .055], [.398, -.031, 0, 0],
+	];
 	loft(head, 'z', (i, band) => {
-		if (band >= 4) return pale;
-		if (coat.pattern === 2 && i >= 2 && band === 0) return mask;
-		if (i >= 3 && band === 3) return mask;
-		if (i >= 4) return band === 0 ? shadow : mask;
-		if (band === 0 && coat.pattern === 1) return shadow;
-		return band === 3 ? blend(fur, pale, .1) : fur;
-	}, [
-		[-.217, -.035, 0, 0], [-.111, .006, .187, .18], [.015, .01, .214, .21],
-		[.117, .02, .187, .17], [.198, -.004, .136, .106], [.25, -.026, .104, .075],
-		[.348, -.032, .087, .062], [.386, -.032, .051, .044], [.397, -.032, 0, 0],
+		if (band >= 5) return pale;
+		if (band === 4) return i >= 7 ? pale : mask;
+		if (coat.pattern === 2 && i >= 3 && band === 0) return mask;
+		if (i >= 7 && band === 3) return pale;
+		if (i >= 8) return band === 0 ? fur : band === 1 ? mask : blend(mask, pale, .61);
+		if (band === 0 && coat.pattern === 1) return blend(shadow, fur, .59);
+		if (i >= 5 && band === 2) return shadow;
+		if (i > 4 && band === 1) return brow;
+		return band === 3 ? blend(fur, pale, .11) : fur;
+	}, skull, 16, 'cheek');
+	const bridge = new Color('#413b3d');
+	loft(head, 'z', (_, band) => band === 0 ? bridge : ink, [
+		[.347, .016, 0, 0], [.36, .009, .056, .032], [.374, .002, .072, .039],
+		[.393, -.006, .066, .041], [.406, -.009, .048, .033], [.41, -.008, 0, 0],
 	], 12);
-	loft(head, 'z', (_, band) => band === 0 ? new Color('#343039') : ink, [
-		[.326, -.014, 0, 0], [.351, -.005, .079, .046],
-		[.387, -.017, .072, .043], [.411, -.015, 0, 0],
-	]);
-	loft(jaw, 'z', (i, band) => band < 2 || i === 0 ? ink : pale, [
-		[0, .02, .102, .059], [.085, -.011, .092, .058], [.203, -.009, .068, .038],
-		[.236, -.006, .055, .032], [.259, .003, 0, 0],
-	]);
+	loft(head, 'z', ink, [
+		[.118, -.093, .089, .015], [.159, -.092, .139, .023], [.181, -.091, .131, .022],
+		[.22, -.09, .109, .012], [.272, -.088, .092, .011], [.337, -.085, .079, .012],
+		[.368, -.082, .064, .014], [.382, -.081, .04, .012], [.386, -.081, 0, 0],
+	], 16);
+	loft(jaw, 'z', pale, [
+		[0, -.005, .121, .054], [.043, -.016, .115, .049], [.093, -.021, .103, .047],
+		[.178, -.022, .092, .037], [.22, -.021, .082, .034], [.24, -.019, .069, .032],
+		[.25, -.018, .047, .026], [.258, -.012, 0, 0],
+	], 16);
 	loft(jaw, 'z', new Color('#b65759'), [
 		[.02, .044, .06, 0], [.105, .035, .066, .012], [.226, .026, .035, .011],
 		[.246, .023, 0, 0],
@@ -217,48 +263,89 @@ const wolfFace = function(skin: Skin, head: Joint, jaw: Joint, coat: Coat) {
 	const ears: Bone[] = [];
 	const eyes: Bone[] = [];
 	for (const s of sides) {
-		const base = joint(head, .129 * s, .131, -.043);
+		const base = joint(head, .128 * s, .128, -.046);
 		ears.push(base.bone);
-		loft(base, 'y', (i, band) => band === 0 && i < 3 ? ear : i > 2 || band === 1 ? shadow : fur, [
-			[-.061, 0, .1, .07], [.04, 0, .094, .062, .017 * s],
-			[.128, -.009, .064, .045, .035 * s], [.219, -.026, .023, .021, .06 * s],
-			[.25, -.028, 0, 0, .063 * s],
-		]);
-		tuft(base, mask, [0, .012, .051], .041, .014, [.061 * s, .092, .059]);
-		tuft(base, pale, [.038 * s, .012, .053], .03, .02, [.07 * s, .071, .059]);
-		// Angular cheek ruff and the pale streak extending from the muzzle.
-		const size = coat.fluff * .019;
-		tuft(head, fur, [.155 * s, .029, .096], .052, .103, [(.236 + size) * s, -.044, -.116]);
-		tuft(head, mask, [.151 * s, -.038, .129], .035, .068, [(.226 + size) * s, -.124, -.075]);
-		tuft(head, pale, [.122 * s, -.091, .108], .042, .072, [(.185 + size) * s, -.205, -.046]);
-		tuft(head, shadow, [.147 * s, .045, .114], .042, .023, [(.226 + size) * s, .003, -.07]);
-		tuft(head, fang, [.062 * s, -.074, .289], .017, .018, [.061 * s, -.133, .292]);
+		const yaw = s * .46;
+		loft(base, 'y', (i, band) => i >= 4 || band === 1 ? shadow : fur, [
+			[-.061, 0, .109, .081], [.04, 0, .11, .078, .011 * s],
+			[.128, -.008, .088, .055, .023 * s], [.19, -.014, .054, .037, .033 * s],
+			[.234, -.021, .026, .021, .04 * s], [.251, -.024, .014, .012, .04 * s],
+			[.263, -.026, 0, 0, .042 * s],
+		], 8, undefined, yaw);
+		loft(base, 'y', (i, band) => band < 1 && i > 1 ? ear : blend(mask, fur, .18), [
+			[-.008, .067, .024, .016], [.031, .066, .067, .021, .01 * s],
+			[.094, .055, .068, .017, .019 * s], [.142, .044, .053, .015, .024 * s],
+			[.187, .026, .033, .014, .032 * s], [.228, .005, 0, 0, .04 * s],
+		], 10, 'ear', yaw);
+		tuft(head, fang, [.084 * s, -.078, .287], .011, .011, [.086 * s, -.11, .287]);
+		tuft(head, fang, [.113 * s, -.078, .208], .011, .014, [.115 * s, -.109, .208]);
 		tuft(jaw, fang, [.049 * s, .022, .197], .014, .01, [.05 * s, .065, .185]);
-		// Inset almond eye with a moving lid. The pupil stays black in backlight.
-		const socket = joint(head, .137 * s, .047, .173);
+
+		// Follow the skull across the brow and cheek so the lids and scars
+		// stay against the face when viewed along the length of the snout.
+		const socket = joint(head, .14 * s, .05, .165);
 		const eye = joint(socket, 0, 0, 0);
 		eyes.push(eye.bone);
 		const point = function(u: number, v: number, out: number): Point {
-			const contour = out - 2.4 * max(0, u) ** 2 - 2.3 * v * v;
-			return [s * (.63 * u + .79 * contour), v, -.78 * u + .63 * contour - v * .45];
+			const z = .165 - .87 * u - max(0, v) * (.17 + 5.7 * v);
+			const at = skull.findIndex(section => section[0] >= z);
+			const a = skull[at - 1];
+			const b = skull[at];
+			if (!a || !b) throw new Error('Eye outside skull');
+			const t = (z - a[0]) / (b[0] - a[0]);
+			const y = v + .05 - (a[1] + t * (b[1] - a[1]));
+			const h = a[3] + t * (b[3] - a[3]);
+			const x = (a[2] + t * (b[2] - a[2])) * Math.sqrt(max(0, 1 - (y / h) ** 2));
+			return [s * (x - .14 + out), v, z - .165 + out * .48];
 		};
-		const patch = function(p: Joint, color: Color, out: number, coordinates: [number, number][], glow = false) {
-			polygon(p, color, coordinates.map(([x, y]) => point(x, y, out)), glow);
+		const patch = function(p: Joint, color: Pigment, depth: number, coordinates: [number, number][], glow = false) {
+			polygon(p, color, coordinates.map(([x, y]) => point(x, y, depth)), glow);
 		};
-		patch(socket, shadow, .008, [[-.076, -.011], [-.04, .05], [.022, .058], [.085, .042], [.061, -.013], [.007, -.046], [-.049, -.039]]);
-		patch(socket, brow, .012, [[-.044, .047], [-.024, .071], [.019, .076], [.044, .058], [-.013, .041]]);
-		patch(eye, ink, .012, [[-.061, -.023], [-.025, .026], [.075, .038], [.047, -.009], [.008, -.032], [-.025, -.033]]);
-		patch(eye, gold, .015, [[-.044, -.012], [-.023, .012], [.038, .021], [.023, -.011], [.005, -.02], [-.022, -.021]], true);
-		patch(eye, ink, .017, [[-.021, .014], [.006, .017], [.008, -.005], [-.003, -.018], [-.018, -.012]], true);
-		patch(eye, snow, .019, [[-.024, .012], [-.012, .014], [-.012, .004], [-.022, .003]], true);
-		polygon(head, new Color('#07080b'), [[.046 * s, .008, .4], [.067 * s, -.007, .393], [.048 * s, -.021, .399], [.03 * s, -.005, .406]]);
+		// The upper lid covers the top of the iris. Break the dark liner into
+		// short spans so the canthus tapers neatly around the muzzle.
+		const lid = function(p: Joint, color: Color, depth: number, width: number, radius: number) {
+			const line = function(t: number, side: number) {
+				const h = radius * (1 - t * t) ** 2;
+				const y = t * .013 + (side > 0 ? h * (.91 - .3 * t) : -h * 1.07) - .001;
+				return point(width * t, y, depth);
+			};
+			for (let i = -6; i < 6; i++) {
+				const a = i / 6, b = (i + 1) / 6;
+				polygon(p, color, [line(a, 1), line(b, 1), line(b, -1), line(a, -1)]);
+			}
+		};
+		lid(socket, blend(shadow, fur, .41), .002, .056, .024);
+		lid(eye, ink, .005, .05, .019);
+		const iris = function([, y]: Point) { return blend(gold, ink, max(0, y * 37 + .24)); };
+		patch(eye, iris, .007, [
+			[-.016, .005], [-.011, .009], [.002, .011], [.013, .01], [.014, .001],
+			[.011, -.009], [.005, -.015], [-.005, -.017], [-.014, -.012], [-.018, -.004],
+		], true);
+		patch(eye, ink, .009, [
+			[-.009, .009], [.005, .011], [.005, 0], [.003, -.006], [-.002, -.009],
+			[-.007, -.006], [-.009, -.001],
+		], true);
+		patch(eye, snow, .011, [[-.012, .005], [-.009, .008], [-.005, .006], [-.007, .001], [-.011, .001]], true);
+		patch(socket, brow, .003, [[-.044, .034], [-.021, .051], [.012, .055], [.032, .05], [-.011, .043]]);
+		const nostril = new Color('#050507');
+		polygon(head, nostril, Array.from({ length: 12 }, function(_, i): Point {
+			const a = PI * i / 6;
+			return [s * (.057 + .013 * cos(a)), -.003 + .014 * sin(a), .399 - .014 * cos(a)];
+		}));
+		for (let j = 0; j < 7; j++) {
+			const z = .253 + (j % 4) * .022 + (j > 3 ? .01 : 0);
+			const y = -.041 - (j > 3 ? .014 : 0);
+			const x = (.109 - (z - .25) * .187 + (y + .04) * .39) * s;
+			polygon(head, shadow, [[x, y, z], [x, y + .003, z + .004], [x, y, z + .008], [x, y - .002, z + .004]]);
+		}
 		if (s === 1 && (coat.scar === 1 || coat.scar === 2)) {
 			const n = coat.scar === 1 ? 1 : 3;
 			for (let i = 0; i < n; i++) {
-				const x = i * .029 - .023;
-				patch(socket, scars, .019, [[x - .041, .106], [x + .014, .024], [x, .018]]);
-				patch(socket, scarRim, .02, [[x - .041, .106], [x, .018], [x - .008, .023]]);
-				patch(socket, scars, .019, [[x + .013, -.02], [x + .026, -.019], [x + .044, -.084 + i * .009]]);
+				const x = n === 1 ? -.008 : i * .019 - .019;
+				const top = .082 + i * .005;
+				patch(socket, scars, .005, [[x - .002, top], [x + .001, .047], [x + .003, .021], [x - .002, .021], [x - .005, .048]]);
+				patch(socket, scarRim, .006, [[x - .002, top], [x - .005, .048], [x - .002, .021], [x - .006, .024]]);
+				if (n > 1) patch(socket, scars, .006, [[x + .004, -.021], [x + .009, -.019], [x + .023, -.082 - i * .007]]);
 			}
 		}
 	}
@@ -341,10 +428,10 @@ const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: J
 	const hare = kind === 'hare';
 	const bulk = boar ? 1.35 : hare ? 1.25 : 1;
 	loft(spine, 'z', (i, band) => {
-		if (band >= 5 || band === 4 && i > 4) return pale;
+		if (band >= 5 || band === 4 && i > 6) return pale;
 		if (band === 4) return under;
 		if (coat.pattern === 1 && i < 7 && band < 2) return band === 0 ? mantle : blend(mantle, fur, .26);
-		if (coat.pattern === 3 && i % 2 === 0 && band < 3) return band === 2 ? [mantle, fur] : mantle;
+		if (coat.pattern === 3 && i % 2 === 0 && band < 3) return band === 2 ? blend(mantle, fur, .35) : mantle;
 		if (band === 0 && coat.pattern === 2) return under;
 		return band === 1 ? guard : fur;
 	}, [
@@ -353,7 +440,7 @@ const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: J
 		[-.071, hare ? .056 : .002, .201 * bulk, (hare ? .311 : .222) * bulk], [.14, -.012, .235 * bulk, .276 * bulk],
 		[.338, .002, .244 * bulk, .311 * bulk], [.513, .002, .212 * bulk, .249 * bulk],
 		[.632, .044, .141 * bulk, .145 * bulk], [.675, .042, 0, 0],
-	], 12);
+	], 12, wolf ? 'back' : 'short');
 	if (deer) {
 		loft(neck, 'y', (_, band) => band === 0 ? pale : fur, [
 			[-.147, .019, .174, .139], [.175, .119, .179, .176],
@@ -361,15 +448,16 @@ const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: J
 		]);
 	} else {
 		loft(neck, 'z', (i, band) => {
-			if (band >= 4) return pale;
-			if (band === 3) return under;
+			if (band >= 5) return pale;
+			if (band === 4) return blend(pale, fur, .24);
+			if (band === 3) return blend(fur, pale, .09);
 			if (band <= 1 && coat.pattern === 1) return mantle;
 			return i === 1 ? guard : fur;
 		}, [
 			[-.141, .061, 0, 0], [.027, .123, .236 * bulk, .249 * bulk],
 			[.212, .233, .253 * bulk, .292 * bulk], [.393, .264, .217 * bulk, .276 * bulk],
 			[.499, .304, .159 * bulk, .212 * bulk], [.542, .348, 0, 0],
-		], 12);
+		], 12, wolf ? 'ruff' : 'short');
 	}
 	if (boar) {
 		loft(spine, 'z', mantle, [
@@ -388,41 +476,23 @@ const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: J
 		]);
 		return;
 	}
-	const size = coat.fluff * .039;
-	for (const s of sides) {
-		tuft(spine, guard, [.156 * s, .122, -.475], .078, .123, [(.2 + size) * s, -.083, -.753]);
-		tuft(spine, fur, [.145 * s, .05, -.503], .077, .097, [(.18 + size) * s, -.173, -.718]);
-		tuft(spine, under, [.132 * s, -.113, .173], .069, .087, [.15 * s, -.28, -.023]);
-		// Layered lower bib, shoulders and ruff. Long guard hairs rake backwards.
-		for (let i = coat.fluff ? 0 : 2; i < 3; i++) {
-			const z = .192 + i * .112;
-			const w = .24 - i * .014 + size;
-			tuft(neck, i === 0 ? fur : guard, [.172 * s, .284, z], .071, .149, [w * s, .132, z - .253 - size]);
-			tuft(neck, i === 0 ? under : fur, [.163 * s, .157, z], .067, .117, [w * s, -.045 - size, z - .17]);
-			tuft(neck, i === 0 ? under : pale, [.114 * s, .112, z], .083, .079, [(w - .081) * s, -.143 - size, z - .096]);
-		}
-		tuft(neck, pale, [.078 * s, .089, .386], .084, .084, [.078 * s, -.167 - size, .266]);
-		if (coat.fluff > 0) tuft(neck, mantle, [.083 * s, .372, .218], .122, .092, [.123 * s, .326 + size, -.148 - size]);
-		if (coat.fluff > 1) tuft(neck, fur, [.088 * s, .43, .314], .098, .09, [.13 * s, .428 + size, .061 - size]);
-		if (coat.fluff === 3) {
-			tuft(neck, guard, [.172 * s, .33, .14], .081, .114, [.236 * s, .247, -.275]);
-			tuft(spine, fur, [.183 * s, .174, .26], .091, .125, [.288 * s, -.103, -.036]);
-		}
-	}
-	tuft(neck, pale, [0, .067, .406], .106, .131, [0, -.26 - size, .247]);
-	const bush = size * .5;
+	// The throat opens into a deep breast covering the junction between
+	// the mobile ruff and the more rigid shoulder girdle.
+	loft(spine, 'y', (i, band) => band < 2 ? pale : i > 3 ? under : blend(under, pale, .3), [
+		[-.273, .445, 0, 0], [-.202, .491, .113, .087], [-.102, .521, .165, .125],
+		[.012, .571, .191, .148], [.131, .644, .184, .125], [.214, .712, .15, .109],
+		[.292, .726, 0, 0],
+	], 10, 'bib');
+	const bush = coat.fluff * .0215;
 	loft(tail, 'z', (_, band) => band <= 1 ? mantle : fur, [
 		[-.535, 0, .086, .085], [-.393, .017, .109 + bush, .112 + bush],
 		[-.189, .032, .096 + bush, .104 + bush], [0, 0, .074, .084],
-	]);
-	loft(tip, 'z', (i, band) => i === 0 ? pale : band < 2 ? mantle : fur, [
+	], 8, 'brush');
+	loft(tip, 'z', (i, band) => i <= 1 ? pale : band < 2 ? mantle : fur, [
 		[-.529, .041, 0, 0], [-.376, .024, .067, .07],
 		[-.208, .006, .101 + bush, .113 + bush], [-.067, 0, .117 + bush, .122 + bush],
 		[.071, .015, .092, .106],
-	]);
-	for (const s of sides) {
-		tuft(tip, fur, [.075 * s, -.029, -.138], .049, .066, [(.103 + bush) * s, -.013, -.389]);
-	}
+	], 8, 'brush');
 };
 
 const leg = function(skin: Skin, spine: Joint, kind: Species, coat: Coat, height: number, side: number, front: boolean) {
@@ -431,7 +501,7 @@ const leg = function(skin: Skin, spine: Joint, kind: Species, coat: Coat, height
 	const pale = new Color(coat.chest);
 	const deer = kind === 'deer';
 	const hoof = deer || kind === 'boar';
-	const width = deer ? .75 : 1;
+	const width = deer ? .75 : kind === 'wolf' ? 1.08 : 1;
 	const upper = height * (front ? .438 : .455);
 	const lower = height * (front ? .412 : .42);
 	const heel = height * (front ? .084 : .224);
@@ -442,73 +512,48 @@ const leg = function(skin: Skin, spine: Joint, kind: Species, coat: Coat, height
 	const ankle = joint(knee, 0, -lower, 0);
 	const paw = joint(ankle, 0, -heel, 0);
 	const thigh = (front ? .121 : .14) * width;
-	loft(shoulder, 'y', (i, band) => i < 2 && band > 2 ? blend(fur, pale, .21) : fur, [
+	loft(shoulder, 'y', (i, band) => (kind === 'wolf' && i < 4) ? blend(fur, pale, .69 - i * .21) : i < 2 && band > 2 ? blend(fur, pale, .21) : fur, [
 		[-upper - .06, 0, 0, 0], [-upper - .019, 0, .059 * width, .064], [-upper, 0, .063 * width, .075],
 		[-upper * .58, .023, thigh * .71, front ? .109 : .15],
 		[-upper * .15, -.017, thigh, front ? .142 : .189],
 		[.093, -.032, thigh * .95, .146], [.173, -.04, .073, .096], [.211, -.042, 0, 0],
-	]);
-	loft(knee, 'y', (i) => i < 2 ? blend(fur, pale, .67) : blend(fur, pale, .25), [
+	], 8, kind === 'wolf' ? 'thigh' : 'short');
+	loft(knee, 'y', (i) => blend(fur, pale, kind === 'wolf' ? min(1, 1.43 - i * .2) : i < 2 ? .67 : .25), [
 		[-lower - .049, 0, 0, 0], [-lower - .024, 0, .041 * width, .039], [-lower, 0, .049 * width, .049],
 		[-lower * .62, -.012, .047 * width, .052], [-lower * .28, -.016, .063 * width, front ? .067 : .088],
 		[0, 0, .064 * width, .069], [.025, 0, .056 * width, .059], [.06, 0, 0, 0],
-	]);
+	], 8, kind === 'wolf' ? 'leg' : undefined);
 	loft(ankle, 'y', hoof ? blend(fur, ink, .43) : pale, [
 		[-heel - .024, 0, .051 * width, .053], [-heel * .5, 0, .045 * width, .05],
 		[0, 0, .052 * width, .051], [.024, 0, .045 * width, .046], [.053, 0, 0, 0],
 	]);
 	loft(paw, 'y', hoof ? ink : pale, [
 		[-footHeight, .032, 0, 0], [-footHeight, .032, .066 * width, .113 * width],
-		[-.029, .03, .073 * width, .113 * width], [.025, .007, .054 * width, .072 * width],
-		[.047, -.01, 0, 0],
+		[-.029, .03, .073 * width, .095 * width], [.019, .012, .064 * width, .083 * width], [.039, .003, .054 * width, .061 * width],
+		[.057, -.01, 0, 0],
 	]);
 	if (!hoof) {
-		for (const toe of [-1, 0, 1]) {
-			loft(paw, 'z', blend(pale, fur, .24), [
-				[.067, -.043, .029, .027, toe * .037], [.142 - .01 * Math.abs(toe), -.048, .024, .019, toe * .04],
-				[.154 - .01 * Math.abs(toe), -.052, 0, 0, toe * .039],
+		const claw = blend(ink, fur, .19);
+		for (const toe of [-1.5, -.5, .5, 1.5]) {
+			const offset = toe * .035;
+			const z = .149 - Math.abs(toe) * .014;
+			loft(paw, 'z', blend(pale, fur, .09), [
+				[.06, -.039, .027, .03, offset], [z - .021, -.04, .023, .029, offset],
+				[z, -.045, .019, .023, offset], [z + .01, -.048, .014, .016, offset],
+				[z + .015, -.049, 0, 0, offset],
 			], 5);
+			loft(paw, 'z', claw, [
+				[z, -.046, .008, .012, offset], [z + .018, -.053, .006, .009, offset],
+				[z + .027, -.067, 0, 0, offset],
+			], 4);
 		}
 	}
 
-	// Solve two links in the sagittal plane to keep the toes planted while
-	// the shoulder rolls. Elbows point back and stifles point forward.
-	return function(phase: number, speed: number, run: number, pitch: number, y: number, tuck: number) {
-		const offset = (side === 1 ? .5 - run * .367 : 0) + (front ? 0 : .5);
-		const cycle = (phase + offset) % 1;
-		const duty = .51 - run * .272;
-		const swing = max(0, (cycle - duty) / (1 - duty));
-		const reach = min(.47, speed * duty / (2.2 + .42 * speed));
-		const stance = (.083 - min(.083, speed * .083)) * (front ? side : -side);
-		// During the suspended phase of a gallop, reach beyond the planted
-		// stride. The leading paw extends as the hind paw finishes pushing off.
-		const arc = run * min(1, speed * .112) * sin(swing * PI * 2);
-		const extension = max(0, front ? -arc : arc);
-		const travel = reach * (swing > 0 ? -cos(swing * PI) : 1 - cycle * 2 / duty) + stance - .292 * arc;
-		const lift = min(1, speed) * sin(PI * swing);
-		const heelAngle = front ? -.15 + lift * .91 - extension : -.4 + lift * .79 + extension * .73;
-		const slide = travel * (front ? .39 : .22);
-		shoulder.bone.position.z = z + slide;
-		const dz = (front ? .052 : -.042) + travel - slide + sin(heelAngle) * heel + tuck * (front ? .25 : -.18);
-		const dy = y - sin(pitch) * z - footHeight - cos(heelAngle) * heel - lift * (.113 + run * .164) - tuck * .19;
-		const dist = max(.01, hypot(dz, dy));
-		const angle = atan2(-dz, dy);
-		const bend = function(a: number, b: number) {
-			return acos(min(1, max(-1, (dist * dist + a * a - b * b) / (2 * dist * a))));
-		};
-		const a = angle + (front ? 1 : -1) * bend(upper, lower);
-		const b = angle + (front ? -1 : 1) * bend(lower, upper);
-		shoulder.bone.rotation.x = a - pitch;
-		// The hind feet pass outside the forefeet as the legs gather.
-		shoulder.bone.rotation.z = side * run * (front ? min(0, travel) * .19 : max(0, travel) * .34);
-		knee.bone.rotation.x = b - a;
-		ankle.bone.rotation.x = heelAngle - b;
-		paw.bone.rotation.x = lift * .73 - heelAngle;
-	};
+	return foot(shoulder.bone, knee.bone, ankle.bone, paw.bone, front, footHeight);
 };
 
 const create = function(kind: Species, coat: Coat): Creature {
-	const skin = buildSkin(JSON.stringify([kind, coat]));
+	const skin = buildSkin(JSON.stringify([kind, coat]), coat.fluff);
 	const deer = kind === 'deer';
 	const hare = kind === 'hare';
 	const height = deer ? 1.012 : hare ? .564 : kind === 'boar' ? .651 : .819;
@@ -529,13 +574,9 @@ const create = function(kind: Species, coat: Coat): Creature {
 		head.bone.scale.setScalar(1.26);
 		tail.bone.scale.setScalar(1.49);
 	}
-	let previous = 0;
-	let phase = 0;
-	let gait = 0;
+	const strideAt = gait(root, hare, legs);
 	const pose = function(p: Pose) {
 		const t = p.time;
-		const dt = min(.1, max(0, t - previous));
-		previous = t;
 		const alive = 1 - p.death;
 		const roll = sin(PI * p.dodge);
 		const strike = sin(PI * p.bite);
@@ -543,14 +584,10 @@ const create = function(kind: Species, coat: Coat): Creature {
 		const sweep = -(direction === 2 ? 1.57 : .52 * direction) * sin(2 * PI * p.bite);
 		const landing = sin(PI * max(0, (p.leap - .78) / .22));
 		const jump = min(1, p.leap / .78);
-		const tuck = sin(PI * jump);
-		const targetSpeed = max(p.speed, roll * 8, strike * 2.3);
-		gait += (targetSpeed - gait) * min(1, dt * 15);
-		const speed = gait * alive;
-		const moving = min(1, speed * 1.25);
-		const run = hare ? 1 : min(1, max(0, (speed - 3) / 2.3));
-		phase = (phase + dt * (1.1 + speed * .21) * moving * (hare ? 1.53 : 1)) % 1;
-		const stride = 2 * PI * phase;
+		const tuck = jump < 1 ? sin(PI * jump) : 0;
+		const step = strideAt(t, tuck > 0 || p.death > 0);
+		const { moving, run } = step;
+		const stride = 2 * PI * step.phase;
 		const pant = sin(t * 3.1);
 		const cry = min(1, sin(PI * p.howl) * 1.4);
 		const recoil = sin(PI * p.hit);
@@ -559,10 +596,10 @@ const create = function(kind: Species, coat: Coat): Creature {
 		const idle = (1 - moving) * (1 - feed) * (1 - cry) * alive;
 		const bob = moving * (.021 * (1 - run) * cos(2 * stride) - run * .045 * cos(2 * stride - .55));
 		const pitch = .12 * moving * run * cos(stride) + .16 * feed + .092 * strike - .19 * recoil - .114 * cry - .25 * sin(2 * PI * jump);
-		const y = height + .009 * idle * pant + bob - .111 * roll - .047 * feed - .071 * recoil - .138 * landing;
+		const y = height - .038 * moving + .009 * idle * pant + bob - .111 * roll - .047 * feed - .071 * recoil - .138 * landing;
 		spine.bone.position.set(-.181 * roll, y + .65 * tuck + (.232 - y) * fall, .204 * strike - .095 * recoil);
 		spine.bone.rotation.set(pitch, .053 * sin(stride) * moving + .42 * sweep, -.133 * p.turn + .45 * roll + 1.55 * fall);
-		for (const solve of legs) solve(phase, speed, run, pitch, y, tuck);
+		for (const leg of legs) leg.solve(root, spine.bone, tuck, fall);
 		const lower = (deer ? 1.87 : 1.087) * feed + (kind === 'boar' ? .47 : 0);
 		neck.bone.rotation.set(
 			.046 * idle * pant + .152 * moving - .144 * cry + lower + .13 * strike - .26 * recoil + .39 * fall,
@@ -585,7 +622,7 @@ const create = function(kind: Species, coat: Coat): Creature {
 		const blink = min(1, max(.04, (1 + cos(t * 1.43)) * 178)) * alive;
 		for (const eye of eyes) eye.scale.y = max(.025, blink);
 	};
-	return { root, pose, dispose };
+	return { root, spine: spine.bone, paws: legs.map(leg => leg.sole), pose, dispose };
 };
 
 export const wolf = function(coat: Coat): Creature {

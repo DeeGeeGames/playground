@@ -16,10 +16,12 @@ export const idle = {
 	dx: 0, dz: 0, sprint: false, bite: false, leap: false, dodge: false, howl: false, use: false, scent: false, lock: false,
 };
 export type Input = typeof idle;
+type PointEffect = 'burst' | 'wave' | 'evade' | 'heal';
 export type Event =
 	| { type: 'sound'; cue: Cue }
 	| { type: 'notice'; text: string }
-	| { type: 'fx'; effect: 'claw' | 'impact' | 'burst' | 'wave' | 'evade' | 'heal'; at: Point; label: string }
+	| { type: 'fx'; effect: 'slash'; at: Body; label: string }
+	| { type: 'fx'; effect: PointEffect; at: Point; label: string }
 	| { type: 'claim' | 'memory' | 'vow' | 'ending' | 'trial' | 'fall' | 'level' | 'battle'; index: number };
 const body = function(kind: Kind, point: Point, hp: number, yaw = Math.PI): Body {
 	const { x, z } = point;
@@ -178,7 +180,7 @@ export class Game {
 	}
 	private sound(cue: Cue) { this.events.push({ type: 'sound', cue }); }
 	private notice(text: string) { this.events.push({ type: 'notice', text }); }
-	private fx(effect: Extract<Event, {type: 'fx'}>['effect'], at: Point, label = '') {
+	private fx(effect: PointEffect, at: Point, label = '') {
 		this.events.push({ type: 'fx', effect, at: { x: at.x, z: at.z }, label });
 	}
 	private heal(amount: number) {
@@ -393,12 +395,13 @@ export class Game {
 		this.notice(left ? p.clan + '  ·  ' + left + ' guards remain' : p.alpha + '  ·  ' + p.tactic);
 	}
 	private damage(a: Body, value: number, stun: number, byCompanion = false) {
-		if (a.hp <= 0) return;
+		const minimum = byCompanion && a.kind === 'alpha' ? 1 : 0;
+		if (a.hp <= minimum) return;
 		const s = this.s;
 		const critical = this.counter > 0 && !byCompanion;
 		const amount = Math.round(value * (critical ? 2 : 1));
 		if (critical) this.counter = 0;
-		a.hp = Math.max(byCompanion && a.kind === 'alpha' ? 1 : 0, a.hp - amount);
+		a.hp = Math.max(minimum, a.hp - amount);
 		a.wound = 0.27;
 		if (stun && a.move !== 'leap') {
 			a.stun = stun;
@@ -407,7 +410,7 @@ export class Game {
 			a.wait = stun + 0.3;
 		}
 		this.sound('hit');
-		this.fx('impact', a, (critical ? '✦ ' : '') + amount);
+		this.events.push({ type: 'fx', effect: 'slash', at: a, label: (critical ? '✦ ' : '') + amount });
 		if (!byCompanion) this.hitStop = 0.045;
 		if (a.hp > 0) {
 			if (a.kind === 'boar') a.hostile = true;
@@ -469,7 +472,7 @@ export class Game {
 		h.wound = 0.34;
 		this.immune = 0.34;
 		this.sound('hurt');
-		this.fx('claw', h, '−' + amount);
+		this.events.push({ type: 'fx', effect: 'slash', at: h, label: '−' + amount });
 	}
 	private opponent(a: Body, dt: number) {
 		const h = this.hero;
@@ -666,7 +669,6 @@ export class Game {
 					if (a !== first && !area && !sweep) continue;
 					this.damage(a, (16 + this.s.fang * 4) * (leap ? 1.8 : sweep ? 1.55 : 1), leap ? 0.72 : 0);
 				}
-				this.fx('claw', offset(h, h.yaw, 1.65));
 			}
 		} else if (h.move === 'idle') {
 			if (this.breath <= 1) this.exhausted = true;

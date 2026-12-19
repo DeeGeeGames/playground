@@ -116,6 +116,40 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			}
 		}
 	};
+	// Each mark opens from its upper tip, then tapers away along the same arc.
+	const slash = function(size: number, life: number, hurt: boolean) {
+		if (life >= 0.35) return;
+		draw.save();
+		draw.scale(hurt ? -size : size, size);
+		draw.rotate(0.64);
+		draw.globalAlpha = Math.min(1, (0.35 - life) / 0.19);
+		for (let i = -1; i <= 1; i++) {
+			const t = Math.max(0, life - (i + 1) * 0.012);
+			const radius = 0.63 - Math.abs(i) * 0.12;
+			const top = radius * (2 * clamp((t - 0.16) / 0.17, 0, 1) - 1);
+			const bottom = radius * (2 * Math.min(1, t / 0.075) - 1);
+			if (top >= bottom) continue;
+			const x = i * 0.15;
+			const half = (top + bottom) / 2;
+			draw.beginPath();
+			draw.moveTo(x, top);
+			draw.quadraticCurveTo(x + 0.19, half, x, bottom);
+			draw.quadraticCurveTo(x + 0.035, half, x, top);
+			draw.fillStyle = hurt ? '#ff4328' : '#ff9938';
+			draw.strokeStyle = '#711c15';
+			draw.lineJoin = 'round';
+			draw.lineWidth = 0.023;
+			draw.stroke();
+			draw.fill();
+			draw.beginPath();
+			draw.moveTo(x, top);
+			draw.quadraticCurveTo(x + 0.15, half, x, bottom);
+			draw.quadraticCurveTo(x + 0.074, half, x, top);
+			draw.fillStyle = '#fff6dd';
+			draw.fill();
+		}
+		draw.restore();
+	};
 	const renderEffects = function(dt: number, u: number) {
 		for (let i = effects.length - 1; i >= 0; i--) {
 			const item = effects[i];
@@ -123,9 +157,9 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			item.life += dt;
 			const { effect, life, at, label } = item;
 			if (life > 0.86) { effects.splice(i, 1); continue; }
-			const pos = scene.project(at, 1);
-			if (!pos.visible) continue;
-			const hurt = effect === 'claw' && label;
+			const pos = effect === 'slash' ? scene.hitPoint(at) : scene.project(at, 1);
+			if (!pos || ('visible' in pos && !pos.visible)) continue;
+			const hurt = effect === 'slash' && at.kind === 'hero';
 			const hue = hurt ? red : effect === 'heal' ? cyan : gold;
 			draw.save();
 			draw.globalAlpha = Math.max(0, 1 - life * 1.22);
@@ -133,12 +167,8 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			draw.translate(pos.x, pos.y);
 			draw.lineWidth = u * 0.16;
 			draw.strokeStyle = hue;
-			if (effect === 'claw') {
-				for (let j = -1; j <= 1; j++) {
-					draw.beginPath();
-					draw.arc(-1.7 * u, j * u * 0.59, 3.8 * u, life * 3 - 1, life * 3 + 0.2);
-					draw.stroke();
-				}
+			if ('size' in pos) {
+				slash(clamp(pos.size, u * 1.8, u * 9), life, hurt);
 			} else {
 				for (let j = 0; j < 14; j++) {
 					const r = (1.2 + j % 5) * life * u * 2.9;
