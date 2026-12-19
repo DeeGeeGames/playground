@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Monster Mashup',
+		thumbnail: './games/monster-mashup/cover.webp',
+		thumbnailAlt: 'A lightning-spined tyrannosaur, a giant crab and a winged dragon storm the harbor.',
+		href: './games/monster-mashup/',
+		description: 'Brawl above five cities as one of ten giant monsters. Chain aerial attacks to charge up, evolve through the Storm Circuit or challenge a friend.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Arena fighter',
+		status: 'Full game',
+	},
+	{
 		title: 'Ash Meridian',
 		thumbnail: './games/ash-meridian/cover.webp',
 		thumbnailAlt: 'A white and amber mech stands over the volcanic frontier at sunset.',
