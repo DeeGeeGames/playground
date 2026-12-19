@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="theme-color" content="#070d18">
+	<title>Vesper Fang · DeeGee Games</title>
+	<meta name="description" content="Climb a haunted mountain in a sword-fighting roguelike. Launch, juggle and parry your way through the four keepers of the stolen dawn.">
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<main id="game">
+		<canvas width="1280" height="720"></canvas>
+		<section id="menu"></section>
+		<section id="pad" hidden>
+			<button id="stick" data-pad="stick"><i></i></button>
+			<button data-pad="jump">Jump</button>
+			<button data-pad="dash">Dash</button>
+			<button data-pad="light">Cut</button>
+			<button data-pad="heavy">Heavy</button>
+			<button data-pad="parry">Parry</button>
+			<button data-pad="burst">Burst</button>
+			<button data-pad="flask">Heal</button>
+		</section>
+		<button id="pause" data-pad="pause" hidden>Ⅱ</button>
+		<div id="notice" hidden>Storage unavailable · Progress lasts for this session</div>
+	</main>
+	<p id="error" hidden></p>
+	<script type="module" src="./main.ts"></script>
+</body>
+</html>
