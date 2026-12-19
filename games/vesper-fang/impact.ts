@@ -1,4 +1,6 @@
-import type { Action, Actor, Art, Battle, Cue, Relic, Shot } from './contract';
+import type { Commands } from './commands';
+import type { Route } from './techniques';
+import type { Actor, Art, Battle, Cue, Relic, Shot } from './contract';
 import { clamp, floor, type Enemy } from './encounters';
 
 interface Mark {
@@ -19,7 +21,11 @@ export interface Fight extends Battle {
 	enemies: Enemy[];
 	shots: Missile[];
 	marks: Mark[];
-	buffer: Map<Action, number>;
+	input: Commands;
+	confirm: { move: string; face: number; expires: number } | null;
+	validPrefix: boolean;
+	finalHit: boolean;
+	dashLink: number;
 	struck: Set<Enemy>;
 	duration: number;
 	pulse: number;
@@ -40,8 +46,8 @@ export const stacks = function(b: Fight, relic: Relic) {
 	return b.options.relics[relic] ?? 0;
 };
 
-export const cue = function(b: Fight, a: Actor, event: Cue, label = '', value = 0) {
-	b.events.push({ cue: event, x: a.x, y: a.y - 58, face: a.face, label, value });
+export const cue = function(b: Fight, a: Actor, event: Cue, label = '', value = 0, route?: Route) {
+	b.events.push({ cue: event, x: a.x, y: a.y - 58, face: a.face, label, value, ...(route ? { route } : {}) });
 };
 
 export const motion = function(b: Fight, a: Actor, dt: number, gravity = 2440, drop = false) {
@@ -78,6 +84,7 @@ export const focus = function(b: Fight, amount: number) {
 };
 
 export const stagger = function(e: Enemy, duration: number) {
+	e.wall = null;
 	e.move = 'hurt';
 	e.progress = 0;
 	e.duration = duration;
@@ -98,11 +105,11 @@ export const projectile = function(
 
 // Secondary damage (fire and lightning) can kill, but cannot trigger
 // other relics recursively or count as another blade contact.
-export const wound = function(b: Fight, e: Enemy, amount: number, label = '') {
+export const wound = function(b: Fight, e: Enemy, amount: number, label = '', route?: Route) {
 	if (e.hp <= 0) return;
 	e.hp = Math.max(0, e.hp - amount);
 	e.flash = .082;
-	cue(b, e, 'hit', label, amount);
+	cue(b, e, 'hit', label, amount, route);
 	if (e.hp > 0) return;
 	b.kills++;
 	b.hitstop = Math.max(b.hitstop, e.boss ? .16 : .058);
@@ -110,7 +117,7 @@ export const wound = function(b: Fight, e: Enemy, amount: number, label = '') {
 	if (b.hero.hp > 0) heal(b, stacks(b, 'leech'));
 };
 
-export const strike = function(b: Fight, e: Enemy, damage: number, label: string, kind: 'light' | 'heavy' | 'meter') {
+export const strike = function(b: Fight, e: Enemy, damage: number, label: string, kind: 'light' | 'heavy' | 'meter', poise = 1, route?: Route) {
 	const strong = kind !== 'light';
 	const h = b.hero;
 	const blocked = e.kind === 'guard' && !strong && e.grounded && e.move !== 'recover'
@@ -132,8 +139,8 @@ export const strike = function(b: Fight, e: Enemy, damage: number, label: string
 			e.burn = 1;
 		}
 	}
-	wound(b, e, dealt, blocked ? 'Block' : label);
-	if (blocked) return false;
+	wound(b, e, dealt, blocked ? 'Block' : label, blocked ? undefined : route);
+	if (blocked) return 'blocked';
 	if (b.combo % 5 === 0 && stacks(b, 'storm')) {
 		for (const other of b.enemies) {
 			if (Math.hypot(other.x - e.x, other.y - e.y) < 355) wound(b, other, 20 * stacks(b, 'storm'), 'Storm');
@@ -141,13 +148,13 @@ export const strike = function(b: Fight, e: Enemy, damage: number, label: string
 	}
 	if (!e.boss) {
 		const armored = e.kind === 'brute' || e.elite;
-		return !armored || strong || (e.move !== 'windup' && e.move !== 'attack');
+		return armored && !strong && (e.move === 'windup' || e.move === 'attack') ? 'armor' : 'stagger';
 	}
-	e.poise += dealt;
-	if (e.poise < e.maxHp * .25) return false;
+	e.poise += dealt * poise;
+	if (e.poise < e.maxHp * .25) return 'armor';
 	e.poise = 0;
 	stagger(e, .75);
-	return false;
+	return 'armor';
 };
 
 export const incoming = function(b: Fight, e: Enemy, damage: number, shot?: Missile) {
@@ -191,6 +198,9 @@ export const incoming = function(b: Fight, e: Enemy, damage: number, shot?: Miss
 	h.guard = .93;
 	h.flash = .11;
 	b.special = null;
+	delete h.technique;
+	b.confirm = b.input.roll = null;
+	b.input.attacks.length = 0;
 	h.move = 'hurt';
 	h.progress = 0;
 	h.vy = -228;

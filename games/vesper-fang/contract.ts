@@ -1,7 +1,11 @@
+import type { Route } from './techniques';
+
 export type Foe = 'ronin' | 'brute' | 'archer' | 'wisp' | 'hound' | 'monk' | 'reaper' | 'guard';
 export const bosses = ['stag', 'spider', 'dragon', 'empress'] as const;
 export type Boss = typeof bosses[number];
 export type Kind = Foe | Boss | 'hero';
+export const weapons = ['katana', 'twins', 'glaive'] as const;
+export type Weapon = typeof weapons[number];
 export type Art = 'moon' | 'thorn' | 'gale';
 export type Relic =
 	| 'ember' | 'frost' | 'storm' | 'leech' | 'vigor' | 'mirror' | 'sickle' | 'sky'
@@ -14,6 +18,7 @@ export interface Point { x: number; y: number }
 export interface Platform extends Point { w: number }
 export interface Actor extends Point {
 	kind: Kind;
+	weapon?: Weapon;
 	vx: number;
 	vy: number;
 	face: number;
@@ -42,6 +47,7 @@ export interface Event extends Point {
 	cue: Cue;
 	value?: number;
 	label?: string;
+	route?: Route;
 	face?: number;
 }
 export interface Options {
@@ -50,6 +56,8 @@ export interface Options {
 	seed: number;
 	mode: 'story' | 'rush' | 'dojo';
 	art: Art;
+	weapon?: Weapon;
+	rank?: number;
 	hp: number;
 	maxHp: number;
 	focus: number;
@@ -84,5 +92,6 @@ export interface Controls {
 	x: number;
 	y: number;
 	pressed: ReadonlySet<Action>;
+	pressDirections?: ReadonlyMap<Action, Point>;
 	held: ReadonlySet<Action>;
 }

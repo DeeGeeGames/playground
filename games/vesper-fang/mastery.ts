@@ -1,6 +1,7 @@
 import type { Battle, Relic } from './contract';
 import { prompts, type Device } from './input';
 import type { Run } from './journey';
+import type { Route } from './techniques';
 
 interface Feat {
 	id: Relic;
@@ -22,11 +23,13 @@ export const feats: readonly Feat[] = [
 export class Dojo {
 	private done = new Set<string>();
 	private best = 0;
+	readonly reps = new Map<Route, number>();
 
 	observe(b: Battle) {
 		this.best = Math.max(this.best, b.best);
 		for (const e of b.events) {
 			if (e.label) this.done.add(e.label);
+			if (e.route) this.reps.set(e.route, (this.reps.get(e.route) ?? 0) + 1);
 			if (e.cue === 'burst') this.done.add('burst');
 		}
 	}

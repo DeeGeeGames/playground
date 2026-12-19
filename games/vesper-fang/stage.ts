@@ -1,4 +1,5 @@
 import type { Battle } from './contract';
+import { wallPositions } from './techniques';
 
 type Brush = CanvasRenderingContext2D;
 const ink = '#090d1c';
@@ -189,6 +190,59 @@ const firelight = function(c: Brush, camera: number, time: number, forge: boolea
 	}
 };
 
+// Pointed crowns and an unbroken shaft distinguish the bounce posts from
+// the wide, bright surfaces the player can land on.
+const shrine = function(c: Brush, p: Palette) {
+	c.translate(64, 0);
+	box(c, ink, -17, 63, 34, 345);
+	box(c, shade(c, 65, 330, p.lacquer, '#341a32', p.lacquer), -14, 65, 28, 330);
+	box(c, '#24182a', -9, 65, 18, 330);
+	for (const side of [-1, 1]) {
+		c.save();
+		c.scale(side, 1);
+		box(c, '#d89152', 13, 62, 1, 332);
+		shape(c, ink, 0, 0, 7, 29, 31, 50, 43, 43, 36, 61, 24, 65, 19, 73, 0, 77);
+		shape(c, p.stone, 1, 21, 6, 35, 24, 52, 12, 51);
+		shape(c, p.gold, 0, 52, 31, 55, 41, 47, 34, 58, 0, 57);
+		shape(c, '#b27142', 0, 62, 25, 62, 17, 68, 0, 67);
+		shape(c, ink, 0, 378, 19, 368, 24, 385, 31, 391, 32, 410, 0, 410);
+		shape(c, p.stone, 0, 382, 17, 375, 21, 386, 0, 391);
+		shape(c, p.gold, 0, 394, 29, 389, 29, 392, 0, 396);
+		c.restore();
+	}
+	shape(c, p.gold, 0, 7, 4, 32, 0, 45, -4, 32);
+	shape(c, '#831d38', -20, 72, 20, 82, 20, 96, -20, 87);
+	shape(c, '#d63435', -20, 83, 20, 71, 20, 83, -20, 96);
+	for (const y of [131, 232, 333]) {
+		shape(c, ink, 0, y - 42, 23, y, 0, y + 42, -23, y);
+		shape(c, '#ab673f', 0, y - 35, 20, y, 0, y + 35, -20, y);
+		shape(c, '#391e31', 0, y - 29, 16, y, 0, y + 29, -16, y);
+		halo(c, 0, y, 33, '#d95614');
+		for (const s of [-1, 1]) {
+			shape(c, '#ffe192', s, y - 14, 14 * s, y, s, y + 14, s, y + 6, 6 * s, y, s, y - 6);
+		}
+	}
+};
+
+const posts = function(c: Brush, b: Battle, time: number, post: HTMLCanvasElement) {
+	for (const x of wallPositions(b.width)) {
+		if (x < b.camera - 80 || x > b.camera + 1360) continue;
+		let gap = Math.abs(b.hero.x - x);
+		for (const foe of b.enemies) gap = Math.min(gap, Math.abs(foe.x - x));
+		c.save();
+		c.translate(x - b.camera, 172);
+		c.globalAlpha = .52 + .42 * Math.min(1, gap / 96);
+		c.drawImage(post, -64, 0);
+		// The short ends of the binding flutter independently in the wind.
+		c.translate(-18, 85);
+		const wave = Math.sin(time * 4 + x);
+		shape(c, '#92172f', 4, 0, -8, 1, -19, 23, -26 + 4 * wave, 31, -15, 28, -15, 33, -7, 21);
+		shape(c, '#df3634', 3, -2, -8, 2, -9, 29, -21 - 5 * wave, 58, -9, 50, -9, 58, -1, 34);
+		shape(c, '#ff8352', 3, -2, -7, 2, -9, 20, -5, 6);
+		c.restore();
+	}
+};
+
 // The gold clasps, ceramic tiles and knotted straw ties stay attached to
 // their landing. The dark undercut keeps the collision edge legible in fog.
 const ledge = function(c: Brush, p: Palette, w: number, stage: number) {
@@ -322,6 +376,7 @@ const scenery = function(stage: number) {
 		stage, p,
 		fallback() { return fallback ??= tile(1440, 590, c => panorama(c, p)); },
 		rail: tile(960, 222, c => railing(c, p, stage)),
+		post: tile(128, 408, c => shrine(c, p)),
 		floor: tile(960, 164, c => bridge(c, p, stage)),
 		foreground: tile(960, 152, c => brushwood(c, p, stage)),
 		edges: new Map<number, HTMLCanvasElement>(),
@@ -419,6 +474,7 @@ export const drawStage = function(c: Brush, battle: Battle, time: number, backgr
 	repeat(c, layers.rail, camera * 0.87, 370);
 	firelight(c, camera * 0.87, time, stage === 1);
 	c.restore();
+	posts(c, battle, time, layers.post);
 	motes(c, battle, time, layers.p, false);
 	repeat(c, layers.floor, camera, 580);
 	for (const {x, y, w} of battle.platforms) {

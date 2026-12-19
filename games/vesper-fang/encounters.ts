@@ -22,6 +22,7 @@ export interface Enemy extends Actor {
 	burnTick: number;
 	bounce: boolean;
 	poise: number;
+	wall: { end: number; rebound: boolean } | null;
 }
 
 export const body = function(x: number, y: number, hp: number, maxHp: number): Actor {
@@ -45,7 +46,7 @@ export const makeEnemy = function(
 		...body(x, flying ? y - 148 : y, hp, hp),
 		kind, face: -1, elite, wait, boss, awake: boss, grounded: !flying,
 		technique: style.sequence[0] ?? 'draw', enraged: false, attackIndex: 0,
-		hit: false, aim: 0, duration: 0, burn: 0, burnTick: 0, bounce: false, frost: 0, poise: 0,
+		hit: false, aim: 0, duration: 0, burn: 0, burnTick: 0, bounce: false, frost: 0, poise: 0, wall: null,
 	};
 };
 
