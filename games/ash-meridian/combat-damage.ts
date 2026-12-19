@@ -84,7 +84,7 @@ export const log = function (b: Battle, text: string) {
 export const event = function (b: Battle, kind: BattleEvent['kind'], source: Unit, target: Unit,
 	text: string, fields: Partial<BattleEvent> = {}) {
 	b.events.push({kind, source: source.id, target: target.id, weapon: null, hit: true, damage: 0,
-		text, path: [], mode: source.mode, ...fields});
+		text, path: [], mode: source.mode, ...(kind === 'move' ? {facing: source.facing} : {}), ...fields});
 	log(b, text);
 };
 

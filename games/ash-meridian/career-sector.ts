@@ -1,32 +1,11 @@
-import { html, svg } from 'lit-html';
+import { html } from 'lit-html';
 import { factions, flags, routes, world, worlds } from './career-data';
 import { charterDays, deployable, note, owner, payday, secured, trip, wages, type Career } from './career-sim';
-import { rail, sigil, sponsor, type Actions } from './career-ui';
+import { rail, sponsor, type Actions } from './career-ui';
+import { chart, chartControls } from './chart';
 import { planetArt } from './planets';
 
-const chart = function (c: Career, ui: Actions, selected: number) {
-	const here = world(c.location);
-	const target = world(selected);
-	return html`<div class="am-chart">
-		<svg viewBox="0 0 600 432" preserveAspectRatio="none">
-			${worlds.map((w, i) => {
-				const color = factions[owner(c, i)].color;
-				return svg`<polygon points=${w.sector} fill=${color} fill-opacity=${i === selected ? '.32' : '.13'} stroke=${color} stroke-opacity=".6" stroke-width="2"/>`;
-			})}
-			${routes.map((targets, i) => targets.filter(k => k > i).map(k => svg`<line x1=${world(i).x} y1=${world(i).y} x2=${world(k).x} y2=${world(k).y} stroke="#f4e6b4" stroke-opacity=".36" stroke-width="1.5" stroke-dasharray="4,4"/>`))}
-			<line x1=${here.x} y1=${here.y} x2=${target.x} y2=${target.y} stroke="var(--accent)" stroke-width="3" stroke-dasharray="5,3"/>
-		</svg>
-		${worlds.map((w, i) => {
-			const flag = owner(c, i);
-			return html`<button class=${`am-planet ${i === selected ? 'marked' : ''}`}
-				style=${`left:${w.x / 6}%;top:${w.y / 4.32}%;--flag:${factions[flag].color}`} @click=${ui.select(i)}>
-				<img src=${planetArt(i)}>
-				<span>${sigil(flag)}${w.name}${c.forts[i] ? '+' : ''}</span>
-				${c.location === i ? html`<strong>HERE</strong>` : ''}
-			</button>`;
-		})}
-	</div>`;
-};
+export { chartControls };
 
 const charter = function (c: Career) {
 	if (c.status === 'extended') return 'Open charter · No time limit';
@@ -40,16 +19,30 @@ export const sector = function (c: Career, ui: Actions) {
 	const here = c.location === id;
 	const { cost, days } = trip(c, id);
 	const ready = deployable(c).length;
+	const links = routes[id] ?? [];
+	const hostile = links.filter(other => owner(c, other) !== owner(c, id));
+	const orbit = function (event: MouseEvent) {
+		const button = event.currentTarget;
+		const map = button instanceof HTMLElement ? button.closest<HTMLElement>('.am-map') : undefined;
+		ui.select(c.location)(event);
+		if (map) {
+			chartControls(map)?.reset();
+			map.querySelector('.am-atlas')?.scrollIntoView({block: 'nearest'});
+		}
+	};
 	return html`<div class="am-split am-map">
-		<section class="am-slab">
-			${rail('Meridian front', 'Select a world')}
-			${chart(c, ui, id)}
-			<div class="am-flags">${flags.map(flag => html`<span>${sigil(flag)} ${factions[flag].short} <strong>${c.owners.filter(v => v === flag).length}</strong></span>`)}</div>
-		</section>
+		${chart(c, ui, id)}
 		<section class="am-slab am-port">
 			<div class="am-orbit"><img src=${planetArt(id)}><div><span class="eyebrow">${here ? 'In orbit' : 'Destination'} · ${port.biome}</span><h2>${port.name}</h2>${sponsor(owner(c, id))}</div></div>
 			<p>${port.description}</p>
-			<p class="am-subtle">${c.forts[id] ? '+ Garrison · Repels one attack.' : 'Exposed · One invasion can flip control.'} ${c.sites.includes(id) ? 'Charter seal earned.' : 'No victories here yet.'}</p>
+			<div class="am-stats am-intel">
+				<span>Defense<b>${c.forts[id] ? 'Garrison' : 'Exposed'}</b></span>
+				<span>Hostile links<b>${hostile.length} / ${links.length}</b></span>
+				<span>Charter seal<b>${c.sites.includes(id) ? '★ Earned' : 'Missing'}</b></span>
+			</div>
+			${!here && c.funds < cost ? html`<small>Need ${cost - c.funds} more CR for this jump.</small>` : ''}
+			${!here && payday(c) <= days ?
+				html`<small>Payroll of ${wages(c)} CR falls due in transit.</small>` : ''}
 			${here ? html`<button class="primary" @click=${ui.go('Contracts')}>Contracts · 3 available ›</button>
 				<button @click=${ui.go('Hangar')}>Hangar · ${ready} ready to deploy</button>` :
 				html`<button class="primary" ?disabled=${c.funds < cost} @click=${ui.change(next => {
@@ -58,7 +51,7 @@ export const sector = function (c: Career, ui: Actions) {
 					next.job = 0;
 					note(next, `Jump to ${port.name} · −${cost} CR.`);
 				}, `Arrived at ${port.name}.`, days)}>Jump · ${cost} CR / ${days} days</button>
-				<button @click=${ui.select(c.location)}>Return to ${world(c.location).name} view</button>`}
+				<button @click=${orbit}>Return to ${world(c.location).name} view</button>`}
 			<div class="am-goal">
 				${rail('Company charter', `Day ${c.day}`)}
 				<p>${charter(c)}</p>

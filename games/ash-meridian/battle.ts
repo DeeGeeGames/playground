@@ -7,6 +7,9 @@ import {
 import { arc, availableClub } from './combat-attacks';
 import { heading, hex, same, tileAt } from './combat-map';
 import { drawField, pickHex } from './field';
+import { fieldCamera, maxZoom } from './framing';
+import { gestures } from './gestures';
+import { playback, type Cue } from './playback';
 import { frames, weapons } from './model';
 import { lesson } from './drill';
 import { icon } from './icons';
@@ -19,7 +22,7 @@ interface Bridge {
 	menu(): void;
 	help(): void;
 	open(dialog: Dialog): void;
-	impact(events: BattleEvent[]): void;
+	impact(cue: Cue): void;
 	debrief(): void;
 	speed(): number;
 }
@@ -57,16 +60,15 @@ export const command = function (battle: Battle, api: Bridge) {
 	let aimed: Section | undefined;
 	let primary: {target: string; indices: number[]; aimed: Section | undefined} | undefined;
 	let message = '';
-	let zoom = 1;
-	let panX = 0;
-	let panY = 0;
-	let center: Hex = b.beacon;
-	let drag: {x: number; y: number; px: number; py: number; id: number} | undefined;
+	const camera = fieldCamera(b);
+	let replay: ReturnType<typeof playback> | undefined;
 	let previousUnits: Unit[] = [];
 	let queue: BattleEvent[][] = [];
 	let batch: BattleEvent[] = [];
-	let start = 0;
-	let frozenAt: number | undefined;
+	let pending: BattleEvent[] = [];
+	let elapsed = 0;
+	let revealed = 0;
+	let lastTick = performance.now();
 	let lastRound = b.round;
 	let lastInitiative = b.initiative;
 	let delay = 0;
@@ -76,11 +78,24 @@ export const command = function (battle: Battle, api: Bridge) {
 	const inspect = function (unit = live(cursor) ?? find(b.active) ?? b.units[0]) {
 		if (unit) api.open(manifest(b, unit, update, api.save));
 	};
-	const recenter = function (h: Hex) { center = hex(h); panX = panY = 0; };
-	const scale = function (dir: number) {
-		zoom = Math.min(4, Math.max(1, zoom + dir * .5));
-		recenter(cursor);
+	const reset = function () {
+		if (waiting && camera.tracking) camera.toggle();
+		camera.reset();
 		update();
+	};
+	const shift = function (dx: number, dy: number, factor: number, x: number, y: number) {
+		if (!canvas) return;
+		const tracking = camera.tracking;
+		const zoom = camera.frame.zoom;
+		camera.shift(canvas, dx, dy, factor, x, y);
+		if (tracking !== camera.tracking || zoom !== camera.frame.zoom) update();
+	};
+	const pan = function (dx: number, dy: number) { shift(dx, dy, 1, 0, 0); };
+	const zoom = function (dir: number) {
+		if (!canvas) return;
+		const followCursor = !waiting && camera.tracking && dir > 0;
+		shift(0, 0, 1.35 ** dir, canvas.clientWidth / 2, canvas.clientHeight / 2);
+		if (followCursor) camera.reveal(canvas, cursor, true);
 	};
 	const changeMode = function (u: Unit, next: Mode) {
 		mode = next;
@@ -107,7 +122,6 @@ export const command = function (battle: Battle, api: Bridge) {
 		collisions = [];
 		if (!u) return;
 		cursor = hex(u);
-		recenter(cursor);
 		if (u.side === 'enemy') return;
 		if (b.phase === 'move') changeMode(u, 'walk');
 		else {
@@ -116,16 +130,20 @@ export const command = function (battle: Battle, api: Bridge) {
 				return shots(b, u, d).reduce((sum, s) => sum + s.chance * weapons[s.weapon].damage * (weapons[s.weapon].rack || 1), 0);
 			};
 			const enemy = hostiles().sort((a, d) => score(d) - score(a) || distance(u, a) - distance(u, d))[0];
-			if (enemy) { aim(u, enemy); recenter(enemy); }
+			if (enemy) aim(u, enemy);
 		}
 	};
-	const play = function (now: number) {
+	const play = function () {
 		batch = queue.shift() ?? [];
-		const hit = find(batch[0]?.target ?? '');
-		if (hit && zoom > 1) recenter(hit);
-		start = now;
-		delay = batch.length ? 725 : 350;
-		if (batch.length) api.impact(batch);
+		pending = queue.flat();
+		replay = batch.length ? playback(b, batch, previousUnits, pending) : undefined;
+		// Ease onto the new shooter before the first muzzle flash. Ease back
+		// out only once, after all the orders for this phase have resolved.
+		const follow = camera.tracking && !replay?.hold;
+		const returning = !queue.length && find(b.active)?.side !== 'enemy';
+		elapsed = replay && follow ? -130 : 0;
+		revealed = 0;
+		delay = replay ? replay.duration + (returning && follow ? 205 : 0) : 350;
 		waiting = true;
 		update();
 	};
@@ -140,12 +158,13 @@ export const command = function (battle: Battle, api: Bridge) {
 		route = target = undefined;
 		routes = [];
 		collisions = [];
-		play(performance.now());
+		play();
 	};
 	const next = function () {
 		prepare();
 		waiting = find(b.active)?.side === 'enemy';
-		start = performance.now();
+		replay = undefined;
+		elapsed = 0;
 		delay = 370;
 		batch = [];
 		api.update(b.phase === 'move' ? 'canvas' : '[data-order]');
@@ -176,40 +195,27 @@ export const command = function (battle: Battle, api: Bridge) {
 		if (unit && unit !== u && !route) return inspect(unit);
 		api.update(route ? '[data-order]' : 'canvas');
 	};
-	const select = function () {
+	const select = function (fromPointer = false) {
 		const u = find(b.active);
-		if (!waiting && u && !b.result) choose(u, cursor);
+		if (waiting || !u || b.result) return;
+		if (canvas && !fromPointer) camera.reveal(canvas, cursor, false);
+		choose(u, cursor);
 	};
 	const board = function (dx: number, dy: number) {
 		if (!canvas || waiting || b.result) return false;
 		canvas.focus({preventScroll: true});
 		const moved = { x: cursor.x + dx, y: cursor.y + dy };
 		if (tileAt(b, moved)) cursor = moved;
-		if (zoom > 1) recenter(cursor);
+		camera.reveal(canvas, cursor, !dx && !dy);
 		update();
 		return true;
 	};
 	const point = function (e: PointerEvent) {
 		if (waiting || !canvas || b.result) return;
 		const h = pickHex(canvas, e.clientX, e.clientY);
-		if (h) { cursor = h; select(); }
+		if (h) { cursor = h; select(true); }
 	};
-	const beginDrag = function (e: PointerEvent) {
-		if (canvas && e.isPrimary) {
-			canvas.setPointerCapture(e.pointerId);
-			drag = {x:e.clientX, y:e.clientY, px:panX, py:panY, id:e.pointerId};
-		}
-	};
-	const pan = function (e: PointerEvent) {
-		if (!drag || drag.id !== e.pointerId || zoom === 1) return;
-		panX = drag.px + e.clientX - drag.x;
-		panY = drag.py + e.clientY - drag.y;
-	};
-	const release = function (e: PointerEvent) {
-		if (!drag || drag.id !== e.pointerId) return;
-		if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) point(e);
-		drag = undefined;
-	};
+	const gesture = gestures(shift, point);
 	const rotate = function (u: Unit, step: number) {
 		const cell = route ?? u;
 		const available = [...routes, ...collisions].filter(m => same(cell, m));
@@ -253,7 +259,7 @@ export const command = function (battle: Battle, api: Bridge) {
 		const cycle = function (dir: number) {
 			return function () {
 				const ally = others[(others.indexOf(d) + dir + others.length) % others.length];
-				if (ally) { aim(u, ally); recenter(ally); update(); }
+				if (ally) { aim(u, ally); if (canvas) camera.reveal(canvas, ally, false); update(); }
 			};
 		};
 		return html`<div class="target">
@@ -351,11 +357,31 @@ export const command = function (battle: Battle, api: Bridge) {
 			</div>` : ''}
 			<button class="auto" @click=${() => act(() => auto(b))}>Delegate this order</button>`;
 	};
+	const summary = function () {
+		const first = batch[0];
+		if (first?.kind !== 'shot' || !replay) return first?.text;
+		const target = find(first.target);
+		return `${find(first.source)?.pilot} → ${target?.pilot} · ${replay.shots.length} ${replay.shots.length === 1 ? 'weapon' : 'weapons'}`;
+	};
+	const resolution = function (speaker: Unit | undefined) {
+		if (!replay?.shots.length || !speaker) return batch.map(e => html`<p>${e.text}</p>`);
+		const {shots, impact} = replay;
+		return html`<div class="salvo">
+			${shots.map(({event, start, impact}) => {
+				const mount = event.mount === undefined ? undefined : speaker.mounts[event.mount];
+				const state = elapsed < start ? 'ready' : elapsed < impact ? 'firing' : event.hit ? 'hit' : 'miss';
+				return html`<div class=${state}><b>${mount?.section}</b>
+					<span>${event.weapon ? weapons[event.weapon].name : ''}</span>
+					<strong>${elapsed >= impact ? event.report : state}</strong>
+				</div>`;
+			})}
+		</div>${elapsed < impact ? '' : batch.filter(e => e.kind !== 'shot').map(e => html`<p>${e.text}</p>`)}`;
+	};
 	const turnOrder = function () {
 		const active = find(b.active);
 		return html`<div class="turn-order">
 			<b>${batch.length ? 'Resolving' : 'Order'}</b>
-			${batch.length ? html`<strong>${batch[0]?.text}</strong>` : b.queue.map(id => {
+			${batch.length ? html`<strong>${summary()}</strong>` : b.queue.map(id => {
 				const unit = find(id);
 				if (!unit) return '';
 				return html`<button class=${id === b.active ? 'current' : unit.side}
@@ -381,60 +407,67 @@ export const command = function (battle: Battle, api: Bridge) {
 			</header>
 			${turnOrder()}
 			<div class="map">
-				<canvas ?data-default=${b.phase === 'move'} tabindex="0" @pointerdown=${beginDrag} @pointermove=${pan} @pointerup=${release}
-					@pointercancel=${() => { drag = undefined; }}
-					@wheel=${(e: WheelEvent) => { e.preventDefault(); scale(-Math.sign(e.deltaY)); }}></canvas>
-				<div class="zoom"><button @click=${() => scale(-1)} ?disabled=${zoom <= 1}>−</button>
-					<button @click=${() => { zoom = 1; recenter(b.beacon); update(); }}>${zoom}×</button>
-					<button @click=${() => scale(1)} ?disabled=${zoom >= 4}>+</button></div>
+				<canvas ?data-default=${b.phase === 'move'} tabindex="0"
+					@pointerdown=${gesture.down} @pointermove=${gesture.move} @pointerup=${gesture.up}
+					@pointercancel=${gesture.cancel} @lostpointercapture=${gesture.cancel} @wheel=${gesture.wheel}></canvas>
 			</div>
 			<div class="command-shell"><aside class="orders">
 				<div class="eyebrow">${waiting ? first ? 'Resolving orders' : u?.side === 'enemy' ? 'Enemy orders' : 'Orders locked'
 					: 'Your orders / ' + phaseName[b.phase]}</div>
 				${u && !waiting ? sidebar(u) : html`<div class="comms">
 					${speaker ? html`<div class="pilot">${personnel(speaker)}</div>` : ''}
-					${batch.map(e => html`<p>${e.text}</p>`)}
+					${resolution(speaker)}
 				</div>`}
 			</aside></div>
-			<div class="ticker"><span>${first?.text ?? b.log.at(-1)}</span>
-				<small class="pad-tip">X Map · Y Roster · LB / RB Orders · Menu Pause</small>
-				<small class="keys-tip">M Map · I Roster · Tab Orders · P Pause</small>
+			<div class="ticker"><span>${summary() ?? b.log.at(-1)}</span>
+				<small class="pad-tip">RS Pan · LT / RT Zoom · X Map · Y Roster</small>
+				<small class="keys-tip">WASD Pan · + / − Zoom · M Map · P Pause</small>
+				<div class="zoom">
+					<button class=${camera.tracking ? 'following' : ''} title="Follow movement and gunfire"
+						@click=${() => { camera.toggle(); update(); }}>${icon('combat')} ${camera.tracking ? 'Follow' : 'Free'}</button>
+					<button @click=${() => zoom(-1)} ?disabled=${!camera.tracking && camera.frame.zoom <= 1}>−</button>
+					<button title="Fit battlefield" @click=${reset}>${camera.tracking ? 'Fit' : camera.frame.zoom.toFixed(1) + '×'}</button>
+					<button @click=${() => zoom(1)} ?disabled=${camera.frame.zoom >= maxZoom}>+</button>
+				</div>
 			</div>
 		</section>`;
 	};
 	const tick = function (root: HTMLElement, now: number, paused: boolean) {
 		canvas = root.querySelector('canvas') ?? undefined;
 		if (!canvas) return;
-		if (paused) {
-			frozenAt ??= now;
-			return;
-		}
-		if (frozenAt !== undefined) {
-			start += now - frozenAt;
-			frozenAt = undefined;
-		}
-		const elapsed = (now - start) * api.speed();
+		const dt = Math.max(0, Math.min(100, now - lastTick)) * api.speed();
+		lastTick = now;
+		if (paused) return;
+		if (waiting) elapsed += dt;
 		if (waiting && elapsed >= delay) {
-			if (queue.length) play(now);
+			if (queue.length) play();
 			else if (b.result) { waiting = false; api.debrief(); return; }
 			else if (!batch.length && find(b.active)?.side === 'enemy') {
 				waiting = false;
 				act(() => auto(b));
 			} else next();
 		}
+		const sample = replay?.sample(elapsed, api.impact);
+		if (replay?.shots.length) {
+			const count = replay.shots.reduce((n, shot) => n + Number(elapsed >= shot.start) + Number(elapsed >= shot.impact),
+				Number(elapsed >= replay.impact));
+			if (count !== revealed) { revealed = count; update(); }
+		}
+		if (replay && !replay.hold && elapsed < replay.duration) camera.follow(canvas, dt, sample?.subject, sample?.target);
+		else if (camera.tracking && !waiting) camera.reset();
+		else if (batch.length || find(b.active)?.side !== 'enemy') camera.follow(canvas, dt);
 		drawField(canvas, {
 			battle: b, cursor: waiting ? undefined : cursor, target: waiting ? undefined : target,
 			active: waiting ? batch[0]?.source ?? b.active : b.active, reachable: [...routes, ...collisions],
-			path: route?.path ?? [], zoom, panX, panY, focus: center,
-			events: batch, elapsed: Math.max(0, (now - start) * api.speed()),
-			pendingEvents: queue.flat(), previousUnits,
+			path: route?.path ?? [], frame: camera.frame, shake: sample?.shake ?? 0,
+			events: batch, elapsed: Math.max(0, elapsed),
+			pendingEvents: pending, previousUnits,
 			...(!waiting && b.phase === 'fire' ? {previewTwist: twist} : {}),
 			...(route ? {previewFacing: route.facing} : {}),
 		}, now);
 	};
 	prepare();
 	waiting = !!b.result || find(b.active)?.side === 'enemy';
-	start = performance.now();
 	delay = 380;
-	return { view, board, select, tick, inspect, scale };
+	return { view, board, select, tick, inspect, zoom, pan, reset };
 };

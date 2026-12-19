@@ -17,27 +17,26 @@ interface World {
 	founder: Flag;
 	x: number;
 	y: number;
-	sector: string;
 }
 
 export const worlds: readonly World[] = [
-	{ name: 'Saffron', biome: 'desert', founder: 'kiln', x: 102, y: 85, sector: '0,0 194,0 231,104 181,158 0,145',
+	{ name: 'Saffron', biome: 'desert', founder: 'kiln', x: 102, y: 85,
 		description: 'Sand trawlers sweep the dunes for shards of ship glass.' },
-	{ name: 'Hush', biome: 'tundra', founder: 'vela', x: 309, y: 54, sector: '194,0 406,0 393,101 351,157 231,104',
+	{ name: 'Hush', biome: 'tundra', founder: 'vela', x: 309, y: 54,
 		description: 'Six listening stations share one narrow band of daylight.' },
-	{ name: 'Briar', biome: 'marsh', founder: 'vela', x: 489, y: 78, sector: '406,0 600,0 600,163 446,172 393,101',
+	{ name: 'Briar', biome: 'marsh', founder: 'vela', x: 489, y: 78,
 		description: 'Carrier hulls rise from flood basins when the tides recede.' },
-	{ name: 'Cask', biome: 'desert', founder: 'kiln', x: 76, y: 205, sector: '0,145 181,158 171,257 89,308 0,262',
+	{ name: 'Cask', biome: 'desert', founder: 'kiln', x: 76, y: 205,
 		description: 'An old reactor farm now feeds the largest smelter on the frontier.' },
-	{ name: 'Axle', biome: 'tundra', founder: 'oriel', x: 281, y: 199, sector: '181,158 231,104 351,157 406,235 360,277 252,292 171,257',
+	{ name: 'Axle', biome: 'tundra', founder: 'oriel', x: 281, y: 199,
 		description: 'Three armies have claims on this frozen crossroads.' },
-	{ name: 'Rill', biome: 'marsh', founder: 'vela', x: 513, y: 228, sector: '351,157 393,101 446,172 600,163 600,300 479,314 406,235',
+	{ name: 'Rill', biome: 'marsh', founder: 'vela', x: 513, y: 228,
 		description: 'Supply skiffs hide from orbital patrols under a canopy of silver reeds.' },
-	{ name: 'Tinfall', biome: 'desert', founder: 'kiln', x: 143, y: 353, sector: '0,262 89,308 171,257 252,292 233,432 0,432',
+	{ name: 'Tinfall', biome: 'desert', founder: 'kiln', x: 143, y: 353,
 		description: 'Towns built inside the ribs of a wreck trade in reclaimed armor.' },
-	{ name: 'Polaris', biome: 'tundra', founder: 'oriel', x: 325, y: 351, sector: '252,292 360,277 414,342 402,432 233,432',
+	{ name: 'Polaris', biome: 'tundra', founder: 'oriel', x: 325, y: 351,
 		description: 'Deep beneath the ice, freshwater crews fill tanks for the outer worlds.' },
-	{ name: 'Moselle', biome: 'marsh', founder: 'oriel', x: 507, y: 364, sector: '360,277 406,235 479,314 600,300 600,432 402,432 414,342',
+	{ name: 'Moselle', biome: 'marsh', founder: 'oriel', x: 507, y: 364,
 		description: 'The treaty stones still stand where the first three canals meet.' },
 ];
 

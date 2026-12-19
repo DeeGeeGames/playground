@@ -105,7 +105,8 @@ export const moves = function (b: Battle, u: Unit, mode: Mode): Move[] {
 				const extra = tile.terrain === 'rough' || tile.terrain === 'water' ? 1 : trees(tile);
 				const cost = m.cost + step + 1 + extra;
 				add({...m, ...next, cost: !m.cost && mode === 'walk' && !reverse ? Math.min(budget, cost) : cost,
-					path: [...m.path, next], reverse, distance: m.reverse === reverse ? m.distance + 1 : 1});
+					path: [...m.path, {...next, entryFacing: m.facing}], reverse,
+					distance: m.reverse === reverse ? m.distance + 1 : 1});
 			}
 		}
 	}

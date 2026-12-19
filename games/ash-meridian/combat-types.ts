@@ -45,11 +45,14 @@ export interface Unit extends Hex, Deployment {
 	damage: number;
 	checks: number[];
 }
+// A route can back up and pivot again on the same hex. Preserve the
+// heading used to enter it separately from the final facing of the order.
+interface Waypoint extends Hex { entryFacing?: number }
 export interface Move extends Hex {
 	facing: number;
 	mode: Mode;
 	cost: number;
-	path: Hex[];
+	path: Waypoint[];
 	distance: number;
 	heat: number;
 }
@@ -91,10 +94,16 @@ export interface BattleEvent {
 	source: string;
 	target: string;
 	weapon: Weapon | null;
+	// Recorded when resolving a shot. Advancing a round resets the torso twist.
+	mount?: number;
+	report?: string;
+	twist?: number;
+	facing?: number;
+	pushed?: boolean;
 	hit: boolean;
 	damage: number;
 	text: string;
-	path: Hex[];
+	path: Waypoint[];
 	mode: Mode;
 }
 export interface Order {

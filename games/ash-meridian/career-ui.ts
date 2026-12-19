@@ -34,7 +34,10 @@ export const commands = function (career: Career, api: CareerApi) {
 				// A phone stacks the list above its detail pane. Keep controller focus on the list.
 				if (!event.detail || !(control instanceof HTMLElement) || !matchMedia('(max-width:800px)').matches) return;
 				const pane = control.closest('.am-split')?.lastElementChild;
-				if (pane && pane.getBoundingClientRect().top > innerHeight * .65) pane.scrollIntoView({ block: 'start' });
+				if (pane?.classList.contains('am-port')) {
+					// Leave the plotted course visible above the jump order when space allows.
+					pane.querySelector('.primary')?.scrollIntoView({ block: 'nearest' });
+				} else if (pane && pane.getBoundingClientRect().top > innerHeight * .65) pane.scrollIntoView({ block: 'start' });
 			};
 		},
 	};

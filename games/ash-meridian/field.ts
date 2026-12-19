@@ -1,7 +1,11 @@
+import { overview, position, projection, type Framing } from './framing';
 import type { Battle, BattleEvent, Hex, Unit } from './combat-types';
 import { integrity } from './combat-damage';
-import { same, tileAt } from './combat-map';
-import { baseLine, spriteSize, stacked } from './stack';
+import { same } from './combat-map';
+import { movement } from './motion';
+import { frames } from './model';
+import { burst, drawOrdnance, eventPosition, firingPose, volleyTiming } from './ordnance';
+import { baseLine, spriteSize, stacked, still, type Stride } from './stack';
 import { outline, paintTerrain, screen, tileWidth, worldHeight, worldWidth } from './terrain';
 export { portrait } from './stack';
 
@@ -12,12 +16,10 @@ export interface FieldView {
 	active: string;
 	previewFacing?: number;
 	previewTwist?: number;
-	focus?: Hex;
+	frame?: Framing;
+	shake?: number;
 	reachable: readonly Hex[];
 	path: readonly Hex[];
-	zoom: number;
-	panX: number;
-	panY: number;
 	events: readonly BattleEvent[];
 	pendingEvents?: readonly BattleEvent[];
 	previousUnits?: readonly Unit[];
@@ -33,24 +35,8 @@ interface Camera {
 }
 const cameras = new WeakMap<HTMLCanvasElement, Camera>();
 const limit = function (value: number, max = 1) { return Math.min(max, Math.max(0, value)); };
-const position = function (b: Battle, h: Hex) { return screen(h, tileAt(b, h)?.height); };
 const gold = '#ffd16a', red = '#ff7564', blue = '#67f5f0', ink = '#0b1524';
 const team = function (u: Unit) { return u.side === 'ally' ? blue : red; };
-
-const camera = function (width: number, height: number, f: FieldView): Camera {
-	const scale = Math.min(width / worldWidth, height / worldHeight) * f.zoom;
-	const center = f.focus && f.zoom > 1 ? position(f.battle, f.focus) : {x: worldWidth / 2, y: worldHeight / 2};
-	const shift = function (size: number, span: number, at: number, move: number) {
-		const excess = span * scale - size;
-		const base = limit(at * scale - size / 2, excess);
-		return excess > 0 ? -limit(base - move, excess) : -excess / 2;
-	};
-	return {
-		left: shift(width, worldWidth, center.x, f.panX),
-		top: shift(height, worldHeight, center.y, f.panY),
-		scale, battle: f.battle,
-	};
-};
 
 export const pickHex = function (canvas: HTMLCanvasElement, clientX: number, clientY: number): Hex | undefined {
 	const view = cameras.get(canvas);
@@ -182,7 +168,7 @@ const orders = function (c: Pen, f: FieldView, pulse: number, active?: Unit) {
 		border(c, gold, 3);
 		if (!same(destination, active) && !b.units.some(u => !u.dead && same(u, destination))) {
 			c.globalAlpha = .6;
-			unitSprite(c, active, x, y, f.previewFacing ?? active.facing, 0, 0);
+			unitSprite(c, active, x, y, f.previewFacing ?? active.facing, still, 0);
 			c.globalAlpha = 1;
 		}
 		if (!same(destination, active)) marker(c, x, y, f.previewFacing ?? active.facing, gold, 30);
@@ -204,17 +190,16 @@ const orders = function (c: Pen, f: FieldView, pulse: number, active?: Unit) {
 	}
 };
 
-const unitSprite = function (c: Pen, u: Unit, x: number, y: number, facing: number, step: number, leap: number) {
+const unitSprite = function (c: Pen, u: Unit, x: number, y: number, facing: number, step: Stride, leap: number, tilt = Number(u.prone || u.dead), swing = 0) {
 	const {LA, RA, LL, RL} = u.parts;
 	const lost = Number(!LA.structure) + Number(!RA.structure) * 2 + Number(!LL.structure) * 4 + Number(!RL.structure) * 8;
-	const sprite = stacked(u.frame, u.side === 'enemy', facing, step, u.twist, lost);
-	const low = u.prone || u.dead;
+	const sprite = stacked(u.frame, u.side === 'enemy', facing, step, u.twist + swing, lost);
 	c.save();
 	c.translate(Math.round(x), Math.round(y + 14 - leap));
-	if (low) {
-		c.rotate(1.26);
-		c.scale(.8, .78);
-		c.translate(0, 31);
+	if (tilt) {
+		c.rotate(1.26 * tilt);
+		c.scale(1 - .2 * tilt, 1 - .22 * tilt);
+		c.translate(0, 31 * tilt);
 	}
 	if (u.dead) c.globalAlpha = .62;
 	c.drawImage(sprite, -spriteSize / 2, -baseLine);
@@ -246,43 +231,79 @@ const label = function (c: Pen, u: Unit, x: number, y: number, big: boolean, sel
 };
 
 const poses = function (f: FieldView) {
-	const actions = f.elapsed < 700 ? f.events : [];
+	const {impact} = volleyTiming(f.events);
 	return f.battle.units.map(unit => {
-		const twist = unit.id === f.active ? f.previewTwist ?? unit.twist : unit.twist;
-		// Resolution is simultaneous. Keep the previous armor readout while
-		// projectiles are still inbound, then reveal actual damage together.
+		// Orders resolve simultaneously. Keep the shooter intact until its
+		// own salvo fires, even if an earlier volley destroyed a mount.
 		const before = f.previousUnits?.find(o => o.id === unit.id);
 		const incoming = function (e: BattleEvent) {
 			return e.target === unit.id && (e.damage > 0 || e.kind === 'kill' || e.kind === 'critical');
 		};
-		const waiting = f.pendingEvents?.some(incoming) || (f.elapsed < 250 && actions.some(incoming));
-		const dead = unit.dead && !waiting;
-		const prone = unit.prone && !f.pendingEvents?.some(e => e.kind === 'fall' && e.target === unit.id);
-		const u = { ...unit, dead, prone, twist, parts: waiting && before ? before.parts : unit.parts };
-		const displace = f.pendingEvents?.find(e => e.source === unit.id && e.kind === 'move')?.path[0];
-		if (displace) Object.assign(u, {x: displace.x, y: displace.y});
-		const move = actions.find(e => e.kind === 'move' && e.source === u.id);
-		const p = position(f.battle, u);
-		const attack = actions.find(e => e.source === u.id && e.kind === 'strike');
+		const outgoing = function (e: BattleEvent) { return e.source === unit.id && e.kind === 'shot'; };
+		const waiting = f.pendingEvents?.some(incoming) || (f.elapsed < impact && f.events.some(incoming));
+		const shooter = before && (f.events.some(outgoing) || f.pendingEvents?.some(outgoing)) ? before : undefined;
+		const dead = shooter?.dead ?? (unit.dead && !waiting);
+		const prone = shooter?.prone ?? (unit.prone && !f.pendingEvents?.some(e => e.kind === 'fall' && e.target === unit.id));
+		const parts = shooter?.parts ?? (waiting && before ? before.parts : unit.parts);
+		const firing = firingPose(f, shooter ?? unit);
+		const twist = unit.id === f.active ? f.previewTwist ?? firing.twist : firing.twist;
+		const u = {...unit, dead, prone, parts, twist, facing: shooter?.facing ?? unit.facing};
+		const move = f.events.find(e => e.kind === 'move' && e.source === u.id);
+		if (move) {
+			const route = movement(f.battle, move, before);
+			const pose = route.pose(f.elapsed);
+			u.facing = pose.facing;
+			return {u, route, ...pose};
+		}
+		const p = eventPosition(f, u);
+		p.x += firing.x;
+		p.y += firing.y;
+		const attack = f.events.find(e => e.source === u.id && e.kind === 'strike');
 		const opponent = attack && f.battle.units.find(d => d.id === attack.target);
-		if (opponent && !move) {
-			const target = position(f.battle, opponent);
+		if (opponent) {
+			const target = eventPosition(f, opponent);
 			const t = Math.sin(limit(f.elapsed / 350) * Math.PI) * .38;
 			p.x += (target.x - p.x) * t;
 			p.y += (target.y - p.y) * t;
 		}
-		if (!move || move.path.length < 2) return { u, ...p, step: 0, leap: 0 };
-		const progress = limit(f.elapsed / 610);
-		const t = progress * (move.path.length - 1);
-		const a = position(f.battle, move.path[Math.floor(t)] ?? u);
-		const b = position(f.battle, move.path[Math.floor(t) + 1] ?? u);
-		const x = a.x + (b.x - a.x) * (t % 1);
-		const y = a.y + (b.y - a.y) * (t % 1);
-		const jump = move.mode === 'jump';
-		const step = jump ? 0 : Math.round(Math.sin(t * Math.PI * 2));
-		const leap = jump ? Math.sin(progress * Math.PI) * 55 : Math.abs(step) * 2;
-		return {u, x, y, step, leap};
+		const fall = f.events.some(e => e.kind === 'fall' && e.target === u.id);
+		const tilt = fall && !before?.prone ? limit(f.elapsed / impact) ** 2 : Number(dead || prone);
+		return {u, ...p, step: still, leap: 0, tilt, twist: 0, route: undefined};
 	}).sort((a, b) => Number(b.u.dead) - Number(a.u.dead) || a.y - b.y);
+};
+
+const footfalls = function (c: Pen, f: FieldView, u: Unit, route: ReturnType<typeof movement>) {
+	const mass = frames[u.frame].tons / 90;
+	const dust = f.battle.biome === 'tundra' ? '#e3f6ff' : f.battle.biome === 'marsh' ? '#ced88f' : '#ffcd92';
+	for (const beat of route.beats) {
+		const age = f.elapsed - beat.at;
+		if (age < 0 || age > 400 || beat.kind === 'turn') continue;
+		const shock = beat.kind !== 'step';
+		const t = age / 400;
+		const fade = (1 - t) * limit((route.duration - f.elapsed) / 110);
+		const spread = (1 - (1 - t) ** 3) * (shock ? 54 : 17 + 12 * mass);
+		const floor = beat.y + 13;
+		c.globalAlpha = fade * .6;
+		if (beat.water || shock) {
+			oval(c, beat.x, floor, spread, spread * .5, '#ffffff10');
+			border(c, beat.water ? '#bff1f7' : dust, 3 * (1 - t));
+		} else {
+			oval(c, beat.x, floor, 8 + 5 * mass, 4 + 2 * mass, '#0b1029b8');
+		}
+		for (let i = 0; i < (shock ? 19 : 9); i++) {
+			const angle = i * 2.4 + beat.at;
+			const x = beat.x + Math.cos(angle) * spread;
+			const y = floor + Math.sin(angle) * spread * .4 - t * (i % 3 + 1) * 6;
+			const size = Math.round((shock ? 11 : 5 + mass * 4) * (1 + t));
+			c.fillStyle = beat.water ? '#bff1f7' : dust;
+			c.globalAlpha = fade * .72;
+			c.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+			c.fillStyle = beat.water ? '#ffffff' : '#453244';
+			c.globalAlpha = fade * .9;
+			c.fillRect(Math.round(x), Math.round(y - Math.sin(Math.PI * t) * (8 + i % 4 * 3)), 2, 2);
+		}
+	}
+	c.globalAlpha = 1;
 };
 
 const smoke = function (c: Pen, x: number, y: number, time: number, burning: boolean) {
@@ -298,27 +319,34 @@ const smoke = function (c: Pen, x: number, y: number, time: number, burning: boo
 
 const actors = function (c: Pen, f: FieldView, pulse: number, time: number, scale: number) {
 	const units = poses(f);
-	for (const {u, x, y, step, leap} of units) {
+	const shooter = f.events.find(e => e.kind === 'shot')?.source;
+	for (const {u, x, y, step, leap, tilt, twist, route} of units) {
 		const color = team(u);
 		const selected = u.id === f.active;
 		const vip = u.id === f.battle.vip && f.battle.objective === 'assassinate';
 		if (!u.dead) {
+			if (route && route.beats.length) c.globalAlpha = .25;
 			outline(c, x, y, selected ? 34 : 30);
 			c.fillStyle = color + '45';
 			c.fill();
 			border(c, ink, 5);
 			border(c, selected ? gold : color, selected ? 2.5 + pulse : 2);
+			c.globalAlpha = 1;
 		}
 		oval(c, x + 6, y + 11, 27, 11, '#0b102962');
-		oval(c, x, y + 13, 19, 7, '#0b10298a');
-		if (leap > 3) {
+		oval(c, x, y + 13, 19, 7, leap > 3 ? '#0b10293d' : '#0b10298a');
+		if (route) footfalls(c, f, u, route);
+		if (leap > 0) {
+			const jet = Math.min(leap + 12, 30 + 5 * Math.cos(f.elapsed / 14));
 			for (const dx of [-7, 7]) {
-				line(c, x + dx, y - leap, x + dx - 4, y - leap + 32, '#ffb259', 5);
-				line(c, x + dx, y - leap, x + dx - 2, y - leap + 24, '#fff5d4', 3);
+				const base = y - leap;
+				line(c, x + dx, base, x + dx, base + jet, '#ff813a77', 11);
+				line(c, x + dx, base, x + dx, base + jet, '#ffb259', 6);
+				line(c, x + dx, base, x + dx, base + jet * .78, '#fff5d4', 3);
 			}
 		}
-		unitSprite(c, u, x, y, u.facing, step, leap);
-		if (u.dead || u.heat >= 12) smoke(c, x, y - (u.dead ? 14 : 33), time, u.dead);
+		unitSprite(c, u, x, y, u.facing, step, leap, tilt, twist);
+		if (u.dead || u.heat >= 12) smoke(c, x, y - leap - (u.dead ? 14 : 33), time, u.dead);
 		if (u.dead) continue;
 		if (u.club) {
 			const side = u.facing >= 2 && u.facing <= 4 ? -1 : 1;
@@ -328,14 +356,16 @@ const actors = function (c: Pen, f: FieldView, pulse: number, time: number, scal
 		}
 		const turning = f.path.at(-1);
 		const preview = selected && f.previewFacing !== undefined && turning && same(turning, u);
-		marker(c, x, y, preview ? f.previewFacing ?? u.facing : u.facing, preview ? gold : color);
-		if (u.twist) marker(c, x, y, u.facing + u.twist, gold);
+		if (shooter !== u.id && !route?.beats.length) {
+			marker(c, x, y, preview ? f.previewFacing ?? u.facing : u.facing, preview ? gold : color);
+			if (u.twist) marker(c, x, y, u.facing + u.twist, gold);
+		}
 		if (u.side === 'enemy' && f.reachable.some(h => same(h, u))) {
 			oval(c, x + 24, y - 22, 11, 11, ink);
 			for (const dy of [-5, 5]) line(c, x + 19, y - 22 - dy, x + 29, y - 22 + dy, gold, 3);
 		}
 		if (selected || vip) {
-			const top = y - 51 - pulse * 4;
+			const top = y - leap - 51 - pulse * 4;
 			c.beginPath();
 			c.moveTo(x - 8, top - 6);
 			c.lineTo(x, top);
@@ -357,81 +387,38 @@ const actors = function (c: Pen, f: FieldView, pulse: number, time: number, scal
 			}
 		}
 	}
-	for (const {u, x, y} of units) {
-		if (!u.dead) label(c, u, Math.round(x), Math.round(y + 20), scale > .75, u.id === f.active,
+	for (const {u, x, y, route} of units) {
+		const lower = (shooter === u.id && u.prone) || route?.beats.length;
+		if (!u.dead) label(c, u, Math.round(x), Math.round(y + (lower ? 37 : 20)), scale > .75, u.id === f.active,
 			u.id === f.battle.vip && f.battle.objective === 'assassinate');
 	}
 };
 
-const burst = function (c: Pen, x: number, y: number, t: number, size: number) {
-	if (t < 0 || t > 1) return;
-	c.globalAlpha = 1 - t;
-	for (let i = 0; i < 16; i++) {
-		const angle = i * 2.4;
-		const r = (1 - (1 - t) ** 2) * size * (1 + i % 4 / 4);
-		const dx = Math.cos(angle), dy = Math.sin(angle);
-		line(c, x + dx * r * .6, y + dy * r * .6, x + dx * r, y + dy * r, i % 2 ? '#fff7b8' : '#ff913d', 3);
-	}
-	oval(c, x, y, size * (1 - t) * .65, size * (1 - t) * .65, '#ff7627');
-	oval(c, x, y, size * (1 - t) * .4, size * (1 - t) * .4, '#ffffbb');
-	c.globalAlpha = 1;
-};
-
-const volley = function (c: Pen, f: FieldView, e: BattleEvent, i: number, t: number) {
-	const src = f.battle.units.find(u => u.id === e.source);
-	const dest = f.battle.units.find(u => u.id === e.target);
-	if (!src || !dest) return;
-	const a = position(f.battle, src), b = position(f.battle, dest);
-	const x = a.x + (i % 2 ? -8 : 8), y = a.y - 18;
-	const ex = b.x + (e.hit ? i % 3 * 6 - 6 : i % 2 ? -36 : 36), ey = b.y - (e.hit ? 10 + i % 3 * 5 : 34);
-	const beam = ['beam', 'spark', 'lance', 'ion'].includes(e.weapon ?? '');
-	const missiles = ['swarm', 'needle', 'breach'].includes(e.weapon ?? '');
-	if (e.kind === 'shot' && t >= 0 && t < .5) {
-		burst(c, x, y, t * 3, 12);
-		if (beam) {
-			c.globalAlpha = 1 - t;
-			line(c, x, y, ex, ey, e.weapon === 'ion' ? '#78b2ff' : team(src), 8 - t * 8);
-			line(c, x, y, ex, ey, '#ffffff', 3);
-			c.globalAlpha = 1;
-		} else {
-			for (let j = 0; j < (missiles ? 4 : 1); j++) {
-				const p = limit(t * 2.6 - j * .09);
-				const tail = limit(p - (missiles ? .1 : .16));
-				const arc = function (n: number) { return y + (ey - y) * n - (missiles ? Math.sin(n * Math.PI) * (25 + j * 11) : 0); };
-				const dx = x + (ex - x) * p;
-				line(c, x + (ex - x) * tail, arc(tail), dx, arc(p), missiles ? '#fff1d599' : '#ff8b31', 4);
-				oval(c, dx, arc(p), 4, 3, '#fff0a6');
-			}
-		}
-	}
-	if (e.hit) {
-		const delay = beam || e.kind === 'strike' ? .14 : .4;
-		burst(c, ex, ey, (t - delay) * 1.8, 15 + Math.min(16, e.damage));
-	}
-};
-
 const effects = function (c: Pen, f: FieldView, scale: number) {
-	if (f.elapsed < 0 || f.elapsed >= 700 || !f.events.length) return;
-	const t = f.elapsed / 700;
+	if (f.elapsed < 0 || !f.events.length) return;
+	const {shots: cues, duration, impact} = volleyTiming(f.events);
+	if (f.elapsed >= duration) return;
+	drawOrdnance(c, f, cues);
+	const age = f.elapsed - impact;
+	if (age < 0) return;
 	const shots = f.events.filter(e => e.kind === 'shot' || e.kind === 'strike');
-	shots.forEach((e, i) => volley(c, f, e, i, (t - .25 * i / shots.length) / .75));
 	for (const u of f.battle.units) {
 		const impacts = shots.filter(e => e.target === u.id);
 		const killed = f.events.some(e => e.kind === 'kill' && e.target === u.id);
 		const special = f.events.find(e => e.target === u.id && ['fall', 'critical', 'heat'].includes(e.kind));
 		if (!impacts.length && !killed && !special) continue;
-		const {x, y} = position(f.battle, u);
-		if (killed) burst(c, x, y - 12, (t - .2) * 1.25, 59);
-		if (t < .3) continue;
+		const {x, y} = eventPosition(f, u);
 		const damage = impacts.reduce((sum, hit) => sum + hit.damage, 0);
+		if (killed) burst(c, {x, y:y - 12}, age, 59);
+		else if (impacts.some(e => e.kind === 'strike' && e.hit)) burst(c, {x, y:y - 12}, age, 15 + Math.min(16, damage));
 		const status = special?.kind === 'critical' ? 'CRIT' : special?.kind === 'fall' ? 'FALL' : special ? (u.shutdown ? 'OFF' : 'ONLINE') : '';
-		const word = killed ? 'DOWN' : damage ? '−' + damage + (status ? ' ' + status : '') : status || 'MISS';
+		const word = killed ? 'DOWN' : damage ? '−' + damage + (status ? ' ' + status : '') : status || (impacts.some(e => e.hit) ? 'HIT' : 'MISS');
 		c.font = 'bold ' + Math.max(19, Math.min(29, 15 / scale)) + 'px monospace';
 		c.textAlign = 'center';
 		c.strokeStyle = ink;
 		c.lineWidth = 5;
 		c.fillStyle = killed ? red : damage ? gold : '#ffffff';
-		const top = Math.max(24, y - 21 - 35 * t);
+		const top = Math.max(24, y - 32 - 25 * age / (duration - impact));
 		c.strokeText(word, x, top);
 		c.fillText(word, x, top);
 	}
@@ -461,7 +448,8 @@ export const drawField = function (canvas: HTMLCanvasElement, f: FieldView, time
 	const w = Math.round(width * dpr), h = Math.round(height * dpr);
 	if (canvas.width !== w) canvas.width = w;
 	if (canvas.height !== h) canvas.height = h;
-	const view = camera(width, height, f);
+	const view = { ...projection(width, height, f.frame ?? overview), battle: f.battle };
+	view.top += f.shake ?? 0;
 	cameras.set(canvas, view);
 	c.setTransform(1, 0, 0, 1, 0, 0);
 	c.fillStyle = ink;

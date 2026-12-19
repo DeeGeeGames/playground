@@ -6,6 +6,7 @@ import { careerView, finishContract, startCareer } from './career';
 import { createBattle, isBattle, outcomes, type Battle } from './combat';
 import { animate, focusControl, input } from './controls';
 import { world } from './career-data';
+import { chartControls } from './career-sector';
 import { drill } from './drill';
 import { guide } from './guide';
 import { icon, insignia } from './icons';
@@ -245,7 +246,7 @@ const start = async function (root: HTMLElement) {
 		board(dx, dy) { return !dialogs.length && !!tactical?.board(dx, dy); },
 		select() { if (!dialogs.length) tactical?.select(); },
 		inspect() { if (!dialogs.length) tactical?.inspect(); },
-		zoom(n) { if (!dialogs.length) tactical?.scale(n); },
+		map() { return dialogs.length ? undefined : tactical ?? chartControls(root); },
 		device(value) {
 			if (device === value) return;
 			device = root.dataset['device'] = value;

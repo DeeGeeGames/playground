@@ -1,4 +1,4 @@
-import type { BattleEvent } from './combat-types';
+import type { Cue } from './playback';
 import { weapons } from './model';
 
 type Scene = 'title' | 'orbit' | 'combat';
@@ -144,32 +144,44 @@ const studio = function (ctx: AudioContext, mix: Mix) {
 				voice(fx, ctx.currentTime + i * .15, 1.6, .2, 'triangle', hz(note), hz(note), .06);
 			});
 		},
-		impact(events: BattleEvent[]) {
-			const first = events[0];
-			if (!first) return;
+		impact(cue: Cue) {
+			if (!mix.effects) return;
 			const t = ctx.currentTime;
-			const boom = function (at: number, scale: number) {
-				voice(fx, at, .74 * scale, .5, 'noise', 1, 1, .002, 1800);
-				voice(fx, at, .55 * scale, .39, 'sine', 115, 27);
+			const boom = function (size: number) {
+				voice(fx, t, .64 * size, .42, 'noise', 1, 1, .002, 2000);
+				voice(fx, t, .51 * size, .39, 'sine', 115, 27);
 			};
-			if (first.kind === 'move') {
-				if (first.mode === 'jump') voice(fx, t, .55, .48, 'noise', 1, 1, .18, 2800);
-				else if (first.path.length > 1) {
-					boom(t, .46);
-					boom(t + .25, .46);
-				}
-			} else if (first.kind === 'shot') {
-				events.slice(0, 4).forEach((e, i) => {
-					if (!e.weapon) return;
-					const when = t + .055 * i;
-					const w = weapons[e.weapon];
-					if (!w.ammo) voice(fx, when, .47, .13, 'sawtooth', 1000 + w.damage * 42, 75);
-					else if (w.rack) voice(fx, when, .5, .27, 'noise', 1, 1, .09, 4100);
-					else boom(when, .68);
-				});
-				if (events.some(e => e.hit)) boom(t + .31, 1);
-			} else if (first.kind !== 'heat') boom(t + .12, 1.2);
-			if (events.some(e => e.kind === 'kill')) boom(t + .4, 2.2);
+			if (cue.kind === 'kill') return boom(2.2);
+			if (cue.kind === 'hit') return boom(.52 + Math.min(1, cue.damage / 25));
+			if (cue.kind === 'fire') {
+				const w = weapons[cue.weapon];
+				if (!w.ammo) {
+					voice(fx, t, .4, .105, 'sawtooth', 1000 + w.damage * 42, 75);
+					voice(fx, t, .23, .19, 'sine', 330, 58);
+				} else if (w.rack) {
+					voice(fx, t, .5, .31, 'noise', 1, 1, .075, 4100);
+					voice(fx, t, .24, .18, 'triangle', 90, 215, .03, 640);
+				} else boom(.48 + w.damage / 50);
+				return;
+			}
+			const mass = cue.tons / 90;
+			const pitch = 1.25 - .45 * mass;
+			if (cue.kind === 'launch') {
+				voice(fx, t, .69, .58, 'noise', 1, 1, .1, 3100);
+				voice(fx, t, .47, .26, 'triangle', 55, 195, .045);
+				return;
+			}
+			// Compression, metal contact, then the return stroke of the hydraulics.
+			if (cue.kind !== 'turn') {
+				const force = cue.kind === 'land' ? 1.6 : .64 + mass * .46;
+				voice(fx, t, .36 * force, .38 * force, 'sine', 117 * pitch, 37 * pitch, .004);
+				voice(fx, t, .24 * force, .39 * force, 'noise', 1, 1, .003, 820);
+				voice(fx, t + .017, .12, .15, 'triangle', 310 * pitch, 107 * pitch);
+				if (cue.water) voice(fx, t + .012, .4, .22, 'noise', 1, 1, .056, 4100);
+			}
+			voice(fx, t + .029, .1, .13, 'noise', 1, 1, .003, 4800);
+			voice(fx, t + .06, .21, .048, 'sawtooth', 175 * pitch, 350 * pitch, .04, 820);
+			voice(fx, t + .06, .24, .095, 'noise', 1, 1, .042, 2450);
 		},
 	};
 };
@@ -189,7 +201,7 @@ export const soundtrack = function (mix: Mix) {
 		tick(scene: Scene) { if (context?.state === 'running') player?.play(scene); },
 		volumes() { player?.volumes(); },
 		click(strong: boolean) { if (context?.state === 'running') player?.click(strong); },
-		impact(events: BattleEvent[]) { if (context?.state === 'running') player?.impact(events); },
+		impact(cue: Cue) { if (context?.state === 'running') player?.impact(cue); },
 		resolve(won: boolean) { if (context?.state === 'running') player?.resolve(won); },
 		dispose() { return context?.close(); },
 	};
