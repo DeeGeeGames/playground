@@ -93,19 +93,40 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 		else return false;
 		return true;
 	};
+	let fullscreenFailed = false;
+	const toggleFullscreen = async function() {
+		try {
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await document.documentElement.requestFullscreen();
+		} catch {
+			fullscreenFailed = true;
+			if (page === 'settings') render();
+		}
+	};
+	document.addEventListener('fullscreenchange', function() {
+		fullscreenFailed = false;
+		if (page === 'settings') render();
+	}, { signal });
 	const settingsRows = function(): Row[] {
 		const prefs = actions.settings;
 		const toggles = [
 			['invert', 'Invert camera Y'], ['shake', 'Camera shake'], ['rumble', 'Controller rumble'], ['hints', 'Move hints'], ['quality', 'High detail'],
 		] as const;
 		const sliders = [['music', 'Music'], ['effects', 'Effects'], ['sensitivity', 'Camera speed']] as const;
-		return [...sliders.map(function([key, name]) {
+		const entries: Row[] = [...sliders.map(function([key, name]) {
 			const adjust = function(n: number) { prefs[key] = clamp(prefs[key] + n, 0, 10); actions.store(); render(); };
 			return { name, value: prefs[key] * 10 + '%', adjust, run: () => adjust(prefs[key] === 10 ? -10 : 1) };
 		}), ...toggles.map(function([key, name]) {
 			const run = function() { prefs[key] = !prefs[key]; actions.store(); render(); };
 			return { name, value: prefs[key] ? 'On' : 'Off', run, adjust: run };
-		}), { name: 'Back', run: back }];
+		})];
+		if (document.fullscreenEnabled) {
+			entries.push({
+				name: 'Fullscreen', value: document.fullscreenElement ? 'On' : 'Off',
+				run: toggleFullscreen, adjust: toggleFullscreen,
+			});
+		}
+		return [...entries, { name: 'Back', run: back }];
 	};
 	const newWolf = function(): Row[] {
 		const difficulty = function(n: number) { mode = wrap(mode + n, modes.length); render(); };
@@ -208,7 +229,8 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 					'<div class="vows">' + vows.map((v, i) => '<span>' + ([j.hunts, j.salt, j.thaw][i] ? '✓ ' : '◇ ') + v.goal + '</span>').join('') + '</div>';
 			case 'settings':
 				rows = settingsRows();
-				return heading('Audio & play', 'Settings');
+				return heading('Audio & play', 'Settings') +
+					(fullscreenFailed ? '<small role="status">Try fullscreen with a click, tap or Enter.</small>' : '');
 			case 'guide': case 'journal': {
 				const entries = journalEntries();
 				const count = page === 'guide' ? 3 : entries.length;
