@@ -86,7 +86,7 @@ em { font: italic .8em/1.4 Lora, Georgia, serif; color: #eadbbf; letter-spacing:
 	animation: fade-in .7s;
 }
 .shade { background: radial-gradient(ellipse at center, #00181f55, #011218cb 80%), #03121d60; backdrop-filter: blur(5px); }
-.motes { pointer-events: none; }
+.motes { pointer-events: none; opacity: .32; }
 .motes i, .spark {
 	display: block;
 	position: absolute;
@@ -401,7 +401,8 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 .landscape h1 { font-size: 1.95em; }
 .leaf-body { padding: .35em 1.5em 1.2em; }
 .leaf-body h2 { font-size: 1.25em; }
-.leaf-body p { margin: 1.1em auto; font-size: .92em; }
+.leaf-body p { margin: .7em auto 0; font-size: .92em; }
+.leaf-body .link + small { margin-top: .65em; }
 .pressed { width: 4em; mix-blend-mode: screen; }
 .letter, .leaf-body em { display: flex; width: fit-content; margin: 1em auto .6em; }
 .leaf-body .action { font-size: .82em; margin-top: 1em; }
@@ -494,7 +495,7 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.progress { order: 2; margin: 0; padding-inline: 12px; }
 	.tools { order: 3; }
 	.frame { width: min(95vw, 56dvh); order: 1; }
-	.puzzle .shade { background: linear-gradient(#011018da, #03131e3d 30%,#01101870 64%,#011018fa); }
+	.puzzle .shade { background: linear-gradient(#011018ee, #03131e60 30%,#011018bf 64%,#011018fa); }
 	.links { gap: .3em; }
 	.links button { font-size: 13px; padding-inline: .3em; }
 	.pair { display: grid; grid-template-columns: auto 1fr; text-align: left; padding: .5em 0; gap: .2em .6em; }
@@ -510,9 +511,11 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.main-menu { width: 85%; gap: 0; }
 	.main-menu button { padding-block: .44em; }
 	.corners .round { width: 36px; }
-	.dialogue { padding-top: 29dvh; }
 	.story-art { height: 45dvh; }
+	.stage > .narrative { padding-top: 32dvh; margin-bottom: auto; }
 	.narrative .rule { margin: .65em; }
+	.narrative p { line-height: 1.5; margin-bottom: .9em; }
+	.narrative .link { margin-top: .35em; }
 }
 @media (max-height: 440px) and (orientation: landscape) {
 	.main-menu { width: 85%; }
@@ -521,9 +524,17 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.cast { margin-block: 2vh; }
 	.select .link { min-height: 30px; }
 	.caption p { font-size: 11.5px; }
-	.dialogue { padding: 1em 0; }
+	.stage > .narrative { width: 51vw; margin-left: 0; }
+	.narrative h1 { font-size: 1.6em; }
+	.narrative .rule, .dialogue .rule { display: none; }
+	.narrative p { font-size: 14px; line-height: 1.4; margin: .6em auto; }
+	.narrative .link { margin-top: 0; }
+	.narrative .action, .dialogue .action { min-width: 0; padding-block: .6em; }
+	.story-art { width: 43%; }
+	.dialogue { width: 55vw; margin-right: 0; padding: 0; }
+	.dialogue .fin { margin-block: 1.3em; }
 	.dialogue h1 { font-size: 1.65em; }
-	.dialogue small { padding-inline: 2.2em; }
+	.dialogue small { padding-inline: 2.2em; margin-bottom: .3em; letter-spacing: .12em; }
 	.dialogue .scene { font-size: .88em; }
 	.dialogue .bond { margin-block: .35em; }
 	.dialogue blockquote { margin-block: .45em; }
@@ -558,21 +569,11 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	35%, 67% { opacity: .95; }
 	80%, 99% { opacity: 0; stroke-dashoffset: -295; }
 }
-.cameo {
-	border-radius: 50%;
-	object-fit: cover;
-	object-position: center 10%;
-	width: 4.8em;
-	height: 4.8em;
-	border: 1px solid var(--gold);
-	box-shadow: 0 0 1.4em #fbd38350;
-	animation: arrive .65s;
-}
-@media (max-aspect-ratio: 9/10), (max-height: 580px) {
-	.cameo { display: none; }
-}
 @media (max-height: 700px) and (orientation: portrait) {
-	.dialogue { padding-block: 26dvh 0; }
+	.dialogue { padding-block: 24dvh 0; }
+	.dialogue h1 { font-size: 1.6em; }
+	.dialogue .fin { margin-block: 1.4em; }
+	.dialogue .said { margin-block: .45em; }
 	.dialogue .scene { font-size: 13px; }
 	.dialogue small { margin-bottom: .3em; }
 	.dialogue .bond { margin: .45em auto; }
@@ -584,4 +585,31 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.character { min-height: 0; height: 34dvh; }
 	.caption p { font-size: 11.5px; }
 	.caption em { font-size: 11px; margin-top: .3em; }
+}
+
+.discovery .progress { max-width: 24em; animation: arrive .5s both; }
+.discovery .progress p { font-size: 1.08em; text-wrap: pretty; }
+.discovery .progress small { margin: 1.4em 0 0; }
+.discovery .action { min-width: 0; }
+@media (max-aspect-ratio: 9/10), (max-width: 620px) and (orientation: portrait) {
+	.discovery .frame { width: min(88vw, 45dvh); }
+	.discovery .progress { padding-inline: 6vw; }
+	.discovery .progress p { font-size: 1em; }
+	.discovery .progress small { margin-top: .8em; }
+}
+@media (max-height: 700px) and (orientation: portrait) {
+	.discovery .frame { width: min(75vw, 37dvh); }
+	.discovery .progress p { font-size: 14px; line-height: 1.42; }
+	.discovery .heading small { margin: 0 auto .35em; max-width: 65vw; }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+	.discovery .progress p { font-size: 14px; line-height: 1.35; }
+	.discovery .progress small { margin-top: .5em; }
+	.discovery .action { padding-block: .6em; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+	.dialogue blockquote, .dialogue .scene, .dialogue .said { font-size: 13px; margin-block: .35em; }
+	.dialogue .answers button { font-size: 13px; padding: .3em; min-height: 2.3em; }
+	.dialogue .letter { margin-block: 0; }
+	.narrative small { margin-bottom: .3em; }
 }

@@ -1,5 +1,5 @@
 type Scene = 'title' | 'journey' | 'puzzle' | 'date' | 'ending';
-type Cue = 'focus' | 'accept' | 'back' | 'bloom' | 'note' | 'erase' | 'solved' | 'heart' | 'hint';
+type Cue = 'focus' | 'accept' | 'back' | 'bloom' | 'note' | 'erase' | 'solved' | 'whistle' | 'answer' | 'heart' | 'hint';
 
 // Cello, two inner string parts, and two harp strings. Keep a common D-minor /
 // F-major palette so the paths can play their own counterpoint in any scene.
@@ -268,6 +268,13 @@ const createMixer = function (ctx: AudioContext, song: number, fx: number) {
 			case 'heart':
 				chime([65, 72, 77, 79, 81], 0.124, 0.11);
 				sing(effects.input, flute, 69, now + 0.12, 1.5, 0.09, 0.04);
+				break;
+			case 'answer':
+				sing(effects.input, flute, 74, now + 0.12, 0.68, 0.12, -0.22);
+				break;
+			case 'whistle':
+				sing(effects.input, flute, 81, now + 0.32, 0.28, 0.12, 0.23);
+				sing(effects.input, flute, 86, now + 0.65, 0.61, 0.11, 0.23);
 				break;
 			case 'solved':
 				for (const [i, note] of [41, 48, 57, 60, 65, 69].entries()) {

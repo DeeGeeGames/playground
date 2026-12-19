@@ -3,7 +3,7 @@ import { companions, groves, type Companion } from './tales';
 
 export const perGrove = 4;
 export const key = 'experiments:thornveil:v1';
-export type Stage = 'intro' | 'puzzle' | 'date' | 'reply' | 'ending';
+export type Stage = 'intro' | 'puzzle' | 'cleared' | 'date' | 'reply' | 'ending';
 
 export interface Journey {
 	readonly level: number;
@@ -56,12 +56,12 @@ const readJourney = function (data: unknown): Journey | null {
 		|| !Array.isArray(paths) || !paths.every((row: unknown) => list(row, 48))) return null;
 	const board = at(puzzles, level);
 	if (!isValid(board, paths)) return null;
-	if (stage !== 'intro' && stage !== 'puzzle' && stage !== 'date' && stage !== 'reply' && stage !== 'ending') return null;
+	if (stage !== 'intro' && stage !== 'puzzle' && stage !== 'cleared' && stage !== 'date' && stage !== 'reply' && stage !== 'ending') return null;
 	if (stage === 'intro' && level % perGrove !== 0) return null;
 	if ((stage === 'date' || stage === 'reply') && (level + 1) % perGrove !== 0) return null;
 	if (stage === 'ending' && level !== puzzles.length - 1) return null;
 	if (choices.length !== chapter(level) + Number(stage === 'reply' || stage === 'ending')) return null;
-	if (stage === 'puzzle' && isSolved(board, paths)) return null;
+	if ((stage === 'puzzle' || stage === 'cleared') && isSolved(board, paths) !== (stage === 'cleared')) return null;
 	return { level, stage, paths, assisted, choices };
 };
 
