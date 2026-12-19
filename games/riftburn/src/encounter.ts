@@ -10,6 +10,7 @@ import {
 	duration,
 	floor,
 	stand,
+	shieldRadius,
 	nearest,
 	need,
 	offer,
@@ -19,8 +20,10 @@ import {
 	type Foe,
 	type Input,
 	type Point,
+	type Ray,
 	type Run,
 } from './model';
+import { autoTarget, casting, split, steer, track, turnFoe } from './motion';
 import type { Kind } from './foes';
 
 const stats = {
@@ -57,6 +60,8 @@ export const spawn = function (s: Run, kind: Kind, x: number): Foe {
 		tell: 0,
 		attack: 0,
 		direction: { x: 1, y: 0 },
+		turn: Math.sign(s.p.x - x) || 1,
+		tilt: 0,
 		volley: 0,
 	};
 	s.foes.push(f);
@@ -179,13 +184,14 @@ const actors = function (s: Run) {
 			}
 		} else if (f.tell) {
 			f.tell = Math.min(1, f.tell + dt / (bossBeam(f) ? 1.28 : ranged || f.kind === 'brute' ? 0.72 : 0.38));
-			if (f.tell < 0.65) f.direction = direction(f, p);
+			if (f.tell < 0.65) f.direction = track(f.direction, direction(f, p));
 			if (f.tell === 1) {
 				f.attack = bossBeam(f) ? 2.55 : ranged ? 0.2 : f.kind === 'ray' ? 0.34 : 0.26;
 				if (ranged && !bossBeam(f)) volley(s, f);
 			}
 		} else chase(s, f);
 		if (!ground) f.y = clamp(f.y, ceiling + f.r * 0.4, floor - f.r);
+		turnFoe(f, p.x);
 	}
 	// Separate nearby bodies without disturbing committed lunges or boss aim.
 	for (const [index, a] of s.foes.entries()) {
@@ -216,6 +222,7 @@ const shots = function (s: Run) {
 		if (b.enemy) {
 			if (p.shield && distance(b, p) < 87) {
 				b.enemy = false;
+				b.heat = !!p.burn;
 				b.target = nearest(s, p);
 				b.power = 32 * output(s) * 2 ** s.skills.guard;
 				b.vx *= -1.5;
@@ -250,39 +257,49 @@ export const inRay = function (origin: Point, axis: Point, reach: number, target
 const along = function (a: Point, axis: Point, d: number) {
 	return { x: a.x + axis.x * d, y: a.y + axis.y * d };
 };
+const projection = function (origin: Point, axis: Point, target: Point) {
+	return (target.x - origin.x) * axis.x + (target.y - origin.y) * axis.y;
+};
 const beams = function (s: Run, i: Input) {
 	const p = s.p;
 	const boss = s.boss;
 	const danger = boss && bossBeam(boss) && boss.tell && boss.hp > 0 ? boss : null;
 	const firing = danger && danger.attack > 0 ? danger : null;
-	const target = danger ?? nearest(s, p);
-	// Rotate the cast and its collision segment about the same shoulder.
+	const target = danger ?? autoTarget(s);
+	p.aimId = p.beam && !i.aim && target ? target.id : 0;
 	const shoulder = { x: p.x, y: p.y - 19 };
-	const axis = i.aim ?? (target ? direction(shoulder, target) : { x: p.facing, y: 0 });
-	if (p.beam) {
-		p.facing = Math.sign(axis.x) || p.facing;
-		p.castAngle = Math.atan2(axis.y * p.facing, Math.abs(axis.x));
-	}
-	const start = along(shoulder, axis, 53);
+	const axis = steer(p, i.aim ?? (target ? direction(shoulder, target) : null));
+	const fire = p.beam > 0.055 && p.cast === 1;
+	const start = fire ? casting(p).palm : shoulder;
+	if (!fire) p.forkReach = 0;
 	const power = output(s);
 	const width = 10 + power * 6;
-	const fire = p.beam > 0.055;
 	let length = 1350;
-	const clash =
-		firing &&
-		fire &&
-		inRay(start, axis, length, firing, firing.r + width) &&
-		inRay(firing, firing.direction, 1500, p, 68);
+	let clash = false;
 	if (firing) {
+		const muzzle = along(firing, firing.direction, 65);
+		const reach = projection(start, axis, muzzle);
+		const enemyReach = projection(muzzle, firing.direction, start);
+		clash =
+			fire &&
+			reach > 0 &&
+			enemyReach > 0 &&
+			inRay(start, axis, length, muzzle, 68) &&
+			inRay(muzzle, firing.direction, 1500, start, 68) &&
+			inRay(firing, firing.direction, 1500, p, 68);
 		let end = along(firing, firing.direction, 1500);
 		if (clash) {
+			p.forkReach = 0;
 			if (!s.clash) {
 				s.clash = 0.5;
 				cue(s, 'clash');
 			}
 			s.clash += dt * (power - 2.17 - s.stage * 0.41) * 0.62;
-			length = Math.max(0, distance(firing, start) * clamp(s.clash, 0, 1));
-			end = along(start, axis, length);
+			// Advance the contact zone along both original headings. The two
+			// tips stay inside its halo without pulling either beam off aim.
+			const progress = clamp(s.clash, 0, 1);
+			length = reach * progress;
+			end = along(muzzle, firing.direction, enemyReach * (1 - progress));
 			if (s.clash >= 1 || s.clash <= 0 || firing.attack <= dt) {
 				if (s.clash >= 0.5) damage(s, firing, firing.max * 0.38);
 				else injure(s, firing, 19);
@@ -292,25 +309,59 @@ const beams = function (s: Run, i: Input) {
 				firing.attack = dt;
 				cue(s, 'break');
 			}
-		} else if (inRay(firing, firing.direction, 1500, p, 53)) {
-			if (p.shield) end = along(p, direction(p, firing), 72);
-			else injure(s, firing, 14);
+		} else if (inRay(firing, firing.direction, 1500, p, p.shield ? shieldRadius : 53)) {
+			if (p.shield) {
+				const depth = projection(muzzle, firing.direction, p);
+				const offset = distance(p, along(muzzle, firing.direction, depth));
+				const entry = depth - Math.sqrt(Math.max(0, shieldRadius ** 2 - offset ** 2));
+				end = along(muzzle, firing.direction, Math.max(0, entry));
+			} else injure(s, firing, 14);
 		}
-		s.rays.push({ ...along(firing, firing.direction, 65), end, width: 24, enemy: true });
+		s.rays.push({ ...muzzle, end, width: 24, enemy: true });
 	}
 	if (!clash) s.clash = 0;
 	if (!fire) return;
 	s.rays.push({ ...start, end: along(start, axis, length), width, enemy: false });
+	let primary: Foe | null = null;
+	const reach = distance(shoulder, start);
+	const arm = direction(shoulder, start);
 	for (const f of s.foes) {
-		if (f === firing && clash) continue;
-		const forward = (f.x - shoulder.x) * axis.x + (f.y - shoulder.y) * axis.y;
-		if (forward >= 0 && inRay(shoulder, axis, length + 53, f, f.r + width)) damage(s, f, 58 * power * dt);
+		if (f.hp <= 0 || (f === firing && clash)) continue;
+		const forward = projection(shoulder, axis, f);
+		// Preserve point-blank hits in the short span from shoulder to palm.
+		if (forward >= 0 && (inRay(start, axis, length, f, f.r + width) || inRay(shoulder, arm, reach, f, f.r + width))) {
+			if (!primary || distance(f, shoulder) < distance(primary, shoulder)) primary = f;
+			damage(s, f, 58 * power * dt);
+		}
 	}
-	if (s.skills.prism && target && !clash) {
-		const fork = nearest(s, p, target);
-		if (!fork) return;
-		s.rays.push({ ...start, end: { x: fork.x, y: fork.y }, width: width * 0.55, enemy: false });
-		damage(s, fork, 32 * power * dt);
+	const exclude = i.aim ? (primary ?? target) : target;
+	const fork = s.skills.prism && !clash && exclude ? nearest(s, p, exclude) : null;
+	if (!fork) p.forkReach = 0;
+	else {
+		const branch = split(p, start, fork);
+		if (!branch) return;
+		const spread = width * 0.55;
+		s.rays.push({ ...start, end: along(start, branch, p.forkReach), width: spread, enemy: false, fork: true });
+		if (inRay(start, branch, p.forkReach, fork, fork.r + spread)) damage(s, fork, 32 * power * dt);
+	}
+};
+
+// The last visible segment dissipates where it stopped. Its afterglow is
+// visual only and never participates in damage or a clash.
+const fadeRays = function (s: Run, previous: Ray[], delta: number) {
+	s.trails = s.trails.filter(function (trail) {
+		trail.life -= delta * 12;
+		return trail.life > 0;
+	});
+	for (const ray of previous) {
+		const next = s.rays.find(function (v) {
+			return v.enemy === ray.enemy && v.fork === ray.fork;
+		});
+		if (next) {
+			next.intensity = Math.min(1, (ray.intensity ?? 0.54) + 0.23);
+			const width = ray.visualWidth ?? ray.width;
+			next.visualWidth = width + (next.width - width) * 0.36;
+		} else s.trails.push({ ray, heat: s.p.heat, life: 0.8 });
 	}
 };
 
@@ -341,7 +392,6 @@ export const tick = function (s: Run, i: Input) {
 	s.shake = Math.max(0, s.shake - 32 * dt);
 	s.chain = Math.max(0, s.chain - dt);
 	if (!s.chain) s.hits = 0;
-	s.rays = [];
 	s.sparks = s.sparks.filter(function (v) {
 		v.t += dt;
 		return v.t < (v.kind === 'dash' ? 0.14 : v.kind === 'heal' ? 0.85 : 0.4);
@@ -351,7 +401,10 @@ export const tick = function (s: Run, i: Input) {
 	actors(s);
 	support(s);
 	shots(s);
+	const previous = s.rays;
+	s.rays = [];
 	beams(s, i);
+	fadeRays(s, previous, dt);
 	collect(s);
 	s.foes = s.foes.filter(function (f) {
 		return f.hp > 0;
@@ -384,7 +437,10 @@ export const settle = function (s: Run, delta: number) {
 	p.vx = p.beam = p.charge = p.burn = p.swing = p.dash = p.shield = 0;
 	s.shake = Math.max(0, s.shake - 36 * delta);
 	s.clash = 0;
+	const previous = s.rays;
 	s.rays = [];
+	fadeRays(s, previous, delta);
+	steer(p, null);
 	s.shots = [];
 	s.sparks = s.sparks.filter(function (v) {
 		v.t += delta;

@@ -226,7 +226,17 @@ const start = async function (root: HTMLElement) {
 		);
 		const p = s.p;
 		audio.sustain(
-			!playing() ? 'none' : p.beam ? 'beam' : p.charge ? 'charge' : p.shield ? 'shield' : p.burn ? 'burn' : 'none',
+			!playing()
+				? 'none'
+				: p.beam && p.cast === 1
+					? 'beam'
+					: p.charge
+						? 'charge'
+						: p.shield
+							? 'shield'
+							: p.burn
+								? 'burn'
+								: 'none',
 			output(s) / 3,
 		);
 		if (!home) s.cues.forEach(audio.play);

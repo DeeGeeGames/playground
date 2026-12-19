@@ -5,6 +5,7 @@ export const dt = 1 / 60;
 export const floor = 604;
 export const stand = floor - 55;
 export const ceiling = 151;
+export const shieldRadius = 83;
 export const duration = 60;
 export const tau = Math.PI * 2;
 export const districts = [
@@ -72,16 +73,22 @@ export interface Foe extends Vector {
 	tell: number;
 	attack: number;
 	direction: Point;
+	turn: number;
+	tilt: number;
 	volley: number;
 }
 export interface Shot extends Vector {
 	enemy: boolean;
 	life: number;
+	heat?: boolean;
 	power: number;
 	target: Foe | null;
 }
 export interface Ray extends Point {
 	end: Point;
+	fork?: boolean;
+	intensity?: number;
+	visualWidth?: number;
 	width: number;
 	enemy: boolean;
 }
@@ -89,6 +96,9 @@ export interface Spark extends Point {
 	kind: 'hit' | 'kill' | 'ring' | 'wind' | 'burn' | 'break' | 'blood' | 'heal' | 'dash' | 'impact';
 	t: number;
 	size: number;
+	heat?: boolean;
+	dashY?: number;
+	phase?: number;
 	seed: number;
 }
 export interface Run {
@@ -104,6 +114,7 @@ export interface Run {
 	drops: (Point & { value: number })[];
 	sparks: Spark[];
 	rays: Ray[];
+	trails: { ray: Ray; heat: number; life: number }[];
 	cues: Cue[];
 	p: ReturnType<typeof createHero>;
 	skills: Record<Skill, number>;
@@ -130,9 +141,11 @@ const createHero = function () {
 		vx: 0,
 		vy: 0,
 		facing: 1,
+		turn: 1,
 		jumps: 0,
 		flight: false,
 		dash: 0,
+		dashY: 0,
 		dodge: 0,
 		life: 100,
 		max: 100,
@@ -151,6 +164,14 @@ const createHero = function () {
 		swing: 0,
 		lunge: false,
 		castAngle: 0,
+		cast: 0,
+		aimId: 0,
+		forkAngle: 0,
+		forkReach: 0,
+		forkWait: 0,
+		shell: 0,
+		flare: 0,
+		heat: 0,
 		step: 0,
 		combo: 0,
 		queue: 0,
@@ -171,6 +192,7 @@ export const createRun = function (seed: number, hard = false): Run {
 		drops: [],
 		sparks: [],
 		rays: [],
+		trails: [],
 		cues: ['wave'],
 		p: createHero(),
 		skills: {
@@ -248,7 +270,15 @@ export const nearest = function (s: Run, from: Point, exclude?: Foe) {
 };
 
 export const spark = function (s: Run, at: Point, kind: Spark['kind'], size: number) {
-	s.sparks.push({ x: at.x, y: at.y, kind, size, seed: s.serial + s.elapsed * 7 + s.sparks.length, t: 0 });
+	s.sparks.push({
+		x: at.x,
+		y: at.y,
+		kind,
+		size,
+		heat: !!s.p.burn,
+		seed: s.serial + s.elapsed * 7 + s.sparks.length,
+		t: 0,
+	});
 };
 export const cue = function (s: Run, sound: Cue) {
 	if (!s.cues.includes(sound)) s.cues.push(sound);
@@ -292,6 +322,7 @@ export const advance = function (s: Run) {
 	s.shots = [];
 	s.drops = [];
 	s.rays = [];
+	s.trails = [];
 	s.sparks = [];
 	const { max, life } = s.p;
 	s.p = { ...createHero(), max, life: Math.min(max, life + 30), energy: 100 };

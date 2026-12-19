@@ -238,9 +238,9 @@ export const controls = function (canvas: HTMLCanvasElement, host: Host, signal:
 		});
 		const x = axis(pad.axes[0]);
 		const y = axis(pad.axes[1]);
-		const ax = axis(pad.axes[2]);
-		const ay = axis(pad.axes[3]);
-		padAim = ax || ay ? direction({ x: 0, y: 0 }, { x: ax, y: ay }) : null;
+		const ax = pad.axes[2] ?? 0;
+		const ay = pad.axes[3] ?? 0;
+		padAim = Math.hypot(ax, ay) >= 0.23 ? direction({ x: 0, y: 0 }, { x: ax, y: ay }) : null;
 		padDir = stick(Number(now.has(15)) - Number(now.has(14)) || x, Number(now.has(13)) - Number(now.has(12)) || y);
 		if (x < -0.55) now.add(14);
 		if (x > 0.55) now.add(15);

@@ -149,6 +149,7 @@ describe('combat', function () {
 			s.p.volley = 5;
 			s.level = 6;
 			s.p.beam = 0.1;
+			s.p.cast = 1;
 			const boss = spawn(s, 'oni', 365);
 			s.boss = boss;
 			boss.y = 480;
