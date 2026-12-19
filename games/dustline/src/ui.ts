@@ -80,7 +80,7 @@ export const cockpit = function (b: Battle, device: Device, paused: boolean, sen
 	</div>
 	<div class="threat ${live && warning ? 'danger' : ''}">${!live ? b.status === 'won' ? 'Target down' : 'Hull breach' : b.brace ? 'Braced · ' + b.brace.toFixed(1) + 's' : threat}</div>
 
-	<div class="callout ${paused ? 'paused' : ''}">${paused ? 'Tactical pause · Orders live' : live ? notice : ''}</div>
+	<div class="callout ${paused ? 'paused' : ''}">${paused ? 'Orders live · ' + (device === 'pad' ? 'R stick' : device === 'keys' ? 'Drag / IJKL' : 'Drag') + ' to orbit'  : live ? notice : ''}</div>
 	<div class="bottomHud ${live ? '' : 'spent'}">
 		<div class="steer">${[['left','↶'],['up','▲'],['right','↷'],['down','▼']].map(([cmd, label]) =>
 			html`<button data-steer=${cmd}>${label}</button>`)}

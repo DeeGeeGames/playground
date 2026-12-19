@@ -10,7 +10,8 @@ export const manual = function (device: Device) {
 			Complete four contracts, defeat outlaws in three different ports and explore two different sites to challenge the flagship at Last Gate.`],
 		['At the helm', html`Use ${k('L Stick','WASD','the helm arrows')} to turn, thrust and reverse. Keep the enemy inside a lit arc until your shot leaves the barrel.
 			<p>${k('RT','F','Fire')} starts the windup. Cycle batteries with ${k('LB RB','Q E','the arrows by the gun')}. Guns reload independently. Strip shields with Bluejay, then swing a side toward the target and fire Long Tom.</p>
-			${k('Menu','Space','Pause')} freezes time. You can order a shot, raise a brace and shift power while paused.`],
+			${k('Menu','Space','Pause')} freezes time. You can order a shot, raise a brace and shift power while paused.
+			<p>Orbit with ${k('R Stick','IJKL or drag','a drag')}. ${device === 'touch' ? '' : html`Reset with ${k('R3','Home','')}.`}</p>`],
 		['Power & shields', html`${k('D-pad ← ↑ →','1 2 3','Tap Guns, Shield or Drive')} transfers one pip from the strongest other system. ${k('D-pad ↓','4','Balance')} resets power.
 			Guns charge and reload faster and hit harder. Shields regenerate. Drive boosts speed and turning.
 			<p>${k('LT','R','Brace')} blocks all damage and boarding pods for a few seconds. Time it for impact. Rotate to expose a fresh shield before a hull hit wounds the crew on that side.</p>

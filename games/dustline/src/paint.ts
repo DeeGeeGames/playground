@@ -1,137 +1,68 @@
-import { bearing, clamp, current, distance, face, weaponReady, type Battle, type Point, type Ship } from './combat';
-import { drawShip } from './ships';
+import { Vector3, type PerspectiveCamera } from 'three';
+import { current, face, local, weaponReady, type Battle, type Ship } from './combat';
 
 type Pen = CanvasRenderingContext2D;
-const amber = '#ffca6a';
 const mint = '#67fbe8';
 const red = '#ff7053';
-const tau = Math.PI * 2;
-const line = function (c: Pen, x: number, y: number, u: number, v: number, color: string, width: number) {
-	c.beginPath(); c.moveTo(x, y); c.lineTo(u, v); c.lineWidth = width; c.strokeStyle = color; c.stroke();
-};
-const disk = function (c: Pen, x: number, y: number, r: number, color: string) {
-	c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, tau); c.fill();
-};
-const halo = function (c: Pen, a: Point, r: number, color: string) {
-	const g = c.createRadialGradient(a.x, a.y, 0, a.x, a.y, r);
-	g.addColorStop(0, color); g.addColorStop(1, color + '00');
-	c.fillStyle = g; c.fillRect(a.x - r, a.y - r, r * 2, r * 2);
-};
-const banks = function (c: Pen, b: Battle) {
-	const w = current(b);
-	const on = !weaponReady(b);
-	const color = on ? mint : amber;
-	c.save(); c.translate(b.player.x, b.player.y); c.rotate(b.player.angle);
-	const half = w.arc === 'Side' ? .69 : w.arc === 'Bow' ? .42 : Math.PI;
-	const angles = w.arc === 'Side' ? [-1.57, 1.57] : [0];
-	for (const a of angles) {
-		const start = a - half, end = a + half;
-		const g = c.createRadialGradient(0, 0, 50, 0, 0, w.range);
-		g.addColorStop(0, color + '21'); g.addColorStop(1, color + '05');
-		c.fillStyle = g;
-		c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, w.range, start, end);
-		c.closePath(); c.fill();
-		c.setLineDash([9, 8]); c.lineWidth = 1.3; c.strokeStyle = color + '65';
-		if (half === Math.PI) { c.beginPath(); c.arc(0, 0, w.range, 0, tau); }
-		c.stroke();
-	}
-	c.restore();
-};
-const vessel = function (c: Pen, b: Battle, s: Ship) {
-	const enemy = s === b.enemy;
-	const t = enemy ? b.player : b.enemy;
-	const brace = !enemy && b.brace > 0;
-	const color = enemy ? red : mint;
-	const charge = enemy ? clamp(1 - b.countdown / 3, 0, 1) : b.charging ? 1 - b.charging / b.duration : 0;
-	c.save(); c.translate(s.x, s.y); c.rotate(s.angle); c.scale(s.size, s.size);
-	const side = enemy ? Math.sign(bearing(s, t)) : current(b).type === 'rail' ? 0 : s.side;
-	if (s.hp > 0 || b.ending < .66) {
-		c.translate(-s.recoil * 5 * Number(side === 0), -side * s.recoil * 7);
-		if (!s.hp) c.globalAlpha = 1 - b.ending / .66;
-		drawShip(c, s.hull, enemy, b.time, s.burn, charge, s.recoil, side);
-		if (s.flash > 0) {
-			c.globalAlpha = s.flash * 1.4;
-			halo(c, { x: 0, y: 0 }, 154, '#fff3af');
-		}
-	}
-	if (s.hp > 0) {
-		if (brace) { c.fillStyle = '#43ffff35'; c.beginPath(); c.ellipse(0, 0, 176, 98, 0, 0, tau); c.fill(); }
-		for (const [i, shield] of s.shields.entries()) {
-			const start = i * Math.PI / 2 - .74;
-			const live = face(s, t) === i;
-			c.globalAlpha = live || brace ? 1 : .56;
-			c.beginPath(); c.ellipse(0, 0, 166, 87, 0, start, start + 1.48);
-			c.strokeStyle = '#061227'; c.lineWidth = 10; c.stroke();
-			c.strokeStyle = '#9f6764'; c.lineWidth = 3; c.stroke();
-			c.beginPath(); c.ellipse(0, 0, 166, 87, 0, start, start + 1.48 * (brace ? 1 : shield / s.cap));
-			c.strokeStyle = brace ? '#ffffff' : color; c.lineWidth = brace ? 11 : 6; c.stroke();
-		}
-	}
-	c.restore();
-};
 
-const effects = function (c: Pen, b: Battle, zoom: number) {
-	for (const s of b.shots) {
-		if (s.age < 0) continue;
-		const a = s.from, t = s.hostile ? b.player : b.enemy;
-		const laser = s.type === 'beam' || s.type === 'rail';
-		const heat = s.type === 'plasma' || s.type === 'torpedo';
-		const f = laser ? 1 : s.age / s.time;
-		const color = s.hostile ? red : laser ? mint : heat ? '#ff914f' : amber;
-		const x = a.x + (t.x - a.x) * f, y = a.y + (t.y - a.y) * f;
-		const tail = laser ? 0 : Math.max(0, f - (heat ? .28 : .1));
-		const u = a.x + (t.x - a.x) * tail, v = a.y + (t.y - a.y) * tail;
-		const w = laser ? Math.max(1, 12 - s.age * 28) : heat ? 7 : 4;
-		line(c, u, v, x, y, color + '50', w * 2.2);
-		line(c, u, v, x, y, color, w);
-		line(c, u, v, x, y, '#fffdec', w * .45);
-		if (s.age < .22) halo(c, a, 37 - s.age * 140, '#fff6c0');
-		halo(c, { x, y }, heat ? 29 : 14, color);
-		disk(c, x, y, heat || s.type === 'pod' ? 6 : 3, '#fffbd4');
-	}
-	for (const v of b.blasts) {
-		const f = v.age;
-		if (f < 0) continue;
-		c.save(); c.translate(v.x, v.y);
-		if (f < .65) {
-			c.globalAlpha = 1 - f / .65;
-			halo(c, { x: 0, y: 0 }, v.size * 2.4, v.color);
-			for (let i = 0; i < 13; i++) {
-				const a = i * 2.4;
-				const d = (1 + Math.sin(i * 6) * .65) * f * v.size * 3;
-				line(c, Math.cos(a) * d, Math.sin(a) * d, Math.cos(a) * (d + 12), Math.sin(a) * (d + 12), '#fff3bd', i % 3 + 1);
-				disk(c, Math.cos(a) * d * .55, Math.sin(a) * d * .55, v.size * (.7 - f) * .68, i % 2 ? v.color : '#ffefbb');
-			}
-			disk(c, 0, 0, v.size * (.7 - f), '#ffffff');
-		}
-		if (v.text) {
-			c.globalAlpha = clamp((1.15 - f) * 3, 0, 1);
-			c.font = '700 ' + clamp(23 / zoom, 19, 42) + 'px Head';
-			c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = '#061322'; c.fillStyle = v.color;
-			c.strokeText(v.text, 0, -60 - f * 64); c.fillText(v.text, 0, -60 - f * 64);
-		}
-		c.restore();
-	}
-};
-
-export const drawBattle = function (c: Pen, b: Battle, width: number, height: number) {
+// The firing sector and four shield gauges lie on the same plane as navigation.
+// Projecting through the scene camera keeps them aligned during an orbit.
+export const instruments = function (c: Pen, camera: PerspectiveCamera, b: Battle, w: number, h: number) {
+	const v = new Vector3();
+	const point = function (x: number, z: number, move = false) {
+		v.set(x, 0, z).applyMatrix4(camera.matrixWorldInverse);
+		v.z = Math.min(-1, v.z);
+		v.applyMatrix4(camera.projectionMatrix);
+		const u = (v.x + 1) * w / 2, y = (1 - v.y) * h / 2;
+		if (move) c.moveTo(u, y);
+		else c.lineTo(u, y);
+	};
 	const p = b.player, e = b.enemy;
-	const zoom = Math.min(width / (Math.abs(p.x - e.x) + 326), height / (Math.abs(p.y - e.y) + 292), 2.4);
 	c.save();
-	c.translate(width / 2 + b.shake * Math.sin(b.time * 107), height / 2 + b.shake * Math.cos(b.time * 97));
-	c.scale(zoom, zoom); c.translate(-(p.x + e.x) / 2, -(p.y + e.y) / 2);
 	if (b.status === 'live') {
-		banks(c, b);
-		c.save(); c.setLineDash([3, 7]);
-		line(c, p.x, p.y, e.x, e.y, b.countdown < 2.4 ? red : '#ffffff66', 1.5);
-		c.restore();
+		const gun = current(b);
+		const color = weaponReady(b) ? '#ffca6a' : mint;
+		const half = gun.arc === 'Side' ? .69 : gun.arc === 'Bow' ? .42 : Math.PI;
+		c.setLineDash([8, 8]);
+		for (const a of gun.arc === 'Side' ? [-Math.PI / 2, Math.PI / 2] : [0]) {
+			c.beginPath();
+			if (half !== Math.PI) point(p.x, p.y, true);
+			for (let i = 0; i <= 96; i++) {
+				const angle = p.angle + a + half * (i / 48 - 1);
+				point(p.x + gun.range * Math.cos(angle), p.y + gun.range * Math.sin(angle));
+			}
+			c.closePath();
+			c.fillStyle = color + '13'; c.fill();
+			c.lineWidth = 1.3; c.strokeStyle = color + '77'; c.stroke();
+		}
+		c.beginPath(); point(p.x, p.y, true); point(e.x, e.y);
+		c.setLineDash([3, 7]); c.strokeStyle = b.countdown < 2.4 ? red : '#ffffff66'; c.stroke();
+		c.setLineDash([]);
 	}
-	vessel(c, b, e); vessel(c, b, p); effects(c, b, zoom);
-	if (b.status === 'live' && !b.shots.length && width > 480 && distance(p, e) > 330) {
-		c.translate((p.x + e.x) / 2, (p.y + e.y) / 2); c.scale(1 / zoom, 1 / zoom);
-		c.textAlign = 'center'; c.fillStyle = '#05141fa6'; c.fillRect(-37, -12, 74, 24);
-		c.font = '700 17px Head'; c.fillStyle = '#fff3d4'; c.fillText(Math.round(distance(p, e)) + ' m', 0, 6);
-	}
+	const gauges = function (s: Ship, target: Ship) {
+		if (!s.hp) return;
+		const brace = s === p && b.brace > 0;
+		for (const [i, value] of s.shields.entries()) {
+			const arc = function (fraction: number) {
+				c.beginPath();
+				for (let j = 0; j <= 36; j++) {
+					const a = i * Math.PI / 2 - .74 + 1.48 * fraction * j / 36;
+					const x = Math.cos(a), z = Math.sin(a);
+					const r = 1 / Math.hypot(x / 171, z / 84);
+					const pos = local(s, r*x, r*z);
+					point(pos.x, pos.y, !j);
+				}
+			};
+			const hot = face(s, target) === i || brace;
+			c.globalAlpha = hot ? 1 : .53;
+			arc(1);
+			c.lineWidth = hot ? 6 : 4; c.strokeStyle = '#061227'; c.stroke();
+			c.lineWidth = 2; c.strokeStyle = '#b56969'; c.stroke();
+			arc(brace ? 1 : value / s.cap);
+			c.lineWidth = hot ? 3.5 : 2; c.strokeStyle = brace ? 'white' : s === p ? mint : red; c.stroke();
+		}
+	};
+	gauges(p,e); gauges(e,p);
 	c.restore();
 };
 
