@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 468 240">
+	<defs>
+		<linearGradient id="brass" x2="0" y2="1">
+			<stop stop-color="#ffdf61"/><stop offset=".65" stop-color="#ffb619"/><stop offset="1" stop-color="#fa8911"/>
+		</linearGradient>
+		<linearGradient id="salt" x2="0" y2="1">
+			<stop stop-color="#fffee6"/><stop offset="1" stop-color="#ffedbe"/>
+		</linearGradient>
+		<path id="a" fill-rule="evenodd" d="M0 100 21 0H72L91 100H58L56 84H35L32 100ZM38 61H53L46 20Z"/>
+		<g id="top">
+			<path d="M0 13 14 0H72L83 11V39H51V25H32V75H51V59H83V87L70 100H12L0 88Z"/>
+			<path d="M91 0H123V37H144V0H176V100H144V62H123V100H91Z"/>
+			<use href="#a" x="182"/>
+			<path d="M280 0H313V100H280ZM323 0H354L381 50V0H410V100H379L352 53V100H323Z"/>
+		</g>
+		<g id="bottom">
+			<path d="M0 0H31L34 59 48 0H73L81 59 91 0H124L99 100H64L57 58 46 100H10Z"/>
+			<use href="#a" x="111"/>
+			<path d="M208 0H241V39L265 0H302L268 48 299 100H261L241 61V100H208ZM309 0H391V24H342V38H384V61H342V76H391V100H309Z"/>
+		</g>
+		<mask id="wear">
+			<path fill="white" d="M0 0H420V220H0Z"/>
+			<path d="M0 46 50 39 0 50ZM66 95 177 75 80 95ZM393 7 309 33 414 5ZM186 34 221 26 220 28ZM144 116 88 126 75 128ZM160 167 294 142 254 152ZM371 194 418 185 378 195ZM316 66 379 54 374 57ZM10 194 93 171 34 190ZM0 147 37 134 14 145ZM321 173 410 140 391 150ZM159 213 190 183 174 207Z"/>
+		</mask>
+	</defs>
+	<g transform="translate(47 21) skewX(-11) skewY(-2)">
+		<g stroke="#061c29" stroke-width="12" fill="#061c29" transform="translate(0 8)">
+			<use href="#top"/><use href="#bottom" transform="translate(0 105) scale(1.05 1)"/>
+		</g>
+		<use href="#top" y="5" fill="#b56624"/>
+		<use href="#bottom" transform="translate(0 110) scale(1.05 1)" fill="#b54316"/>
+		<g mask="url(#wear)">
+			<use href="#top" fill="url(#salt)"/>
+			<use href="#bottom" transform="translate(0 105) scale(1.05 1)" fill="url(#brass)"/>
+		</g>
+	</g>
+</svg>

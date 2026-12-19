@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Chainwake',
+		thumbnail: './games/chainwake/cover.webp',
+		thumbnailAlt: 'A yellow tugboat throws a spiked wrecking ball into the surf.',
+		href: './games/chainwake/',
+		description: 'Tear through a blockade with a wrecking ball. Refit your salvage tug across twelve contracts, risk it on an eighteen-leg voyage or fight endless waves.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Naval action',
+		status: 'Full game',
+	},
+	{
 		title: 'Tidebreak',
 		thumbnail: './games/tidebreak/cover.webp',
 		thumbnailAlt: 'Breaker raises its armored fists in the spray of a sunset harbor.',
