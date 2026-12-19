@@ -1,7 +1,10 @@
-import type { Actor } from './contract';
+import type { Actor, Weapon } from './contract';
 import { type Ink, black, gold, ivory, mix, ease, clamp, slash } from './ink';
-import { arm, leg, katana } from './rig';
-import { burstBeat, getContact } from './sword';
+import { arm, leg } from './rig';
+import { getStroke } from './sword';
+import { technique, type Motion } from './techniques';
+import { deflectRadius } from './technique-effects';
+import { blades, edge } from './weapon-art';
 
 const blue = '#31446a';
 const silk = '#192441';
@@ -77,20 +80,116 @@ interface Cut {
 	compression: number;
 }
 
-const high = { start: -2.25, end: 0.67, compression: 0.78 };
-const rising = { start: 2.52, end: -0.91, compression: 0.9 };
-const spin = { start: -3.4, end: 2.69, compression: 0.43 };
+const high = { start: -2.25, end: .67, compression: .78 };
+const rising = { start: 2.52, end: -.91, compression: .9 };
+const spin = { start: -Math.PI, end: Math.PI, compression: .43 };
+const opening: Record<Weapon, Cut> = {
+	katana: high,
+	twins: { start: 2.86, end: -.61, compression: .55 },
+	glaive: { start: -2.95, end: .78, compression: .46 },
+};
+const returnCut: Record<Weapon, Cut> = {
+	katana: rising,
+	twins: { start: -1.4, end: .82, compression: .86 },
+	glaive: { start: 2.86, end: -1.12, compression: .75 },
+};
 const cuts: Record<string, Cut> = {
-	light1: high, light2: rising, light3: spin,
-	air1: high, air2: rising, air3: spin,
+	light3: spin, air3: spin,
 	launch: { start: 2.78, end: -1.78, compression: 1 },
-	sweep: { start: -2.7, end: 0.72, compression: 0.28 },
-	slam: { start: -0.88, end: 1.56, compression: 1 },
-	riposte: spin,
+	sweep: { start: -2.7, end: .72, compression: .28 },
+	slam: { start: -.88, end: 1.56, compression: 1 },
+	riposte: { start: -2.35, end: .55, compression: .44 },
+};
+
+const forms: Record<Motion, Cut | undefined> = {
+	lift: { start: 2.25, end: -2.23, compression: .96 },
+	cleave: { start: -2.72, end: .71, compression: .9 },
+	pierce: undefined, // linear thrust
+	wheel: spin,
+	smash: { start: -1.58, end: .92, compression: .96 },
+	cross: { start: -1.16, end: 1.16, compression: .85 },
+	reap: { start: 2.98, end: -.82, compression: .32 },
+	vault: { start: 1.93, end: -2.78, compression: 1 },
+	draw: { start: 3.13, end: -.64, compression: .38 },
+};
+
+interface Grip {
+	x: number;
+	y: number;
+	angle: number;
+	length: number;
+}
+
+const grip = function(x: number, y: number, angle: number, length = 1): Grip {
+	return { x, y, angle, length };
+};
+
+const aim = function(a: Grip, b: Grip, t: number) {
+	if (t === 0) return a;
+	if (t === 1) return b;
+	const delta = b.angle - a.angle;
+	const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+	// Lift a reversing weapon over the shoulder instead of through the floor.
+	const over = Math.abs(turn) > 2 && Math.sin(a.angle + turn * .5) > .75;
+	const angle = a.angle + t * (over ? turn - Math.sign(turn) * Math.PI * 2 : turn);
+	return grip(mix(a.x, b.x, t), mix(a.y, b.y, t), angle, mix(a.length, b.length, t));
+};
+
+const glove = function(p: Ink, hand: Grip) {
+	p.dot(hand.x, hand.y, 4.8, black);
+	p.dot(hand.x, hand.y - 1, 3.2, blue);
+};
+
+const wield = function(p: Ink, hand: Grip, weapon: Weapon, color: string, drawn = 1) {
+	p.part(hand.x, hand.y, hand.angle, hand.length, Math.sqrt(hand.length));
+	if (drawn < 1) {
+		p.ctx.beginPath();
+		p.ctx.rect(-20, -16, 35 + 80 * drawn, 32);
+		p.ctx.clip();
+	}
+	blades[weapon](p, color);
+	p.end();
+	glove(p, hand);
+};
+
+// A low slash skirts the floor, but its rising half can still pass overhead.
+// Clip the two projections separately so the trail left by a rising blade
+// doesn't jump in size or disappear below ground when it crosses the waist.
+const arcTrail = function(p: Ink, x: number, y: number, angle: number, radius: number, sweep: number,
+	color: string, alpha: number, top: number, bottom: number) {
+	if (alpha <= 0 || !sweep) return;
+	if (top === bottom) return slash(p, x, y, angle, radius, sweep, color, alpha, top);
+	for (const upper of [true, false]) {
+		p.part(x, y);
+		p.ctx.beginPath();
+		p.ctx.rect(-340, 0, 680, upper ? -340 : 340);
+		p.ctx.clip();
+		slash(p, 0, 0, angle, radius, sweep, color, alpha, upper ? top : bottom);
+		p.end();
+	}
+};
+
+// Projectiles above the visible wheel also reflect, until the ward vanishes.
+const ward = function(p: Ink, radius: number, t: number, color: string) {
+	if (!radius) return;
+	p.part(0, -58, -t * 2.8);
+	p.ctx.globalAlpha *= .63;
+	for (let i = 0; i < 6; i++) {
+		p.ctx.rotate(Math.PI / 3);
+		p.part(0, 0, 0, radius / 100);
+		p.shape(color, 'M100 0 A100 100 0 0 1 60 80 Q96 51 98 0Z');
+		p.part(99, 0);
+		p.shape(ivory, 'M0 -7L3 0 0 7 -3 0Z');
+		p.end();
+		p.end();
+	}
+	p.end();
 };
 
 export const drawHero = function(p: Ink, actor: Actor, time: number) {
-	const { move, progress: t } = actor;
+	const { move, weapon = 'katana', progress: t } = actor;
+	const twins = weapon === 'twins';
+	const pole = weapon === 'glaive';
 	const fallen = actor.hp <= 0 && actor.grounded;
 	const speed = fallen ? 0 : clamp(Math.abs(actor.vx) / 355);
 	const stride = time * 19;
@@ -99,65 +198,161 @@ export const drawHero = function(p: Ink, actor: Actor, time: number) {
 	const dash = move === 'dash';
 	const hurt = move === 'hurt' && !fallen;
 	const parry = move === 'parry';
-	const thrust = move === 'thrust';
 	const burst = move === 'burst';
-	const low = move === 'sweep';
-	const launch = move === 'launch';
 	const slam = move === 'slam';
-	const contact = getContact(move) ?? 0;
-	const beat = Math.min(4, Math.floor(t / burstBeat));
-	const cut = burst ? (beat % 2 ? rising : high) : cuts[move];
-	const phase = burst ? clamp(t / burstBeat - beat) : t;
-	const hit = burst ? contact / burstBeat : contact;
-	const attack = cut || thrust ? 1 - ease((phase - 0.73) / 0.27) : 0;
-	// Anchor the blade at the center of the hurtbox at combat's hit frame.
-	const atContact = cut ? ((slam ? 1.14 : 0) - cut.start) / (cut.end - cut.start) : 0.72;
+	const form = technique(weapon, move);
+	const style = form?.motion;
+	const draw = style === 'draw' && weapon === 'katana';
+	const thrust = move === 'thrust' || style === 'pierce';
+	const low = move === 'sweep' || style === 'reap' || style === 'draw';
+	const launch = move === 'launch' || style === 'lift' || style === 'vault';
+	const stroke = getStroke(actor);
+	const phase = stroke?.phase ?? t;
+	const hit = stroke?.contact ?? 0;
+	const index = stroke?.index ?? 0;
+	const odd = index % 2 === 1;
+	const color = burst ? gold : edge[weapon];
+	const cut = burst ? (odd ? rising : high) : style ? forms[style]
+		: move === 'light1' || move === 'air1' ? opening[weapon]
+		: move === 'light2' || move === 'air2' ? returnCut[weapon] : cuts[move];
+	const reverse = (odd && (style === 'cross' || style === 'wheel')) || (form?.effect === 'bounce' && style === 'vault');
+	const start = (reverse ? cut?.end : cut?.start) ?? 0;
+	const end = (reverse ? cut?.start : cut?.end) ?? 0;
+	// Use the same normalized hit frame as combat on each beat. A long
+	// commitment adds anticipation, a flurry flows through without resting.
+	const atContact = cut ? ((slam ? 1.14 : 0) - start) / (end - start) : .91;
 	const offset = Math.acos(1 - 2 * atContact) / Math.PI;
-	const motionTime = clamp(offset + (phase - hit) / (burst ? 0.88 : 0.29));
-	const swing = 0.5 - Math.cos(motionTime * Math.PI) * 0.5;
+	const period = form ? form.duration / form.hits : burst ? .14 : .3;
+	const last = index + 1 === (form?.hits ?? (burst ? 5 : 1));
+	const ready = index || draw || !hit ? 1 : ease(phase / Math.min(.8 * hit, .17 / period));
+	const release = last ? ease((phase - .71) / .29) : 0;
+	const attack = cut || thrust ? ready * (1 - release) : 0;
+	const motionTime = clamp(offset + (phase - hit) * Math.max(1.25, period / .13));
+	const swing = .5 - Math.cos(motionTime * Math.PI) * .5;
 	const wind = attack * (1 - swing);
 	const stretch = attack * swing;
 	const legRun = dash ? 0 : run * (1 - attack);
-	const bob = Math.sin(time * 4) * 1.7 + Math.cos(2 * stride) * 3 * legRun;
-	const dip = fallen ? 23 : dash ? 15 : low ? 16 : parry ? 6 : 0;
-	const hipY = -41 + bob + dip + wind * 8 + (launch ? -6 : 3) * stretch;
-	const hipX = dash ? 5 : hurt ? -6 : -4 + 10 * stretch - 6 * wind;
-	const lean = fallen ? 0.88 : hurt ? -0.52 : dash ? 1.08 : 0.21 + legRun * 0.49 + 0.36 * stretch + (low ? 0.3 : 0) - (launch ? 0.64 * stretch : 0);
+	const breath = Math.sin(time * 4);
+	const bob = breath * 1.7 + Math.cos(2 * stride) * 3 * legRun;
+	const crouch = draw ? 14 * wind : low ? 13 * attack : style === 'wheel' ? 8 * attack : 0;
+	const dip = fallen ? 23 : dash ? 15 : parry ? 6 : crouch + (twins ? 5 : 0);
+	const overhead = style === 'smash' || style === 'cleave';
+	const hipY = -41 + bob + dip + wind * (overhead ? -3 : 6) + (launch ? -6 : overhead ? 10 : 3) * stretch;
+	const hipX = dash ? 5 : hurt ? -6 : -4 + (thrust ? 15 : 10) * stretch - 6 * wind;
+	const stance = (twins ? .39 : pole ? .12 : .21) + legRun * .49;
+	const lean = fallen ? .88 : hurt ? -.52 : dash ? 1.08
+		: stance + (launch ? -.36 : thrust ? .61 : .36) * stretch + crouch * .02 - (overhead ? .56 * wind : 0);
 	const sx = hipX + 26 * Math.sin(lean);
 	const sy = hipY - 26 * Math.cos(lean);
 	const motion = Math.sin(stride);
 	const raise = Math.cos(stride);
-	const spread = 21 + dip * 0.56 + attack * 6;
+	const spread = (pole ? 26 : 21) + dip * .56 + attack * (thrust ? 14 : 6);
+	if (form?.effect === 'deflect') ward(p, deflectRadius(actor), t, color);
 	if (dash) {
-		p.part(0, hipY, 0, 0.38 + t * 0.85, 1);
-		p.ctx.globalAlpha *= 1 - ease((t - 0.58) / 0.42);
-		p.shape('#68edff80', 'M22 -19 L-196 -11 -71 -7 -161 5 -71 11 -145 20 23 13Z');
-		p.shape(ice, 'M-3 -17 L-205 -11 -43 -10Z M0 12 L-176 16 -36 18Z M-77 1 L-236 6 -113 6Z');
+		p.part(0, hipY, 0, .38 + t * .85, 1);
+		p.ctx.globalAlpha *= 1 - ease((t - .58) / .42);
+		p.shape(color + '80', 'M22 -19 L-196 -11 -71 -7 -161 5 -71 11 -145 20 23 13Z');
+		p.shape(color, 'M-3 -17 L-205 -11 -43 -10Z M0 12 L-176 16 -36 18Z M-77 1 L-236 6 -113 6Z');
 		p.end();
 	}
 	const fall = clamp((actor.vy + 160) / 560);
+	const vault = style === 'vault' ? Math.sin(phase * Math.PI) : 0;
 	const frontX = air ? mix(20, 6, fall) : mix(spread, 34 * motion, legRun);
 	const rearX = air ? mix(-28, -21, fall) : mix(-spread, -34 * motion, legRun);
 	const frontY = air ? mix(-25, -7, fall) : -5 - Math.max(0, raise) * 25 * legRun;
 	const rearY = air ? mix(-11, -28, fall) : -5 - Math.max(0, -raise) * 25 * legRun;
-	leg(p, hipX + 4, hipY, frontX, frontY, silk, blue, '#df9249');
+	leg(p, hipX + 4, hipY, frontX, frontY - vault * 16, silk, blue, '#df9249');
 	leg(p, hipX - 4, hipY, rearX, rearY, blue, '#597298', gold);
 
-	// The unsheathed blade is counterbalanced by a lacquered scabbard.
-	p.part(hipX, hipY - 2, -0.21 + speed * 0.3);
-	p.shape(black, 'M-68 -2 Q-34 0 4 -3 L6 3 Q-39 6 -68 2Z', black);
-	p.shape(gold, 'M-69 -3 L-64 -2 -64 3 -69 3Z M-22 -2 L-19 -2 -19 4 -22 4Z');
-	p.end();
+	const sheath = -.21 + speed * .3;
+	if (weapon === 'katana') {
+		p.part(hipX, hipY - 2, sheath);
+		p.shape(black, 'M-68 -2 Q-34 0 4 -3 L6 3 Q-39 6 -68 2Z', black);
+		p.shape(gold, 'M-69 -3 L-64 -2 -64 3 -69 3Z M-22 -2 L-19 -2 -19 4 -22 4Z');
+		p.end();
+	}
 	p.part(sx, sy - 4);
-	ribbon(p, time, speed + attack * 0.22);
+	ribbon(p, time, speed + attack * .22);
 	p.end();
-	const reach = dash ? -28 : mix(19 - run * (12 + 20 * motion), -28, attack);
-	arm(p, sx + 4, sy + 2, sx + reach, sy + (parry ? -6 : 15 - 9 * attack), silk, blue, gold, reach < 0 ? -1 : 1);
+
+	const trail = dash || air ? 1 : ease(speed);
+	const rest = mix(.33 + .03 * breath, dash ? -3.05 : -3.23, trail);
+	let main = grip(sx + mix(9, -23, trail), sy + mix(29, dash ? 10 : 18, trail), rest);
+	let off = grip(sx + (dash ? -28 : mix(19 - run * (12 + 20 * motion), -28, attack)), sy + 15 - 9 * attack, 0);
+	if (twins) {
+		main = grip(sx - 21, sy + 21 - trail * 10, 3.03 + breath * .06);
+		off = grip(sx + 25 - trail * 9, sy + 10 + trail * 13, -.24 - .05 * breath + trail * .54);
+	} else if (pole) {
+		main = grip(sx + 19, sy + 13, -.21 + breath * .03 + trail * .31);
+	}
+	if (fallen || hurt) main = grip(sx + 8, sy + 14, fallen ? .15 : .33);
+	else if (parry) {
+		main = grip(sx + 24, sy + (twins ? 16 : 7), twins ? -.93 : -1.16);
+		off = grip(sx + 26, sy - 10, .88);
+		slash(p, sx - 8, sy, .87, 61, 2.2, gold, 1 - t);
+	}
+
+	const radius = stroke?.reach ?? 0;
+	const drawn = draw ? ease((phase / hit - .34) / .57) : 1;
+	const visibility = ease((attack - .5) * 2) * clamp(swing * 3) * (1 - ease((phase - hit - .12) / .36));
+	if (cut) {
+		const arc = mix(start, end, swing);
+		const centerX = sx + (slam ? 19 : style === 'smash' ? 15 * wind : 3);
+		const centerY = sy + (low ? 14 : launch ? 11 : overhead ? -3 : 5) + (style === 'wheel' ? (odd ? -9 : 8) : 0);
+		const origin = cut === spin || form?.around ? 0 : centerX;
+		const distance = burst ? 168 : radius - origin;
+		const upper = Math.min(cut.compression, (launch || move === 'xyy' ? 170 : 128) / distance);
+		const ground = air ? upper : Math.min(upper, -centerY / distance);
+		const reach = mix(22, 32, swing);
+		const project = function(angle: number, offset = 0) {
+			const dx = Math.cos(angle);
+			const sin = Math.sin(angle);
+			const dy = sin * (sin < 0 ? upper : ground);
+			return grip(centerX + dx * reach, centerY + dy * reach + offset, Math.atan2(dy, dx), Math.hypot(dx, dy));
+		};
+		const sweep = arc - start;
+		arcTrail(p, origin, centerY, arc, distance, sweep, color, visibility * drawn, upper, ground);
+		if (twins && (cut === spin || style === 'cross')) {
+			const paired = cut === spin ? arc + Math.PI : -arc;
+			off = aim(off, project(paired, cut === spin ? 0 : -14), attack);
+			arcTrail(p, origin, centerY, paired, distance * .95, cut === spin ? sweep : -sweep, color, visibility * .67, upper, ground);
+		} else if (twins) {
+			off = aim(off, grip(sx - 24, sy + 9, 3.22), attack);
+		}
+		const reverseHand = twins && (move === 'light2' || move === 'air2' || odd && burst);
+		if (reverseHand) off = aim(off, project(arc), attack);
+		else main = aim(main, project(arc), attack);
+		if (draw) {
+			main = aim(grip(hipX + 18 * Math.cos(sheath), hipY - 2 + 18 * Math.sin(sheath), Math.PI + sheath), main, drawn);
+		}
+		if (style === 'smash' || form?.around && cut !== spin) {
+			slash(p, 0, centerY, .5, radius, form?.around ? 5.58 : 1.32, color, visibility * .67, .21);
+		}
+	} else if (thrust) {
+		const hand = grip(sx + mix(pole ? 1 : -14, 33, swing), sy + (odd ? -4 : 11), .02);
+		if (twins && odd) off = aim(off, hand, attack);
+		else {
+			main = aim(main, hand, attack);
+			if (twins) off = aim(off, grip(sx - 24, sy + 9, 3.22), attack);
+		}
+		p.part(hand.x, hand.y, .02, (radius - hand.x) / 112, 1);
+		p.ctx.globalAlpha *= visibility;
+		p.shape(color, 'M-65 -2 L71 -6 112 0 65 5 -56 9 46 2Z M23 -10L100 -3 51 -5Z M37 11L95 3 56 10Z');
+		p.shape(ivory, 'M-28 0 L85 -3 112 0 68 2Z');
+		p.end();
+	}
+
+	// Keep both palms planted on the same rigid haft as it turns edge on.
+	if (pole) {
+		const reach = 31 * main.length;
+		off = grip(main.x - Math.cos(main.angle) * reach, main.y - Math.sin(main.angle) * reach, 0);
+	}
+	arm(p, sx + 4, sy + 2, off.x, off.y, silk, blue, gold, off.x < sx ? -1 : 1);
+	if (twins) wield(p, off, weapon, color);
 	p.part(hipX, hipY, lean);
 	jacket(p, speed, time);
 	p.end();
-
-	p.part(sx + 3, sy - 17, fallen ? 0.61 : hurt ? -0.45 : -0.04 + lean * 0.17);
+	p.part(sx + 3, sy - 17, fallen ? .61 : hurt ? -.45 : -.04 + lean * .17);
 	mask(p, time, speed);
 	p.end();
 	p.part(sx, sy);
@@ -165,46 +360,14 @@ export const drawHero = function(p: Ink, actor: Actor, time: number) {
 	p.shape('#ffa758', 'M-13 -12 L14 -7 12 -4 -5 -7Z');
 	p.shape('#aa1431', 'M-15 -4 L10 1 12 -2 3 -2 -9 -6Z');
 	p.end();
-
-	const trail = dash || air ? 1 : ease(speed);
-	const rest = mix(0.33 + 0.03 * Math.sin(time * 4), dash ? -3.05 : -3.23, trail);
-	let angle = fallen ? 0.22 : hurt ? 0.36 : parry ? -1.16 : rest;
-	let bladeLength = 1;
-	let hx = sx + (parry ? 20 : mix(9, -23, trail));
-	let hy = sy + (fallen ? 21 : parry ? 7 : mix(29, dash ? 10 : 18, trail));
-	if (cut) {
-		const arc = mix(cut.start, cut.end, swing);
-		const reach = mix(22, 36, swing);
-		const centerY = sy + (low ? 15 : 5);
-		const ground = Math.min(cut.compression, -centerY / 128);
-		const compression = air ? cut.compression : mix(ground, cut.compression, ease(-arc * 2));
-		const sin = Math.sin(arc) * compression;
-		const blade = Math.atan2(sin, Math.cos(arc));
-		bladeLength = mix(1, Math.hypot(Math.cos(arc), sin), attack);
-		angle += Math.atan2(Math.sin(blade - angle), Math.cos(blade - angle)) * attack;
-		hx = mix(hx, sx + Math.cos(arc) * reach + 4, attack);
-		hy = mix(hy, centerY + sin * reach, attack);
-		const visibility = attack * clamp(swing * 3) * (1 - ease((phase - hit - 0.17) / 0.38));
-		slash(p, sx + 3, centerY, arc, burst ? 168 : 128, arc - cut.start, burst ? '#ffd168' : ice, visibility, compression);
-	} else if (thrust) {
-		hx = mix(hx, sx + mix(-14, 40, swing), attack);
-		hy = mix(hy, sy + 8, attack);
-		angle = mix(angle, 0.05, attack);
-		p.part(hx, hy, 0, 1 + 0.24 * stretch, 1);
-		p.ctx.globalAlpha *= stretch;
-		p.shape(ice, 'M-65 -2 L71 -6 108 0 65 5 -56 9 46 2Z');
-		p.shape(ivory, 'M-28 0 L85 -3 112 0 68 2Z');
-		p.end();
-	} else if (parry) {
-		slash(p, sx - 8, sy, 0.87, 61, 2.2, gold, 1 - t);
-	}
-	arm(p, sx - 5, sy + 3, hx, hy, silk, blue, gold);
-	p.part(sx - 7, sy + 4, -0.2 - 0.32 * speed);
+	arm(p, sx - 5, sy + 3, main.x, main.y, silk, blue, gold);
+	p.part(sx - 7, sy + 4, -.2 - .32 * speed);
 	p.shape(ivory, 'M-8 -4 L1 -7 8 -2 6 6 -7 8 -14 4 Z', black, 2);
 	p.shape('#a3aec5', 'M-7 -3 L-1 -4 -5 2 6 2 -7 6 -12 3Z');
 	p.shape(gold, 'M-12 5 L7 2 6 5 -9 8Z');
 	p.dot(1, -1, 2, '#ad2526');
 	p.end();
-	katana(p, hx, hy, angle, burst ? gold : ice, bladeLength);
-	if (slam) slash(p, hx, hy, 1.66, 95, 1.26, ice, 0.54 * attack);
+	wield(p, main, weapon, color, drawn);
+	if (pole) glove(p, off);
+	if (slam) slash(p, main.x, main.y, 1.66, 95, 1.26, color, .54 * attack);
 };

@@ -1,5 +1,9 @@
 import { html, nothing, render, type TemplateResult } from 'lit-html';
-import type { Art, Relic } from './contract';
+import { weapons, type Art, type Relic, type Weapon } from './contract';
+import { chapter, lesson, weaponCard } from './manual';
+import { armory, equip, fixedKit, rankOf, total } from './training';
+import { techniques } from './techniques';
+import { drawWeapon } from './weapon-art';
 import { type Button, type Device, prompts } from './input';
 import {
 	arts, blessings, catalog, chamber, draft, duration, modeName, modes, names, nextRoom, nextStage,
@@ -10,11 +14,12 @@ import { specialNames } from './sword';
 import { trials, type Trial } from './trials';
 import type { Profile } from './save';
 
-type Page = 'trials' | 'title' | 'modes' | 'style' | 'replace' | 'shrine' | 'starters' | 'records' | 'settings' | 'pause' | 'guide'
+type StudyFrom = 'armory' | 'guide' | 'reward';
+type Page = 'armory' | 'manual' | 'trials' | 'title' | 'modes' | 'style' | 'replace' | 'shrine' | 'starters' | 'records' | 'settings' | 'pause' | 'guide'
 	| 'reward' | 'loss' | 'win' | 'inventory' | 'play';
 interface Navigation {
 	trial: (t: Trial) => void;
-	begin: (mode: Mode, art: Art, threat: number) => void;
+	begin: (mode: Mode, art: Art, threat: number, weapon: Weapon) => void;
 	resume: (checkpoint: Run) => void;
 	continue: () => void;
 	take: (offer: Offer) => void;
@@ -66,9 +71,9 @@ const guide = function(device: Device) {
 };
 const modeTips = {
 	story: 'Hunt the keepers. Keep your ash when you fall.',
-	daily: 'A new seed each UTC day. No blessings.',
+	daily: 'New each UTC day. Basic katana, no blessings.',
 	rush: 'Beat four keepers against the clock. No blessings.',
-	dojo: 'Endless sparring. Your saved hunt stays safe.',
+	dojo: 'Practice learned techniques. Your hunt stays safe.',
 };
 const routeLabel = function(r: Run, offer: Offer) {
 	const [title, desc] = catalog[offer.id];
@@ -87,6 +92,13 @@ export class Menu {
 	device: Device = 'keys';
 	run: Run | null = null;
 	earned: Relic[] = [];
+	gains = '';
+	private weapon: Weapon = 'katana';
+	private reading: Weapon = 'katana';
+	private exchanging = false;
+	private manualFrom: StudyFrom = 'guide';
+	private rewardChoice = 0;
+	private level = 1;
 	private parent: Page = 'title';
 	private cursor = 0;
 	private entries: Entry[] = [];
@@ -132,11 +144,53 @@ export class Menu {
 			const adjust = this.entries[this.cursor]?.adjust;
 			const horizontal = key === 'left' || key === 'right';
 			const grid = (this.page === 'trials' || this.page === 'starters') && !this.root.closest('.portrait');
-			if (horizontal && grid) this.select(this.cursor + delta * 4);
+			if (horizontal && this.page === 'manual') this.chapter(this.level + delta);
+			else if (horizontal && grid) this.select(this.cursor + delta * 4);
 			else if (horizontal && adjust) adjust(delta);
 			else this.select(this.cursor + delta);
-		} else if (key === 'heavy' && this.page === 'reward') this.reroll();
+		} else if (key === 'heavy' && this.page === 'armory') this.study('armory');
+		else if (key === 'burst' && this.page === 'reward') this.study('reward');
+		else if (key === 'parry' && this.page === 'reward') this.exchange();
+		else if (key === 'heavy' && this.page === 'reward') this.reroll();
 		else if (key === 'heavy' && this.page === 'style' && this.mode === 'story') this.changeThreat();
+	}
+
+	animate(time: number) {
+		if (this.page !== 'armory') return;
+		for (const canvas of this.root.querySelectorAll<HTMLCanvasElement>('canvas[data-weapon]')) {
+			const c = canvas.getContext('2d');
+			const w = weapons.find(id => id === canvas.dataset['weapon']);
+			if (w && c) {
+				c.clearRect(0, 0, canvas.width, canvas.height);
+				drawWeapon(c, w, time);
+			}
+		}
+	}
+
+	private exchange() {
+		if (!this.run || fixedKit(this.run)) return;
+		this.rewardChoice = this.cursor;
+		this.exchanging = true;
+		this.weapon = this.run.weapon ?? 'katana';
+		this.show('armory', weapons.indexOf(this.weapon));
+	}
+
+	private study(from: StudyFrom) {
+		if (from === 'reward') {
+			if (!this.run || fixedKit(this.run)) return;
+			this.rewardChoice = this.cursor;
+		}
+		this.manualFrom = from;
+		this.reading = (from === 'armory' ? weapons[this.cursor] : this.run?.weapon) ?? 'katana';
+		this.level = Math.max(1, rankOf(this.data.points[this.reading]));
+		this.show('manual');
+	}
+
+	private chapter(value: number) {
+		this.level = (value + 5) % 6 + 1;
+		this.cursor = 0;
+		this.nav.sound('select');
+		this.draw();
 	}
 
 	private changeThreat() {
@@ -194,23 +248,63 @@ export class Menu {
 				return html`${heading('The mountain awaits', 'Choose a hunt')}
 					${this.list([...modes.map(mode => entry(row(names[mode], modeTips[mode]), () => {
 						this.mode = mode;
-						this.show('style');
+						this.exchanging = false;
+						if (mode === 'daily') this.show('style');
+						else this.show('armory', weapons.indexOf(this.weapon));
 					})), entry(row('Sword trials', 'Eight fixed challenges. Keep your campaign save.'), () => this.show('trials'))], 'wide hunts')}
 					`;
 			case 'trials':
 				this.back = () => this.show('modes', 4);
-				return html`${heading('First clear  ·  15 ash each', 'Sword trials', 'Fixed sword arts and relics. Start with full focus and an empty flask.')}
+				return html`${heading('First clear  ·  15 ash each', 'Sword trials', 'Basic katana, fixed arts and relics. Start with full focus and an empty flask.')}
 					${this.list(trials.map((t, i) => entry(html`${icon(t.icon)}<span>${t.name}<p>${t.objective}${t.goal === 'survive' ? '' : ' · ' + t.limit + 's'}</p></span>
 						<b>${p.times[i] ? '✓ ' + duration(p.times[i] ?? 0) : schools[t.art].name}</b>`, () => this.nav.trial(t))), 'heirlooms')}`;
+			case 'armory': {
+				this.back = () => this.exchanging ? this.show('reward', this.rewardChoice) : this.show('modes', modes.indexOf(this.mode));
+				const note = this.exchanging ? 'Equip a weapon for the next room. Your relics and sword art stay with you.'
+					: 'Earn mastery for clears, kills and up to three different techniques per room in Pilgrimage or Boss rush.';
+				return html`${heading(total(p) + ' total mastery', 'Choose a weapon', note)}
+					${this.list(weapons.map(w => entry(weaponCard(p, w), () => {
+						if (total(p) < armory[w].gate) {
+							this.select(weapons.indexOf(w), false);
+							this.study('armory');
+							return;
+						}
+						this.weapon = w;
+						if (this.exchanging && r) {
+							equip(p, r, w);
+							this.show('reward', this.rewardChoice);
+							this.nav.persist();
+						} else this.show('style', arts.indexOf(this.art));
+					})), 'cards weapons')}
+					<button class="extra" @click=${() => this.study('armory')}>${tag(prompts[this.device].heavy)} Technique scroll</button>`;
+			}
+			case 'manual': {
+				this.back = () => this.manualFrom === 'armory'
+					? this.show('armory', weapons.indexOf(this.reading))
+					: this.manualFrom === 'reward' ? this.show('reward', this.rewardChoice) : this.show('guide');
+				const w = this.reading;
+				const learned = rankOf(p.points[w]) >= this.level;
+				const moves = techniques[w].filter(m => m.rank === this.level);
+				return html`${chapter(p, w, this.level, n => this.chapter(n))}
+					${this.list(moves.map(m => entry(lesson(p, w, m, this.device), () => {
+						if (!learned) return;
+						this.select(moves.indexOf(m), false);
+						if (p.pinned[w] === m.route) delete p.pinned[w];
+						else p.pinned[w] = m.route;
+						this.nav.persist();
+						this.draw();
+					})), 'moves')}
+					<div class="lesson">←  →  Change rank  ·  ${learned ? 'Select to pin or unpin a command in combat' : 'Earn mastery in Pilgrimage or Boss rush'}</div>`;
+			}
 			case 'style': {
-				this.back = () => this.show('modes', modes.indexOf(this.mode));
-				return html`${heading(this.mode === 'daily' ? 'Daily hunt  ·  ' + utc() : names[this.mode], 'Choose a sword art',
+				this.back = () => this.mode === 'daily' ? this.show('modes', modes.indexOf(this.mode)) : this.show('armory', weapons.indexOf(this.weapon));
+				return html`${heading(this.mode === 'daily' ? 'Daily hunt  ·  ' + utc() : names[this.mode] + '  ·  ' + armory[this.weapon].name, 'Choose a sword art',
 					this.mode === 'story' ? region(0).line : modeTips[this.mode])}
 					${this.list(arts.map(art => entry(html`${icon(schools[art].icon)}<strong>${schools[art].name}</strong>
 						<p>${schools[art].text}</p><b>${specialNames[art]}  ·  ${specials[art]}</b>`, () => {
 						this.art = art;
 						if (p.checkpoint && this.mode !== 'dojo') this.show('replace');
-						else this.nav.begin(this.mode, art, this.threat);
+						else this.nav.begin(this.mode, art, this.threat, this.weapon);
 					})), 'cards arts')}
 					<p>↓ + ${prompts[this.device].heavy}  ·  25 focus${p.starter && this.mode === 'story' ? '     /     ' + catalog[p.starter][0] + ' equipped' : ''}</p>
 					${p.highest && this.mode === 'story' ? html`<button class="extra" @click=${() => this.changeThreat()}>${tag(prompts[this.device].heavy)} Ascension ${this.threat}  ·  +${this.threat * 25}% score</button>` : nothing}`;
@@ -218,7 +312,7 @@ export class Menu {
 			case 'replace':
 				this.back = () => this.show('style', arts.indexOf(this.art));
 				return html`${heading('A hunt is in progress', 'Replace checkpoint?', 'Starting over will end your saved hunt. Shrine blessings and ash stay with you.')}
-					${this.list([entry('Go back', this.back), entry('Replace and start', () => this.nav.begin(this.mode, this.art, this.threat))])}`;
+					${this.list([entry('Go back', this.back), entry('Replace and start', () => this.nav.begin(this.mode, this.art, this.threat, this.weapon))])}`;
 			case 'settings':
 				this.back = () => this.show(this.parent);
 				return html`${heading('Options', 'Sound & display')}
@@ -237,7 +331,7 @@ export class Menu {
 			case 'guide':
 				this.back = () => this.show(this.parent);
 				return html`${heading('Sword manual', 'Move list', this.device === 'keys' ? 'Move with WASD or arrows. Left click to cut, right click for heavy, middle click to parry.' : 'Cut through a guard with heavy attacks. Keepers can stagger but cannot be launched.')}
-					${guide(this.device)}<div class="lesson">↓ + ${prompts[this.device].heavy}  ·  25 focus  ·  ${r ? specialNames[r.art] + '  ·  ' + specials[r.art] : 'Use your sword art on the ground'}</div>${this.list([entry('Return', this.back)], 'short')}`;
+					${guide(this.device)}<div class="lesson">↓ + ${prompts[this.device].heavy}  ·  25 focus  ·  ${r ? specialNames[r.art] + '  ·  ' + specials[r.art] : 'Use your sword art on the ground'}</div>${this.list([r && fixedKit(r) ? entry('Return', this.back) : entry('Technique scroll', () => this.study('guide'))], 'short')}`;
 			case 'starters':
 				this.back = () => this.show('shrine', 4);
 				return html`${heading('Shrine  ·  Starting relics', 'Heirlooms', 'Clear a room with the feat to unlock its relic. Equip one for your next Pilgrimage.')}
@@ -292,8 +386,8 @@ export class Menu {
 		switch (page) {
 			case 'pause':
 				this.back = this.nav.continue;
-				return html`${heading(modeName(r) + '  ·  ' + schools[r.art].name, 'Paused',
-					r.trial ? r.trial.objective + '  ·  ' + r.trial.limit + 's' : r.mode === 'dojo' ? 'Practice without losing life.' : 'Continue from the start of this room if you leave.')}
+				return html`${heading(modeName(r) + '  ·  ' + armory[r.weapon ?? 'katana'].name + '  ·  ' + schools[r.art].name, 'Paused',
+					r.trial ? r.trial.objective + '  ·  ' + r.trial.limit + 's' : r.mode === 'dojo' ? 'Pin a technique in the move list to count successful repetitions.' : 'Continue from the start of this room if you leave.')}
 					${this.list([entry('Resume', this.back), sub('Move list', 'guide'), sub('Your relics', 'inventory'),
 						sub('Options', 'settings'), entry('Return to title', home)])}`;
 			case 'reward': {
@@ -301,11 +395,16 @@ export class Menu {
 				const boss = nextRoom(r) === 4;
 				const crossed = r.room === 4;
 				this.back = home;
+				const help = boss ? 'Claim a relic before you face the keeper.' : 'Take a relic to enter its route.';
 				return html`${heading(chamber(r) + ' cleared  ·  ' + r.hp + ' / ' + r.maxHp + ' life  ·  ' + Math.floor(r.focus) + ' focus',
-					crossed ? next.name : boss ? next.boss : 'Choose your route',
-					crossed ? next.line : boss ? 'Claim a relic before you face the keeper.' : 'Take the relic now and enter the path beneath it. Effects are shown per rank.')}
-					${this.list(draft(r).map(o => entry(routeLabel(r, o), () => this.nav.take(o))), 'cards')}
-					<div class="extras">${unlock}${crossed ? html`<b>+35 life  ·  Flask refilled</b>` : nothing}
+					crossed ? next.name : boss ? next.boss : 'Choose your route', crossed ? next.line : '')}
+					<div class="reward-note"><p>${this.gains || (crossed ? '' : help)}</p>
+						${fixedKit(r) ? nothing : html`<button class="extra" @click=${() => this.study('reward')}>${tag(prompts[this.device].burst)} Techniques</button>`}
+					</div>
+					${this.list(draft(r).map(o => entry(routeLabel(r, o), () => this.nav.take(o))), crossed ? 'cards crossing' : 'cards')}
+					<div class="extras">
+					${!fixedKit(r) ? html`<button class="extra" @click=${() => this.exchange()}>${tag(prompts[this.device].parry)} ${armory[r.weapon ?? 'katana'].name} · Switch</button>` : nothing}
+					${unlock}${crossed ? html`<b>+35 life  ·  Flask refilled</b>` : nothing}
 					<button class="extra" ?disabled=${!r.rolls} @click=${() => this.reroll()}>${tag(prompts[this.device].heavy)} Reroll ×${r.rolls}</button></div>`;
 			}
 			case 'win':
@@ -329,7 +428,8 @@ export class Menu {
 						<div><strong>${value}</strong><small>${name}</small></div>`)}</div>
 					<p>${r.kills} slain  ·  ${duration(r.elapsed)}  ·  ${schools[r.art].name}
 						${won && mode === 'story' ? '  ·  Ascension ' + p.highest + ' available' : ''}</p>
-					${unlock}${this.list([entry('Hunt again', () => this.nav.begin(mode, r.art, r.threat)), entry('Return to title', home)], 'short')}`;
+					${this.gains ? html`<div class="lesson">${this.gains}</div>` : nothing}
+					${unlock}${this.list([entry('Hunt again', () => this.nav.begin(mode, r.art, r.threat, r.weapon ?? 'katana')), entry('Return to title', home)], 'short')}`;
 			}
 		}
 	}
@@ -352,7 +452,7 @@ export class Menu {
 		render(html`<div class="screen">${body}</div>
 			<footer>${main ? html`<button @click=${this.nav.full}>⛶  Fullscreen</button>` :
 				html`<button @click=${() => this.handle('back')}>${this.device === 'touch' ? nothing : tag(pad ? 'B' : 'Esc')} ${back}</button>`}
-				<span>${this.device === 'touch' ? nothing : html`${tag(pad ? '✛' : page === 'trials' || page === 'starters' ? '↑ ↓ ← →' : '↑ ↓')} Navigate &nbsp; ${tag(pad ? 'A' : 'Enter')} Select`}</span>
+				<span>${this.device === 'touch' ? nothing : html`${tag(pad ? '✛' : page === 'trials' || page === 'starters' || page === 'manual' ? '↑ ↓ ← →' : '↑ ↓')} Navigate &nbsp; ${tag(pad ? 'A' : 'Enter')} Select`}</span>
 			</footer>`, this.root);
 		this.select(this.cursor, false);
 	}

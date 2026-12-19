@@ -1,9 +1,11 @@
 import { trials } from './trials';
 import { feats } from './mastery';
-import type { Relic } from './contract';
+import { weapons, type Relic } from './contract';
+import { cap, equip, rankOf, type Training } from './training';
+import { techniques } from './techniques';
 import { arts, blessings, relics, utc, type Blessing, type Run } from './journey';
 
-export interface Profile {
+export interface Profile extends Training {
 	ash: number;
 	times: number[];
 	unlocked: Relic[];
@@ -57,7 +59,8 @@ const checkpoint = function(o: unknown): Run | null {
 	}
 	if (total > 39) return null;
 	return {
-		mode, art, step, path, daily, stage, room, hp, maxHp, relics: owned, seed: integer(o['seed'], 4294967295),
+		mode, art, step, path, daily, stage, room, hp, maxHp, relics: owned,
+		weapon: weapons.find(w => w === o['weapon']) ?? 'katana', seed: integer(o['seed'], 4294967295),
 		focus: num(o['focus'], 100), threat: integer(o['threat'], 5), medicine: integer(o['medicine'], 75),
 		flask: bool(o['flask']), rolls: integer(o['rolls'], 50), refresh: integer(o['refresh'], 50),
 		elapsed: num(o['elapsed']), best: integer(o['best']), kills: integer(o['kills']),
@@ -65,7 +68,7 @@ const checkpoint = function(o: unknown): Run | null {
 	};
 };
 const key = 'deegee.vesper-fang.v1';
-const parseProfile = function(snapshot: string | null): Profile {
+export const parseProfile = function(snapshot: string | null): Profile {
 	let data: Record<string, unknown> = {};
 	try {
 		const parsed: unknown = JSON.parse(snapshot ?? '{}');
@@ -78,7 +81,22 @@ const parseProfile = function(snapshot: string | null): Profile {
 	const times = data['times'];
 	const savedFeats = data['unlocked'];
 	const unlocked = feats.map(f => f.id).filter(id => Array.isArray(savedFeats) && savedFeats.includes(id));
+	const training: Training = {
+		points: { katana: 0, twins: 0, glaive: 0 }, pinned: {}, landed: { katana: [], twins: [], glaive: [] },
+	};
+	const { points, pinned, landed } = data;
+	for (const w of weapons) {
+		if (object(points)) training.points[w] = integer(points[w], cap);
+		const learned = techniques[w].filter(m => m.rank <= rankOf(training.points[w])).map(m => m.route);
+		const pin = learned.find(route => object(pinned) && pinned[w] === route);
+		if (pin) training.pinned[w] = pin;
+		const history = object(landed) ? landed[w] : null;
+		if (Array.isArray(history)) training.landed[w] = learned.filter(route => history.includes(route));
+	}
+	const run = checkpoint(data['checkpoint']);
+	if (run) equip(training, run);
 	return {
+		...training, checkpoint: run,
 		times: trials.map((_, i) => Array.isArray(times) ? num(times[i]) : 0),
 		unlocked, starter: unlocked.find(id => id === data['starter']) ?? null,
 		perks, ash: integer(data['ash']), highest: integer(data['highest'], 5),
@@ -88,7 +106,6 @@ const parseProfile = function(snapshot: string | null): Profile {
 		collected: relics.filter(id => Array.isArray(items) && items.includes(id)),
 		music: num(data['music'], 10, 6), sfx: num(data['sfx'], 10, 8),
 		shake: bool(data['shake']), rumble: bool(data['rumble']), numbers: bool(data['numbers']),
-		checkpoint: checkpoint(data['checkpoint']),
 	};
 };
 // Compare with what this tab actually loaded. An older tab can keep

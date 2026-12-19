@@ -1,4 +1,4 @@
-import { actions, type Action, type Controls } from './contract';
+import { actions, type Action, type Controls, type Point } from './contract';
 export type Device = 'pad' | 'keys' | 'touch';
 export type Button = Action | 'flask' | 'pause' | 'ok' | 'back' | 'left' | 'up' | 'right' | 'down' | 'full';
 const keys: Record<string, Button> = {
@@ -22,6 +22,7 @@ export class Input {
 	private sources = new Map<string, Button>();
 	private stick = { x: 0, y: 0, id: -1 };
 	private pressed = new Set<Action>();
+	private directions = new Map<Action, Point>();
 	private pad: Gamepad | undefined;
 	private axis = { x: 0, y: 0 };
 	private repeat = 0;
@@ -66,8 +67,7 @@ export class Input {
 		}
 		const interrupt = () => {
 			this.sources.clear();
-			this.pressed.clear();
-			this.center();
+			this.reset();
 			pause();
 		};
 		window.addEventListener('blur', interrupt, { signal });
@@ -100,7 +100,10 @@ export class Input {
 		this.sources.set(source, b);
 		this.wake();
 		if (this.handle(b)) return;
-		if (this.playing()) for (const key of actions) if (b === key) this.pressed.add(key);
+		if (this.playing()) for (const key of actions) if (b === key) {
+			this.pressed.add(key);
+			this.directions.set(key, this.point());
+		}
 	}
 
 	private held(b: Button) {
@@ -130,13 +133,21 @@ export class Input {
 		const sideways = Math.abs(this.axis.x) >= Math.abs(this.axis.y);
 		const x = sideways ? this.axis.x : 0;
 		const y = sideways ? 0 : this.axis.y;
-		buttons.forEach((b, i) => {
+		// Sample the d-pad before the face buttons, including simultaneous presses.
+		const inCombat = this.playing();
+		const pollButton = (b: Button, i: number) => {
 			const source = 'pad' + i;
 			const stick = !this.playing() && ((b === 'left' && x < -.55) || (b === 'right' && x > .55)
 				|| (b === 'up' && y < -.55) || (b === 'down' && y > .55));
 			if (active?.buttons[i]?.pressed || stick) this.press(source, b, 'pad');
 			else this.sources.delete(source);
-		});
+		};
+		// In menus, commit the highlighted item before interpreting a new
+		// direction. A player may already be leaning into the next room.
+		if (inCombat) {
+			buttons.forEach((button, i) => { if (i >= 12) pollButton(button, i); });
+			buttons.forEach((button, i) => { if (i < 12) pollButton(button, i); });
+		} else buttons.forEach(pollButton);
 		if (this.playing()) return;
 		const dir = (['up', 'down', 'left', 'right'] as const).find(b => this.held(b));
 		if (!dir) this.repeat = 0;
@@ -147,20 +158,28 @@ export class Input {
 		}
 	}
 
-	controls(): Controls {
+	private point() {
 		const horizontal = Number(this.held('right')) - Number(this.held('left'));
 		const vertical = Number(this.held('down')) - Number(this.held('up'));
+		return { x: horizontal || this.stick.x || this.axis.x, y: vertical || this.stick.y || this.axis.y };
+	}
+
+	controls(): Controls {
 		const pressed = this.pressed;
-		this.pressed = new Set();
+		const pressDirections = this.directions;
+		if (pressed.size) {
+			this.pressed = new Set();
+			this.directions = new Map();
+		}
 		return {
-			x: horizontal || this.stick.x || this.axis.x,
-			y: vertical || this.stick.y || this.axis.y,
+			...this.point(), pressDirections,
 			held: new Set(actions.filter(b => this.held(b))), pressed,
 		};
 	}
 
 	reset() {
 		this.pressed.clear();
+		this.directions.clear();
 		this.center();
 	}
 

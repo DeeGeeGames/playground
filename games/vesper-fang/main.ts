@@ -11,6 +11,8 @@ import { Menu } from './menus';
 import { openProfile } from './save';
 import { checkTrial, prepare, trials } from './trials';
 import { Scene } from './scene';
+import { equip, train } from './training';
+import type { Route } from './techniques';
 
 const fullscreen = async function(warn: (text: string) => void) {
 	try {
@@ -69,7 +71,11 @@ const start = async function(root: HTMLElement) {
 		data.checkpoint = structuredClone(r);
 		persist();
 	};
+	const landed = new Set<Route>();
 	const enter = function(r: Run) {
+		equip(data, r);
+		landed.clear();
+		menu.gains = '';
 		menu.run = r;
 		menu.earned = [];
 		checkpoint(r);
@@ -94,8 +100,9 @@ const start = async function(root: HTMLElement) {
 				focus: 100, flask: false, relics: { ...t.kit },
 			});
 		},
-		begin(mode, art, threat) {
+		begin(mode, art, threat, weapon) {
 			const r = newRun(mode, art, threat, data.perks);
+			r.weapon = weapon;
 			if (mode !== 'dojo') data.attempts++;
 			if (mode === 'story' && data.starter) {
 				r.relics[data.starter] = 1;
@@ -165,6 +172,7 @@ const start = async function(root: HTMLElement) {
 			delay = .8;
 			return;
 		}
+		menu.gains = train(data, r, b, landed);
 		const finished = !won || (r.stage === 3 && r.room === 4);
 		if (won) {
 			const unlocked = feats.filter(f => !data.unlocked.includes(f.id) && f.won(r, b, scene.bells?.count ?? 0));
@@ -220,6 +228,14 @@ const start = async function(root: HTMLElement) {
 		if (r.mode === 'dojo') scene.dojo.observe(b);
 		let haptic = 0;
 		for (const event of b.events) {
+			if (event.route) {
+				const seen = data.landed[r.weapon ?? 'katana'];
+				landed.add(event.route);
+				if (!seen.includes(event.route)) {
+					seen.push(event.route);
+					if (r.mode === 'dojo') persist();
+				}
+			}
 			scene.fx.add(event);
 			audio.cue(event.cue);
 			if (event.cue === 'hit') haptic = Math.max(haptic, .18);
@@ -244,6 +260,7 @@ const start = async function(root: HTMLElement) {
 			menu.draw();
 			update(false);
 		}
+		menu.animate(now / 1000);
 		if (playing() && battle && menu.run) {
 			clock += dt;
 			scene.fx.tick(dt);

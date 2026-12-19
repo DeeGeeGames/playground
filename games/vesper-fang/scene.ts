@@ -1,6 +1,8 @@
 import type { Bells } from './bells';
 import { Dojo } from './mastery';
-import { specialNames } from './sword';
+import { possibleRoutes, specialNames } from './sword';
+import { technique } from './techniques';
+import { armory, command, inputs } from './training';
 import { drawActor } from './actors';
 import { progress } from './trials';
 import type { Fight } from './impact';
@@ -71,7 +73,37 @@ const field = function(c: Pen, b: Battle, time: number, bells: Bells | undefined
 	if (right) arrow(c, 1, right.y - 82, time);
 };
 
-const hud = function(c: Pen, b: Battle, r: Run, device: Device, icons: HTMLImageElement) {
+const coaching = function(c: Pen, b: Fight, r: Run, device: Device, profile: Profile, dojo: Dojo) {
+	const w = r.weapon ?? 'katana';
+	const rank = r.rank ?? 0;
+	const pin = profile.pinned[w];
+	const move = pin && technique(w, pin);
+	const training = r.mode === 'dojo';
+	if (training) text(c, armory[w].name.toUpperCase() + '  ·  RANK ' + rank, 640, 85, 22, ice);
+	if (move && move.rank <= rank) {
+		const reps = training ? '   ×' + (dojo.reps.get(move.route) ?? 0) : '';
+		const cost = move.cost ? '   ·   ' + move.cost + ' focus' : '';
+		const tone = b.focus < move.cost ? gold : ice;
+		const face = b.input.roll?.face ?? b.hero.face;
+		text(c, move.name + '   ' + command(device, move.route, face) + cost + reps, 640, 120, 24, tone);
+	}
+	if (b.result !== 'active') return;
+	const choices = rank ? possibleRoutes(b) : [];
+	if (choices.length) {
+		const hints = choices.map(id => {
+			const m = technique(w, id);
+			if (!m) return '';
+			const button = inputs(device, id).at(-1);
+			return button + '  ' + m.name + (m.cost > b.focus ? '  ·  Need ' + m.cost : '');
+		});
+		text(c, hints.join('      /      '), 640, r.room === 4 ? 600 : 664, 25, gold);
+	} else if (training && !move) {
+		text(c, dojo.goal(device, specialNames[r.art]), 640, 660, 26, gold);
+	}
+	return choices.length > 0;
+};
+
+const hud = function(c: Pen, b: Fight, r: Run, device: Device, icons: HTMLImageElement, profile: Profile, dojo: Dojo) {
 	const h = b.hero;
 	const p = prompts[device];
 	const area = region(r.stage);
@@ -122,11 +154,12 @@ const hud = function(c: Pen, b: Battle, r: Run, device: Device, icons: HTMLImage
 		text(c, b.combo + ' HITS', 118, 201, 36, ivory, 'left');
 		meter(c, 119, 211, 117, 6, b.comboTime, tone);
 	}
+	const showing = coaching(c, b, r, device, profile, dojo);
 	if (boss) {
 		const y = device === 'touch' ? 645 : 656;
 		text(c, area.boss.toUpperCase(), 640, y, 31);
 		meter(c, 409, y + 13, 462, 13, boss.hp / boss.maxHp, red);
-	} else if (b.result === 'active' && !r.trial && device !== 'touch') {
+	} else if (!showing && b.result === 'active' && !r.trial && device !== 'touch') {
 		const hints = r.stage === 0 && r.room === 0 && r.mode !== 'dojo';
 		const help = hints ? p.light + '  Cut      ' + p.heavy + '  Lift      ' + p.jump + '  Jump      ' + p.dash + '  Dash      ' + p.parry + '  Parry      ' + p.burst + '  Burst'
 			: r.stage === 0 && r.room === 1 ? 'Lift   ›   Jump   ›   Air cuts   ›   Heavy to slam'
@@ -159,7 +192,7 @@ export class Scene {
 		field(c, b, time, this.bells);
 		this.fx.draw(c, b.camera, profile.numbers);
 		c.restore();
-		hud(c, b, r, device, this.icons);
+		hud(c, b, r, device, this.icons, profile, this.dojo);
 		if (r.trial) {
 			const task = r.trial;
 			const score = progress(b, task, this.bells?.count ?? 0);
@@ -167,7 +200,6 @@ export class Scene {
 			text(c, task.objective + count + '   ·   ' + Math.max(0, Math.ceil(task.limit - b.time)) + 's', 640, 121, 25, gold);
 		}
 		if (this.bells?.total) text(c, this.bells.count + ' / ' + this.bells.total + '  BELLS', 1164, 87, 22, ivory, 'right');
-		if (r.mode === 'dojo') text(c, this.dojo.goal(device, specialNames[r.art]), 640, 660, 26, gold);
 		if (b.focus >= 25) {
 			text(c, '↓ + ' + prompts[device].heavy + '   ' + specialNames[r.art].toUpperCase(), 1164, 120, 22, ice, 'right');
 		}
