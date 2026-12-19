@@ -4,6 +4,7 @@ import { guardians } from './paint';
 import { challenges, countCrew, grade, type Flight } from './flight';
 import { cleared, saved, type Profile } from './profile';
 import type { Device } from './input';
+import type { Portrait } from './portraits';
 
 export type Screen = 'title' | 'chart' | 'hangar' | 'story' | 'ready' | 'flying' | 'paused' | 'results'
 	| 'options' | 'manual' | 'ending' | 'credits' | 'rush' | 'loading' | 'retire';
@@ -29,9 +30,6 @@ const mark = html`<svg class="wing" viewBox="0 0 120 38" fill="currentColor">
 </svg>`;
 const chev = html`<svg viewBox="0 0 24 24" class="chev"><path fill="currentColor" d="M2 4h6l6 8-6 8H2l6-8zm9 0h6l6 8-6 8h-6l6-8z"/></svg>`;
 
-const talk = function ([id, text]: Line) {
-	return html`<div class="talk"><div class="face face-${id}"></div><div><h3>${names[id]}</h3><p>${text}</p></div></div>`;
-};
 export const actionBar = function (go: Dispatch, muted: boolean) {
 	return html`<button title="Sound (M)" @click=${() => go('mute')}>
 		<svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/>${muted ? html`<path d="m17 9 5 6m0-6-5 6"/>` : html`<path d="M16 8q4 4 0 8m3-11q7 7 0 14"/>`}</svg></button>
@@ -62,8 +60,41 @@ const flyby = function (v: View) {
 	return html`<div class="exhibit ${friendly ? 'friendly' : 'target'}">
 		<div class="scope"></div>
 		${friendly ? html`<div class="formation">
-			<img class="craft" src="./cinderwing.webp" width="1837" height="856">
-			${saved(v.profile) >= 6 ? html`<img class="craft" src="./wingmate.webp" width="900" height="391">` : ''}
+			<svg class="craft" viewBox="0 0 1837 856">
+				<defs>
+					<linearGradient id="cw-jet">
+						<stop stop-color="#fff"/>
+						<stop offset=".34" stop-color="#66ecff" stop-opacity=".8"/>
+						<stop offset="1" stop-color="#30aaff" stop-opacity="0"/>
+					</linearGradient>
+					<g id="cw-plume" fill="url(#cw-jet)">
+						<path d="M0 -44Q90 -60 590 0Q90 60 0 44Z"/>
+						<path d="M0 -29Q110 -16 355 0Q110 16 0 29Z"/>
+					</g>
+					<radialGradient id="cw-glow">
+						<stop stop-color="#fff"/>
+						<stop offset=".24" stop-color="#fffbd1" stop-opacity=".85"/>
+						<stop offset="1" stop-color="#ffedbb" stop-opacity="0"/>
+					</radialGradient>
+				</defs>
+				<g transform="translate(1468 295)"><use class="plume" href="#cw-plume"/></g>
+				<g transform="translate(1510 509)"><use class="plume" href="#cw-plume"/></g>
+				<image href="./cinderwing.webp" width="1837" height="856"/>
+				<g class="wing-lights" fill="url(#cw-glow)">
+					<circle cx="1056" cy="27" r="43"/>
+					<circle cx="1089" cy="830" r="43"/>
+				</g>
+				<g transform="translate(594 341)">
+					<g class="canopy-glint">
+						<circle r="84" fill="url(#cw-glow)"/>
+						<path d="M-144 0L-9 -5L0 -66L8 -6L144 0L8 5L0 66L-9 5Z" transform="rotate(-13)" fill="white"/>
+					</g>
+				</g>
+			</svg>
+			${saved(v.profile) >= 6 ? html`<svg class="craft" viewBox="0 0 900 391">
+				<g transform="translate(874 221) scale(.6 .85)"><use class="plume" href="#cw-plume"/></g>
+				<image href="./wingmate.webp" width="900" height="391"/>
+			</svg>` : ''}
 		</div>` : html`<svg class="craft" viewBox=${guardians[v.level]?.frame.join(' ')}>
 			<image href="./guardians.webp" width="1568" height="1024"/>
 		</svg>`}
@@ -82,7 +113,11 @@ const details = function (p: Profile) {
 	return html`<div class="spec">${modes[p.mode].name} <i></i> ${guns[p.gun].name} <i></i> ${kits[p.kit].name} ${saved(p) >= 6 ? html`<i></i> Wingmate` : ''}</div>`;
 };
 
-export const menu = function (v: View, go: Dispatch): TemplateResult | string {
+export const menu = function (v: View, go: Dispatch, speaker: Portrait): TemplateResult | string {
+	const talk = function (line: Line) {
+		const face = speaker.cue(line, !speaker.face.isConnected);
+		return html`<div class="talk">${face}<div><h3>${names[line[0]]}</h3><p>${line[1]}</p></div></div>`;
+	};
 	const { profile: p, level, device, page, flight: f } = v;
 	const m = missionAt(level);
 	const done = cleared(p);

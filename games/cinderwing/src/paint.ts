@@ -3,6 +3,7 @@ import { digits, missionAt, points, names, type Line } from './campaign';
 import { multiplier, wingAt, type Flight, type Effect, type Point, type Shot } from './flight';
 import { craft } from './waves';
 import { drawSky } from './sky';
+import { createPortrait } from './portraits';
 import type { Device } from './input';
 
 type Brush = CanvasRenderingContext2D;
@@ -108,17 +109,18 @@ const jet = function (c: Brush, x: number, y: number, size: number, radius: numb
 	c.restore();
 };
 
-interface Pose { angle?: number; friendly?: boolean; flash?: boolean }
+interface Pose { angle?: number; thrust?: number; flash?: boolean }
 const sprite = function (c: Brush, tile: Art['planes'][number] | undefined, point: Point, width: number, time: number,
-	{ angle = 0, friendly = false, flash = false }: Pose = {}) {
+	{ angle = 0, thrust, flash = false }: Pose = {}) {
 	if (!tile) return;
 	const scale = width / tile.tile.width;
 	const height = scale * tile.tile.height;
 	c.save();
 	c.translate(point.x, point.y);
 	c.rotate(angle);
+	const friendly = thrust !== undefined;
 	if (friendly) c.scale(-1, 1);
-	const length = friendly ? width * 1.2 : Math.min(116, width * 0.58);
+	const length = friendly ? width * thrust : Math.min(116, width * 0.58);
 	for (const { x, y, radius } of tile.engines) {
 		jet(c, x * scale, y * scale, length, radius * scale, time + y, friendly);
 	}
@@ -137,22 +139,93 @@ const caption = function (c: Brush, words: string, x: number, y: number, size: n
 	c.fillText(words, x, y);
 };
 
-const pilot = function (c: Brush, f: Flight, art: Art, exit: number) {
-	const x = f.pilot.x + exit;
+interface PilotPose {
+	x: number;
+	angle: number;
+	thrust: number;
+	exit: number;
+	clock: number;
+}
+
+// Use the simulation clock for samples so high-refresh displays don't lay
+// multiple streaks at the same position between physics steps.
+const flightMotion = function () {
+	const wake: { x: number; y: number; angle: number; time: number; bank: number }[] = [];
+	const lifetime = 0.27;
+	const wind = 550;
+	let thrust = 1;
+	return function (c: Brush, f: Flight, elapsed: number): PilotPose {
+		const clock = f.time + elapsed;
+		const exit = f.state === 'clear' ? 580 * elapsed ** 3 : 0;
+		const x = f.pilot.x + exit;
+		const bank = f.state === 'down' ? 0 : f.roll * Math.max(0, 1 - elapsed * 4);
+		const angle = bank * 0.26;
+		const last = wake.at(-1);
+		if (last && clock > last.time) {
+			const dt = clock - last.time;
+			const speed = (x - last.x) / dt;
+			const drive = (f.shield ? 0.7 : 1) + Math.max(-0.45, Math.min(0.85, speed / 670));
+			thrust += (drive - thrust) * (1 - Math.exp(-12 * dt));
+		}
+		if (clock !== last?.time) wake.push({ x, y: f.pilot.y, angle, time: clock, bank: Math.abs(bank) });
+		while (wake[0] && clock - wake[0].time > lifetime) wake.shift();
+
+		// Wind carries each pair of wingtip vortices aft as the plane turns.
+		const first = wake[0];
+		if (first && first.time < clock && wake.some(p => p.bank > 0.15)) {
+			const tail = first.x - wind * (clock - first.time);
+			const vapor = c.createLinearGradient(tail - 6, 0, x - 6, 0);
+			for (const p of wake) {
+				const age = clock - p.time;
+				const offset = (p.x - wind * age - tail) / (x - tail);
+				vapor.addColorStop(Math.max(0, Math.min(1, offset)), 'rgba(220,250,255,' + p.bank * 0.76 * (1 - age / lifetime) + ')');
+			}
+			c.save();
+			c.lineJoin = 'round';
+			c.lineWidth = 1.7;
+			c.strokeStyle = vapor;
+			c.beginPath();
+			for (const side of [-15, 15]) {
+				for (const p of wake) {
+					const px = p.x - 6 - side * Math.sin(p.angle) - (clock - p.time) * wind;
+					const py = p.y + side * Math.cos(p.angle) - 6 * Math.sin(p.angle);
+					if (p === first) c.moveTo(px, py);
+					else c.lineTo(px, py);
+				}
+			}
+			c.stroke();
+			c.restore();
+		}
+		return { x, angle, thrust, exit, clock };
+	};
+};
+
+const pilot = function (c: Brush, f: Flight, art: Art, { x, angle, thrust, exit, clock }: PilotPose) {
 	const y = f.pilot.y;
 	if (f.loadout.wing) {
 		const wing = wingAt(f);
 		wing.x += exit;
-		sprite(c, art.planes[2], wing, 43, f.time, { angle: f.roll * 0.28, friendly: true });
+		sprite(c, art.planes[2], wing, 43, clock, { angle, thrust });
 	}
 	c.save();
 	c.translate(x, y);
-	c.rotate(f.roll * 0.26);
+	c.rotate(angle);
 	if (f.immunity > 0 && f.time * 9 % 1 < 0.5) c.globalAlpha = 0.51;
-	sprite(c, art.planes[0], { x: 0, y: 0 }, 69, f.time, { friendly: true });
-	if (f.gun > 0.064 && !f.shield) {
-		circle(c, 36, 4, 10, '#ffb3237a');
-		circle(c, 36, 4, 5, '#fff5c6');
+	sprite(c, art.planes[0], { x: 0, y: 0 }, 69, clock, { thrust });
+	if (f.gun > 0.055 && !f.shield && f.state === 'flying') {
+		const power = Math.min(1, (f.gun - 0.055) * 25);
+		c.translate(34, 2);
+		c.scale(power, power);
+		c.fillStyle = f.loadout.gun === 2 ? '#5cfcff' : '#ffd14e';
+		c.beginPath();
+		c.moveTo(-3, 0);
+		c.lineTo(5, -8);
+		c.lineTo(4, -2);
+		c.lineTo(22, 0);
+		c.lineTo(4, 2);
+		c.lineTo(5, 8);
+		c.fill();
+		circle(c, 2, 0, 3, '#fff');
 	}
 	c.restore();
 	if (f.shield) {
@@ -333,14 +406,20 @@ const radio = function (f: Flight, device: Device): Line | undefined {
 	return undefined;
 };
 
-const instruments = function (f: Flight, device: Device, notice: string | undefined) {
+interface Panel {
+	line: Line | undefined;
+	notice: string | undefined;
+	kit: HTMLCanvasElement;
+	speaker: HTMLCanvasElement;
+}
+
+const instruments = function (f: Flight, { notice, line, kit, speaker }: Panel) {
 	const m = missionAt(f.level);
-	const line = radio(f, device);
 	const boss = f.boss;
 	return html`<div class="gauges">
 		<div class="readout"><h3>${notice ?? digits(f.level + 1) + '   ' + m.name}</h3><b>${points(f.score)}</b></div>
 		<div class="readout">
-			<div class="face"></div>
+			${kit}
 			<div class="meters">
 				<div>Armor &nbsp; ${f.armor} / ${f.maxArmor}</div>
 				<meter min="0" max="1" value=${f.armor / f.maxArmor}></meter>
@@ -355,20 +434,21 @@ const instruments = function (f: Flight, device: Device, notice: string | undefi
 		<meter class=${boss ? 'danger' : ''} min="0" max="1" value=${boss ? boss.hp / boss.max : f.time / f.duration}></meter>
 	</div>
 	<div class="transmission">
-		${line ? html`<div class="face face-${line[0]}"></div>
+		${line ? html`${speaker}
 			<div><h3>${names[line[0]]}</h3>${line[1]}</div>`
 			: html`<h3>${boss ? m.boss + '   /   Phase ' + (boss.phase + 1) : m.boss + '   /   ' + Math.ceil(f.duration - f.time) + 's'}</h3>`}
 	</div>`;
 };
 
-const hud = function (c: Brush, f: Flight, art: Art, device: Device, notice: string | undefined) {
+const hud = function (c: Brush, f: Flight, art: Art, { notice, line, kit, speaker }: Panel) {
 	const mission = missionAt(f.level);
 	const shade = c.createLinearGradient(0, 0, 0, 70);
 	shade.addColorStop(0, '#061737d9');
 	shade.addColorStop(1, '#06173700');
 	c.fillStyle = shade;
 	c.fillRect(0, 0, 960, 70);
-	c.drawImage(art.crew, 0, 0, 318, 318, 12, 9, 42, 42);
+	c.drawImage(art.crew, 0, 0, 320, 320, 12, 9, 42, 42);
+	c.drawImage(kit, 12, 9, 42, 42);
 	caption(c, 'KIT', 63, 24, 17);
 	const segment = 147 / f.maxArmor;
 	for (let i = 0; i < f.maxArmor; i++) {
@@ -391,7 +471,6 @@ const hud = function (c: Brush, f: Flight, art: Art, device: Device, notice: str
 		circle(c, x, 24, 9, '#0c2347');
 		circle(c, x, 24, 6, f.rescued & 1 << i ? '#68ffd6' : '#a3bedb', f.rescued & 1 << i ? 0 : 1.4);
 	}
-	const line = radio(f, device);
 	if (line) {
 		const [person, words] = line;
 		c.font = '600 17px Barlow, sans-serif';
@@ -402,6 +481,7 @@ const hud = function (c: Brush, f: Flight, art: Art, device: Device, notice: str
 		c.fillStyle = '#081e3cf0';
 		c.fillRect(x, 477, width, 55);
 		c.drawImage(art.crew, person % 2 * 320, Math.floor(person / 2) * 320, 320, 320, x, 477, 55, 55);
+		c.drawImage(speaker, x, 477, 55, 55);
 		caption(c, names[person]?.toUpperCase() ?? '', x + 67, 497, 15, '#ffda6b');
 		c.font = '600 17px Barlow, sans-serif';
 		c.fillStyle = '#fff';
@@ -415,6 +495,9 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 	if (!c) throw new Error('Missing game canvas');
 	let particles: (Effect & { age: number })[] = [];
 	const tall = matchMedia('(max-aspect-ratio: 9/10)');
+	const kit = createPortrait();
+	const speaker = createPortrait();
+	const motion = flightMotion();
 	let shake = 0;
 	let elapsed = 0;
 	return function (f: Flight, dt: number, device: Device) {
@@ -434,6 +517,7 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 		c.save();
 		shake *= Math.exp(-10 * dt);
 		c.translate(shake * Math.sin(f.time * 93 + elapsed * 94), shake * Math.sin(f.time * 156 + elapsed * 78));
+		const pose = motion(c, f, elapsed);
 		hostiles(c, f, art);
 		let milestone: string | undefined;
 		let salvo: string | undefined;
@@ -482,12 +566,17 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 		// Keep the pods, pilot and catchable fire clear of explosions and gun trails.
 		if (f.state === 'flying') friendlyFire(c, f);
 		rescuePods(c, f, art);
-		if (f.state !== 'down') pilot(c, f, art, f.state === 'clear' ? 580 * elapsed ** 3 : 0);
+		if (f.state !== 'down') pilot(c, f, art, pose);
 		if (f.state === 'flying') incomingFire(c, f);
 		c.restore();
-		const notice = milestone ?? salvo;
-		if (tall.matches) render(instruments(f, device, notice), consolePanel);
-		else if (f.state === 'flying') hud(c, f, art, device, notice);
+		const line = radio(f, device);
+		kit.cue(line?.[0] === 0 ? line : undefined);
+		kit.advance(dt);
+		speaker.cue(line);
+		if (line) speaker.advance(dt);
+		const panel = { line, notice: milestone ?? salvo, kit: kit.face, speaker: speaker.face };
+		if (tall.matches) render(instruments(f, panel), consolePanel);
+		else if (f.state === 'flying') hud(c, f, art, panel);
 		if (f.immunity > 1.3 && !elapsed) {
 			c.fillStyle = 'rgba(255,65,39,' + (f.immunity - 1.3) * 0.79 + ')';
 			c.fillRect(0, 0, 960, 540);
