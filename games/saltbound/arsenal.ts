@@ -3,9 +3,9 @@ import { aimPoint, along, angle, approach, bearing, distance, forward, sectionAt
 import type { Frame, Input, Loadout, Mount, Position, Sim, Unit, Weapon } from './types';
 
 export const frames = {
-	light: { speed: 28, hp: 290, turn: 1.63, cool: 14 },
-	medium: { speed: 21, hp: 410, turn: 1.28, cool: 13 },
-	heavy: { speed: 16, hp: 560, turn: 1.02, cool: 12 },
+	light: { speed: 28, hp: 290, turn: 1.12, cool: 14 },
+	medium: { speed: 21, hp: 410, turn: .86, cool: 13 },
+	heavy: { speed: 16, hp: 560, turn: .65, cool: 12 },
 } satisfies Record<Frame, { speed: number; hp: number; turn: number; cool: number }>;
 
 // Damage per trigger cycle. Shotgun damage is split between pellets, missiles between tubes.
