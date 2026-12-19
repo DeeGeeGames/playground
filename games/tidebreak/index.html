@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+		<meta name="theme-color" content="#060f27">
+		<title>Tidebreak · DeeGee Games</title>
+		<link rel="icon" href="data:,">
+		<link rel="stylesheet" href="./style.css">
+	</head>
+	<body>
+		<main id="game">
+			<div id="frame" style="--cover: url(./cover.webp)">
+				<canvas width="640" height="360"></canvas>
+				<div id="hud"></div>
+				<div id="menu"></div>
+			</div>
+			<div id="touch"></div>
+			<div id="tools"></div>
+			<p id="error" hidden></p>
+		</main>
+		<script type="module" src="./main.ts"></script>
+	</body>
+</html>

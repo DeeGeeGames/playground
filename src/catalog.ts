@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Tidebreak',
+		thumbnail: './games/tidebreak/cover.webp',
+		thumbnailAlt: 'Breaker raises its armored fists in the spray of a sunset harbor.',
+		href: './games/tidebreak/',
+		description: 'Box giant mechs in the surf. Parry a rival and unload a crushing counter across six coastal arenas, or challenge a friend on the couch.',
+		controls: 'Gamepad · Keyboard · Mouse · Touch',
+		category: 'Arcade fighter',
+		status: 'Full game',
+	},
+	{
 		title: 'Sunbell Express',
 		thumbnail: './games/sunbell/art/0.webp',
 		thumbnailAlt: 'Pip, a flying squirrel in a blue postal cap, delivers a letter above the clouds.',
