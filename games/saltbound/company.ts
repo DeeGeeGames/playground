@@ -1,4 +1,10 @@
 import type { Planet, Sky } from './campaign';
+import {
+	advance, collectDues, estimate, ledger, newOperations, nextEvent, validOperations, wingReady,
+	type Operations, type Repair,
+} from './operations';
+import { validFireMode, validRack } from './systems';
+import { newExchange, recover, validExchange, type Exchange } from './trade';
 import type { Frame, Gun, Loadout, Sim } from './types';
 
 export const worlds: readonly Planet[] = ['brine', 'cinder', 'rime', 'verdant', 'umbra'];
@@ -86,6 +92,7 @@ export interface Posting {
 	credits: number;
 	scrap: number;
 	bonus: string;
+	shares: number;
 }
 export interface Company {
 	flag: string;
@@ -103,6 +110,8 @@ export interface Company {
 	crew: Record<Specialist, number | null>;
 	branches: Record<Planet, 'locked' | 'permit' | Station>;
 	complete: boolean;
+	operations?: Operations;
+	exchange?: Exchange;
 }
 export const found = function (flag = 'Northstar', trade = 'Salvage', frame: 'medium' | 'light' = 'medium'): Company {
 	return {
@@ -121,6 +130,8 @@ export const found = function (flag = 'Northstar', trade = 'Salvage', frame: 'me
 		crew: { ren: null, pip: null, moss: null },
 		branches: { brine: 'locked', cinder: 'locked', rime: 'locked', verdant: 'locked', umbra: 'locked' },
 		complete: false,
+		operations: newOperations(),
+		exchange: newExchange(),
 	};
 };
 export const companyName = function (c: Company) {
@@ -136,13 +147,21 @@ export const rank = function (c: Company) {
 	if (c.complete && worlds.every((p) => c.rescues[p] > 0)) return 'Fleet master';
 	return c.complete ? 'Lifeline' : stations(c) >= 4 ? 'Vanguard' : stations(c) >= 2 ? 'Pathfinder' : c.wins >= 1 ? 'Salvor' : 'Rookie';
 };
+const jumps = function (c: Company, dest: Planet) {
+	const delta = Math.abs(worlds.indexOf(c.planet) - worlds.indexOf(dest));
+	return Math.min(delta, worlds.length - delta);
+};
+export const travelDays = function (c: Company, dest: Planet) {
+	return dest === c.planet ? 0 : 1 + jumps(c, dest) * 2;
+};
 export const pricing = function (c: Company, dest: Planet) {
 	if (dest === c.planet || staffed(c, dest)) return 0;
-	const delta = Math.abs(worlds.indexOf(c.planet) - worlds.indexOf(dest));
-	const fare = Math.min(delta, worlds.length - delta) * 200 + 100;
+	const fare = jumps(c, dest) * 200 + 100;
 	return c.crew.moss === null ? fare : c.crew.moss >= 3 ? 0 : fare / 2;
 };
 export type Order =
+	| Repair
+	| { kind: 'wait' }
 	| { kind: 'jump'; to: Planet }
 	| { kind: 'kit' }
 	| { kind: 'recruit'; id: Specialist }
@@ -150,6 +169,10 @@ export type Order =
 	| { kind: 'branch'; station: Station };
 export const quote = function (c: Company, order: Order) {
 	switch (order.kind) {
+		case 'repair':
+			return estimate(c, order)?.amount ?? null;
+		case 'wait':
+			return nextEvent(c) ? 0 : null;
 		case 'kit':
 			return c.kit ? null : 1100;
 		case 'jump':
@@ -170,10 +193,24 @@ export const execute = function (c: Company, order: Order) {
 	if (amount === null || amount > c.credits) return false;
 	c.credits -= amount;
 	switch (order.kind) {
+		case 'repair': {
+			const job = estimate(c, order);
+			if (!job) throw new Error('Invalid work order');
+			const ops = ledger(c);
+			const rig = ops.rigs[order.frame];
+			rig.ready = ops.day + job.days;
+			rig.patch = order.patch;
+			ops.repairs += amount;
+			break;
+		}
+		case 'wait':
+			advance(c, nextEvent(c));
+			break;
 		case 'kit':
 			c.kit = true;
 			break;
 		case 'jump':
+			advance(c, travelDays(c, order.to));
 			c.planet = order.to;
 			c.jumps++;
 			break;
@@ -207,7 +244,7 @@ export const forecast = function (c: Company) {
 };
 export const operatorFit = function (c: Company): Loadout {
 	const ren = c.crew.ren;
-	return { ...c.fit, wingVeteran: ren !== null && ren >= 3, kit: c.kit };
+	return { ...c.fit, ally: wingReady(c), wingVeteran: ren !== null && ren >= 3, kit: c.kit };
 };
 export const premium = 500;
 export const deadline = 100;
@@ -222,9 +259,11 @@ export const settleJob = function (c: Company, offer: Posting, sim: Sim) {
 	const income = forecast(c);
 	const credits = offer.credits + income.credits + (earned ? premium : 0);
 	const scrap = offer.scrap + income.scrap;
-	c.credits += credits;
+	const withheld = collectDues(c, credits);
+	c.credits += credits - withheld;
 	c.scrap += scrap;
 	c.wins++;
+	const salvage = recover(c, offer, sim);
 	c.kills += sim.kills;
 	if (offer.job === 'charter') c.branches[c.planet] = 'permit';
 	if (offer.job === 'mayday') c.rescues[c.planet]++;
@@ -232,11 +271,11 @@ export const settleJob = function (c: Company, offer: Posting, sim: Sim) {
 	const promoted: Specialist[] = [];
 	for (const id of specialists) {
 		const count = c.crew[id];
-		if (count === null) continue;
+		if (count === null || (id === 'ren' && !sim.loadout.ally)) continue;
 		c.crew[id] = count + 1;
 		if (count === 2) promoted.push(id);
 	}
-	return { credits, scrap, earned, promoted, income };
+	return { credits, scrap, earned, promoted, income, withheld, salvage };
 };
 
 const natural = function (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number {
@@ -277,6 +316,9 @@ export const validCompany = function (v: unknown): v is Company {
 		Array.isArray(guns) &&
 		guns.length === 2 &&
 		guns.every(isGun) &&
+		validExchange(v['exchange'], guns) &&
+		validOperations(v['operations'], fleet, crew['ren'] !== null) &&
+		validFireMode(fit['fireMode']) && validRack(fit['rack']) &&
 		natural(armor, 3) &&
 		natural(power, 3) &&
 		natural(cooling, 3) &&

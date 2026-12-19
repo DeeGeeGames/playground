@@ -1,15 +1,17 @@
-import { advanceProjectiles, fireControl, frames, random, weapons } from './arsenal';
-import { aimPoint, along, angle, approach, bearing, clamp, distance, move } from './field';
+import { advanceProjectiles, createMount, fireControl, frames, random, weapons } from './arsenal';
+import { along, angle, approach, bearing, clamp, distance, move } from './field';
 import { profiles, think } from './tactics';
-import type { Input, Loadout, Mission, Mount, Point, Sim, Stage, Unit, Weapon } from './types';
+import { drive, designate, nextMode } from './systems';
+import type { Input, Loadout, Mission, Point, Sim, Stage, Unit } from './types';
 
 export { frames, weapons };
 
 export const idleInput = function (): Input {
 	return {
+		holdThrottle: false, lockArms: false,
 		throttle: 0, steer: 0, lookX: 0, lookY: 0, dx: 0, dy: 0, device: 'mouse',
 		brake: false, align: false, zoom: false, vent: false, primary: false, secondary: false,
-		missiles: false, command: false,
+		missiles: false, command: false, center: false, mark: false, group: false,
 	};
 };
 
@@ -52,10 +54,6 @@ const begin = function (sim: Sim, stage: Stage) {
 	spawn(sim);
 };
 
-const mount = function (weapon: Weapon): Mount {
-	return { weapon, ammo: weapons[weapon].ammo, cooldown: 0, warning: null };
-};
-
 export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 	const { start } = mission;
 	const stage = mission.stages[0];
@@ -63,12 +61,14 @@ export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 	const player = unitAt(0, loadout.frame, 'player', start, start.yaw,
 		Math.round(frames[loadout.frame].hp * (1 + loadout.armor * .12)));
 	const sim: Sim = {
-		mission, loadout, player, kitReady: !!loadout.kit, eye: { x: start.x, y: player.height * .78, z: start.z },
+		mission, loadout: { ...loadout }, player, kitReady: !!loadout.kit, eye: { x: start.x, y: player.height * .78, z: start.z },
 		units: [player], projectiles: [], events: [], time: 0, status: 'active', reason: '',
 		stage, index: 0, elapsed: 0, progress: 0, order: 'follow',
-		mounts: [mount(loadout.guns[0]), mount(loadout.guns[1]), mount('missiles')],
+		mounts: [createMount(loadout.guns[0]), createMount(loadout.guns[1]), createMount('missiles', loadout.rack)],
+		turnRate: 0, torsoYaw: start.yaw, torsoPitch: 0, sightYaw: start.yaw, sightPitch: 0, centering: false,
+		designated: null, markHeld: false, groupHeld: false, shutdown: false, nextArm: 0, chainDelay: 0,
 		throttle: 0, heat: 0, vent: 0, zoom: 0, gait: 0, target: null, section: 'core', lock: 0,
-		kills: 0, shots: 0, hits: 0, damage: 0, seed: 2743, nextId: 1, commandHeld: false, lastCall: -10, aligning: false,
+		kills: 0, shots: 0, hits: 0, damage: 0, gunnery: new Map(), stalledTime: 0, seed: 2743, nextId: 1, commandHeld: false, lastCall: -10, aligning: false,
 		guard: start, tower: null, pending: [], total: 0,
 	};
 	if (loadout.ally) {
@@ -81,48 +81,13 @@ export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 	return sim;
 };
 
-const drive = function (sim: Sim, input: Input, dt: number) {
-	const { player } = sim;
-	const frame = frames[sim.loadout.frame];
-	const legs = player.legs > 0 ? 1 : .52;
-	sim.zoom = approach(sim.zoom, input.zoom ? 1 : 0, dt * 6);
-	const fine = input.device === 'pad' && sim.target ? .63 : 1;
-	const scale = 1 / (1 + 1.6 * sim.zoom);
-	player.yaw = angle(player.yaw + (input.dx + input.lookX * dt * 2.6 * fine) * scale);
-	player.pitch = clamp(player.pitch + (input.dy + input.lookY * dt * 1.6 * fine) * scale, -.91, 1.05);
-	// A touch pilot needs the aiming thumb for the fire controls. Maintain an
-	// acquired sight while firing, releasing immediately on a manual drag.
-	if (input.device === 'touch' && sim.target && sim.target.hp > 0 &&
-		(input.primary || input.secondary || input.missiles) && !input.dx && !input.dy && !input.lookX && !input.lookY) {
-		const point = aimPoint(sim.target);
-		const follow = 1 - Math.exp(-8 * dt);
-		player.yaw = angle(player.yaw + angle(bearing(player, point) - player.yaw) * follow);
-		const elevation = Math.atan2(point.y - sim.eye.y, distance(player, point));
-		player.pitch = clamp(player.pitch + (elevation - player.pitch) * follow, -.91, 1.05);
-	}
-	if (input.align) sim.aligning = true;
-	if (Math.abs(input.steer) > .1) sim.aligning = false;
-	const delta = angle(player.yaw - player.hull);
-	const turn = frame.turn * legs * dt;
-	player.hull = angle(player.hull + (sim.aligning ? clamp(delta, -turn, turn) : input.steer * turn));
-	if (Math.abs(delta) <= turn) sim.aligning = false;
-	sim.throttle = input.brake ? 0 : clamp(sim.throttle + input.throttle * 1.27 * dt, -1, 1);
-	const cap = legs * frame.speed * (sim.throttle < 0 ? .58 : 1);
-	player.speed = approach(player.speed, cap * sim.throttle, frame.speed * dt * (input.brake ? 2.2 : 1.08));
-	const previous = { x: player.x, z: player.z };
-	move(sim, player, along(player, player.hull, player.speed * dt));
-	const pace = distance(previous, player);
-	// The drive indicator preserves the requested throttle, but the speedometer
-	// and sound follow the actual chassis when running into a wall.
-	if (pace < Math.abs(player.speed) * dt) player.speed = Math.sign(player.speed) * pace / dt;
-	const step = Math.floor(sim.gait / Math.PI);
-	sim.gait += Math.PI * pace / (player.height * .56);
-	if (Math.floor(sim.gait / Math.PI) !== step) sim.events.push({ kind: 'step' });
-	const sway = Math.sin(sim.gait) * .23;
-	sim.eye = { ...along(player, player.hull + Math.PI / 2, sway), y: player.height * .78 + .28 * Math.abs(Math.sin(sim.gait)) };
-};
-
 const orders = function (sim: Sim, input: Input) {
+	if (sim.designated && sim.designated.hp <= 0) sim.designated = null;
+	if (input.group && !sim.groupHeld) {
+		sim.loadout.fireMode = nextMode(sim.loadout.fireMode);
+		sim.chainDelay = 0;
+	}
+	sim.groupHeld = input.group;
 	if (input.command && !sim.commandHeld) {
 		const ally = sim.units.find(function (u) { return u.team === 'ally' && u.hp > 0; });
 		if (ally) {
@@ -170,11 +135,27 @@ const objectives = function (sim: Sim, dt: number) {
 	begin(sim, next);
 };
 
+const tow = function (sim: Sim, unit: Unit, dt: number) {
+	if (unit.kind === 'tower') return;
+	// The range tugs decelerate before reversing at each end of the lane.
+	const pace = profiles[unit.kind].speed;
+	if (!unit.waypoint || Math.abs(unit.waypoint.x - unit.x) < .5) {
+		unit.waypoint = { x: unit.x < 0 ? 99 : -99, z: unit.z };
+	}
+	const travel = unit.waypoint.x - unit.x;
+	const speed = Math.min(pace, Math.sqrt(60 * Math.abs(travel)));
+	unit.speed = approach(unit.speed, Math.sign(travel) * speed, 30 * dt);
+	unit.hull = Math.PI / 2;
+	unit.yaw = angle(unit.yaw + clamp(angle(bearing(unit, sim.player) - unit.yaw), -dt, dt));
+	move(sim, unit, along(unit, unit.hull, unit.speed * dt));
+};
+
 const tick = function (sim: Sim, input: Input, dt: number) {
 	sim.time += dt;
 	sim.elapsed += dt;
 	if (sim.pending.length) spawn(sim);
 	orders(sim, input);
+	if (sim.shutdown) sim.stalledTime += Math.min(sim.vent, dt);
 	drive(sim, input, dt);
 	for (const unit of sim.units) {
 		if (unit.hp <= 0) unit.dead += dt;
@@ -182,7 +163,13 @@ const tick = function (sim: Sim, input: Input, dt: number) {
 		unit.recoil = approach(unit.recoil, 0, dt * 5);
 	}
 	fireControl(sim, input, dt);
-	for (const unit of sim.units) if (!sim.mission.training && unit.hp > 0) think(sim, unit, dt);
+	if (input.mark && !sim.markHeld) designate(sim);
+	sim.markHeld = input.mark;
+	for (const unit of sim.units) {
+		if (unit.hp <= 0) continue;
+		if (!sim.mission.training) think(sim, unit, dt);
+		else if (sim.mission.crossing && unit.team === 'hostile') tow(sim, unit, dt);
+	}
 	advanceProjectiles(sim, dt);
 	objectives(sim, dt);
 };

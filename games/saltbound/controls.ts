@@ -95,6 +95,12 @@ export const controls = function (
 				KeyM: 'map',
 			};
 			const a = map[e.code];
+			if (!live() && (e.code === 'PageUp' || e.code === 'PageDown')) {
+				e.preventDefault();
+				const detail = root.querySelector('article');
+				if (detail) detail.scrollTop += (e.code === 'PageUp' ? -1 : 1) * detail.clientHeight * .8;
+				return;
+			}
 			if (a || live()) e.preventDefault();
 			if (e.repeat) return;
 			unlock();
@@ -283,6 +289,8 @@ export const controls = function (
 		};
 		const value: Input = {
 			device,
+			holdThrottle: !!settings.holdThrottle,
+			lockArms: !!settings.lockArms,
 			dx: dx * sensitivity,
 			dy: dy * vertical,
 			steer: clamp(k('KeyD') - k('KeyA') + axisPad(0) + x, -1, 1),
@@ -293,6 +301,9 @@ export const controls = function (
 			lookY: (-fine(axisPad(3)) + k('ArrowUp') - k('ArrowDown')) * vertical,
 			primary: btn(7) || !!(mouse & 1) || down('KeyJ') || touch.includes('primary'),
 			secondary: btn(6) || !!(mouse & 2) || down('KeyK') || touch.includes('secondary'),
+			center: btn(10) || down('KeyR') || touch.includes('center'),
+			mark: btn(11) || down('KeyE') || touch.includes('mark'),
+			group: btn(15) || down('KeyG') || touch.includes('group'),
 			align: btn(0) || down('KeyF') || touch.includes('align'),
 			vent: btn(2) || down('KeyV') || touch.includes('vent'),
 			missiles: btn(5) || !!(mouse & 4) || down('KeyQ') || touch.includes('missiles'),

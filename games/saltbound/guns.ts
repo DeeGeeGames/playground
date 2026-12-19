@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { createStack, ignition, lamp, type Stamp } from './rig-stack';
 import { coatings } from './rig-paint';
+import { angle } from './field';
 import type { Seat } from './suspension';
 import type { Gun, Livery, Sim } from './types';
 
@@ -125,21 +126,27 @@ export const createGuns = function (guns: readonly [Gun, Gun], seat: Seat, finis
 		socket.add(flare);
 		let lastTime = 0;
 		const aim = function (sim: Sim, recoil: number, aspectScale: number) {
+			const mount = i === 0 ? sim.mounts[0] : sim.mounts[1];
 			const travel = Math.sin(sim.gait) * Math.min(1, Math.abs(sim.player.speed) / 10);
-			const kick = gun === 'rotary' ? 2 : gun === 'laser' ? 1 : 6;
-			const pulse = recoil ** 3;
+			const kick = mount.weapon === 'rotary' ? 2 : mount.weapon === 'laser' ? 1 : 6;
+			const pulse = mount.beam ? .65 + .1 * Math.sin(sim.time * 50) : recoil ** 3;
 			const sway = travel * .55 + seat.x * .095;
 			const lift = travel * side * .55 - seat.y * .088 - seat.roll * side * 28;
 			socket.position.set((side * (43 + sim.zoom * 53) + sway) * Math.max(1, aspectScale),
 				(-19 + lift - sim.zoom * 41) / Math.min(1, aspectScale), 0);
-			socket.rotation.set(.036 + pulse * kick * .002, -seat.x * .0007, -seat.roll);
+			// The guns can lead the torso when slewing onto a target. Their
+			// cradle moves with the arm sight while the dash follows the seat.
+			const yaw = angle(sim.player.yaw - sim.torsoYaw);
+			const pitch = sim.player.pitch - sim.torsoPitch;
+			socket.rotation.set(.036 + pitch * .76 + pulse * kick * .002, -yaw * .8 - seat.x * .0007, -seat.roll, 'YXZ');
 			tube.position.z = recoil * kick;
-			if (gun === 'rotary') tube.rotation.z += Math.min(.08, sim.time - lastTime) * recoil * 11;
+			if (gun === 'rotary') tube.rotation.z += Math.min(.08, sim.time - lastTime) * mount.spin * 16;
 			lastTime = sim.time;
 			stack.flash.value = pulse * .38;
 			stack.wreck.value = (1 - (i === 0 ? sim.player.left : sim.player.right)) * .6;
-			stack.charge.value = sim.heat * .008;
-			flare.visible = recoil > .08;
+			stack.charge.value = Math.max(mount.spin * .62, sim.heat * .008);
+			flare.visible = pulse > .001;
+			flare.material.color.set(flareColor[mount.reserve ? 'laser' : gun]);
 			flare.position.set(0, 0, -103 + tube.position.z);
 			flare.scale.setScalar((gun === 'shotgun' ? 53 : 39) * (.7 + recoil * .3));
 			flare.material.rotation = sim.time * 3;

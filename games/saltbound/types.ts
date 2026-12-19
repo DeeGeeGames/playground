@@ -18,13 +18,17 @@ export interface Stage extends Point {
 }
 export interface Mission {
 	training?: boolean;
+	crossing?: boolean;
 	conditions?: 'stores' | 'heat' | 'frost' | 'roots' | 'storm';
 	size: number; // Half width, centered on (0, 0)
 	start: Point & { yaw: number };
 	buildings: readonly Building[];
 	stages: readonly Stage[];
 }
+export type FireMode = 'split' | 'linked' | 'chain';
 export interface Loadout {
+	fireMode?: FireMode;
+	rack?: 'seekers' | 'rockets';
 	frame: Frame;
 	livery?: Livery;
 	guns: readonly [Gun, Gun];
@@ -37,7 +41,10 @@ export interface Loadout {
 	difficulty: number;
 }
 export interface Input {
-	// Held axes, −1 to 1. Throttle *changes* the setting. Brake brings it to zero.
+	// By default the throttle axis changes the cruise setting. Hold uses
+	// the axis directly. The brake always wins over either drive mode.
+	holdThrottle: boolean;
+	lockArms: boolean;
 	throttle: number;
 	steer: number;
 	lookX: number;
@@ -48,6 +55,9 @@ export interface Input {
 	device: 'mouse' | 'pad' | 'touch';
 	brake: boolean;
 	align: boolean;
+	center: boolean;
+	mark: boolean;
+	group: boolean;
 	zoom: boolean;
 	vent: boolean;
 	primary: boolean;
@@ -64,7 +74,7 @@ export interface Unit extends Position {
 	height: number;
 	radius: number;
 	hull: number; // leg yaw
-	yaw: number; // torso yaw
+	yaw: number; // aim bearing
 	pitch: number;
 	speed: number; // m/s
 	hp: number;
@@ -86,7 +96,15 @@ export interface Mount {
 	weapon: Weapon;
 	ammo: number; // Infinity for laser
 	cooldown: number; // seconds
-	warning: 'RANGE' | 'BLOCKED' | null;
+	warning: 'RANGE' | 'BLOCKED' | 'TRAVERSE' | 'MIN RNG' | null;
+	spin: number;
+	reserve: boolean;
+	burn: number;
+	beam: { from: Position; to: Position } | null;
+	scored: boolean;
+	salvo: number;
+	salvoTarget: Unit | null;
+	rippleIn: number;
 }
 export interface Projectile extends Position {
 	id: number;
@@ -98,9 +116,10 @@ export interface Projectile extends Position {
 	vz: number;
 	life: number;
 	damage: number;
+	travel: number;
 }
 export type SimEvent =
-	| { kind: 'fire'; source: Unit; weapon: Weapon; from: Position; to: Position; mount: number }
+	| { kind: 'fire'; source: Unit; weapon: Weapon; from: Position; to: Position; mount: number; pellets?: readonly Position[] }
 	| { kind: 'impact'; at: Position; weapon: Weapon }
 	| { kind: 'hit'; unit: Unit; source: Unit; at: Position; damage: number; section: Section; broken: boolean }
 	| { kind: 'kill'; unit: Unit; source: Unit }
@@ -125,6 +144,18 @@ export interface Sim {
 	order: Order;
 	mounts: [Mount, Mount, Mount];
 	throttle: number; // −1 to 1
+	turnRate: number;
+	torsoYaw: number;
+	torsoPitch: number;
+	sightYaw: number; // requested bearing, before mechanical limits
+	sightPitch: number;
+	centering: boolean;
+	designated: Unit | null;
+	markHeld: boolean;
+	groupHeld: boolean;
+	shutdown: boolean;
+	nextArm: number;
+	chainDelay: number;
 	heat: number; // 0–100
 	vent: number; // seconds left
 	zoom: number; // 0–1 blend
@@ -136,6 +167,8 @@ export interface Sim {
 	shots: number;
 	hits: number;
 	damage: number; // dealt
+	gunnery: Map<Weapon, { shots: number; hits: number; damage: number }>;
+	stalledTime: number;
 	seed: number;
 	nextId: number;
 	commandHeld: boolean;

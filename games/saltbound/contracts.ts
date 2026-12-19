@@ -1,5 +1,6 @@
 import { buildSite, exit, objective, rng, wave, type Contract, type Operation, type Planet } from './campaign';
 import { deadline, ports, worlds, type Company, type Posting, type Work } from './company';
+import { rights, terms } from './trade';
 import type { Enemy, Stage } from './types';
 
 const licenses = {
@@ -419,11 +420,14 @@ export const posting = function (company: Company, job: Work): { offer: Posting;
 				: job === 'mayday'
 					? mayday(planet, company.rescues[planet])
 					: rotation(planet, job === 'strike', seed);
-	const [credits, scrap] =
+	const [base, scrap] =
 		job === 'rescue' ? [1250, 3] : job === 'strike' ? [2700, 6] : job === 'mayday' ? [3600, 8] : job === 'charter' ? [2100, 5] : [5000, 10];
 	const bonus = job === 'strike' ? 'Finish within ' + deadline + ' s' : job === 'rescue' ? 'Keep 75% core' : 'Keep both arms working';
+	const deal = terms(company);
+	const credits = base + deal.credits;
+	const shares = deal.shares + rights(job);
 	return {
-		offer: { job, serial: wins, planet, title: op[0], credits, scrap, bonus },
+		offer: { job, serial: wins, planet, title: op[0], credits, scrap, bonus, shares },
 		site: { ...buildSite(op, seed), planet, conditions: conditions[planet] },
 	};
 };

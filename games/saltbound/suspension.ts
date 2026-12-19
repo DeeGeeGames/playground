@@ -16,7 +16,7 @@ export const suspension = function (sim: Sim) {
 	const frame = frames[sim.loadout.frame];
 	const mass = player.height / 14;
 	const seat: Seat = { x: 0, y: 0, roll: 0 };
-	let yaw = player.yaw, pitch = player.pitch, hull = player.hull, speed = player.speed;
+	let yaw = sim.torsoYaw, pitch = sim.torsoPitch, hull = player.hull, speed = player.speed;
 	let x = 0, y = 0, roll = 0;
 	let vx = 0, vy = 0, spin = 0;
 	let descending = true;
@@ -25,11 +25,12 @@ export const suspension = function (sim: Sim) {
 		if (e.kind === 'step') {
 			vy += Math.min(1, Math.abs(player.speed) / 8) * 78 * mass;
 		} else if (e.kind === 'fire' && e.source === player) {
-			const kick = { rotary: 20, laser: 12, plasma: 82, railgun: 156, shotgun: 128, missiles: 90 }[e.weapon] / mass;
+			const rackKick = sim.loadout.rack === 'rockets' ? 46 : 90;
+			const kick = { rotary: 20, laser: 12, plasma: 82, railgun: 156, shotgun: 128, missiles: rackKick }[e.weapon] / mass;
 			vy -= kick;
 			spin -= kick * (e.mount === 0 ? -0.0009 : e.mount === 1 ? 0.0009 : 0);
 		} else if (e.kind === 'hit' && e.unit === player) {
-			const side = Math.sin(bearing(player, e.source) - player.yaw);
+			const side = Math.sin(bearing(player, e.source) - sim.torsoYaw);
 			const kick = Math.min(230, 60 + e.damage * 5) / mass;
 			vx -= kick * side;
 			vy += kick * 0.7;
@@ -47,14 +48,14 @@ export const suspension = function (sim: Sim) {
 		}
 		const { gait, time } = sim;
 		const pace = Math.min(1, Math.abs(player.speed) / frame.speed);
-		const twist = player.hull - player.yaw;
+		const twist = player.hull - sim.torsoYaw;
 		const stride = Math.sin(gait) * Math.sqrt(pace);
-		const turn = clamp(angle(player.yaw - yaw) / dt, -4, 4);
+		const turn = clamp(angle(sim.torsoYaw - yaw) / dt, -4, 4);
 		const steer = clamp(angle(player.hull - hull) / dt, -2, 2);
-		const tilt = clamp((player.pitch - pitch) / dt, -2, 2);
+		const tilt = clamp((sim.torsoPitch - pitch) / dt, -2, 2);
 		const surge = clamp((player.speed - speed) / (dt * frame.speed), -2.5, 2.5);
-		yaw = player.yaw;
-		pitch = player.pitch;
+		yaw = sim.torsoYaw;
+		pitch = sim.torsoPitch;
 		hull = player.hull;
 		speed = player.speed;
 

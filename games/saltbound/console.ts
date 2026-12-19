@@ -5,7 +5,7 @@ import { crew } from './campaign';
 import type { CompanyPage } from './company-console';
 
 export type Page = CompanyPage |
-	'title' | 'map' | 'brief' | 'bay' | 'settings' | 'guide' | 'battle' | 'pause' | 'choice' | 'report' | 'ending' | 'reset' | 'abort';
+	'title' | 'map' | 'brief' | 'bay' | 'settings' | 'guide' | 'battle' | 'pause' | 'choice' | 'report' | 'ending' | 'reset' | 'abort' | 'gunnery';
 export interface Row {
 	name: string;
 	run: (direction: number) => void;
@@ -100,6 +100,14 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 			);
 			const detailPanel = node.querySelector('article');
 			if (detailPanel && (focus !== undefined || page === 'guide')) detailPanel.scrollTop = 0;
+			const nav = node.querySelector('nav');
+			const active = nav?.querySelector('button.selected');
+			if (nav && active && nav.scrollHeight > nav.clientHeight) {
+				const frame = nav.getBoundingClientRect();
+				const button = active.getBoundingClientRect();
+				if (button.top < frame.top) nav.scrollTop -= frame.top - button.top;
+				else if (button.bottom > frame.bottom) nav.scrollTop += button.bottom - frame.bottom;
+			}
 		};
 		redraw = paint;
 		paint();
@@ -126,27 +134,35 @@ export const instructions = function (section: number, device: Input['device'], 
 	};
 	switch (section) {
 		case 0:
-			return html`<h3>Two independent bearings</h3><p>Set your speed and release. Your legs keep walking while you turn the cockpit. The white radar line shows your course.</p>
+			return html`<h3>Two independent bearings</h3><p>Cruise keeps your speed. Hold slows you on release. Watch the white radar line for leg direction. Align your legs to turn past the twist limit. Change throttle and arm aim in Settings.</p>
 			${line('Throttle / reverse', keys('Left stick ↑ ↓', 'W / S', 'Left pad ↑ ↓'))}
 			${line('Turn legs', keys('Left stick ← →', 'A / D', 'Left pad ← →'))}
 			${line('Aim torso', keys('Right stick', 'Mouse / arrows', 'Drag glass'))}
-			${line('Face aim', keys('A', 'F', 'Align'))}
+			${line('Legs to sight', keys('A', 'F', 'Align'))}
+			${line('Sight to legs', keys('Press LS', 'R', 'Face'))}
 			${line('Full stop', keys('B', 'Space', 'Stop'))}
 			${line('Tactical map', keys('View', 'M', 'Pause → map'))}
 			${line('Pause', keys('Menu', 'Esc / P', 'Ⅱ'))}`;
 		case 1:
-			return html`<h3>Fire control</h3><p>Hold aim for a gold missile lock. Each side of the sight warns if its arm is blocked by cover or out of range. A broken arm or empty magazine halves fire rate. Vent before shutdown.</p>
+			return html`<h3>Fire control</h3><p>Split fires each arm separately. In Linked, either trigger fires both arms. Chain staggers them. Vent early. At maximum heat the rig brakes and shuts down.</p>
 			${line('Left / right arm', keys('RT / LT', 'LMB / RMB  ·  J / K', 'I / II'))}
-			${line('Missile rack', keys('RB', 'Q / middle', 'Lock'))}
+			${line('Cycle mode', keys('D-pad →', 'G', 'Mode'))}
+			${line('Mark / clear contact', keys('Press RS', 'E', 'Mark'))}
+			${line('Shoulder rack', keys('RB', 'Q / middle', 'Lock'))}
 			${line('Scope', keys('Hold LB', 'Hold Shift', 'Hold zoom'))}
 			${line('Vent heat', keys('X', 'V', 'Vent'))}`;
 		case 2:
+			return html`<h3>Know your guns</h3>
+			<p>Hold the rotary to spin up. Track a laser burn for half a second. The railgun lands instantly. Close in for shotgun spread. Plasma detonates in a 24 m blast.</p>
+			<p>${device === 'mouse' ? 'Lead moving targets with the mint circles. The tick points to the firing arm. Mark a contact to keep the lead visible.' : 'Aim at a moving target to lead it automatically.'} A sheltered arm can hit cover. If both arms run dry, the left switches to a weak salvage laser.</p>
+			<p>For missiles, stay between 40 and 485 m. Hold the target in sight until the gold ring closes. Each rack releases three seekers. Swap to rockets for a close six-round spread. Aim the square brackets with your torso.</p>`;
+		case 3:
 			return html`<h3>Read the fight</h3><p>Gold marks your objective. Stop inside the ring for scans, holds and extraction. A red chevron marks a hostile contact. Bright white means it’s charging a shot. Break sight behind cover.</p>
-			<p>Hit the rear for 35% extra damage. Shoot legs to slow a rig, arms to cut its fire rate. Hit a broken section for 50% extra damage. Sever an arm on the flood engine to cut its missile feed.</p>`;
+			<p>Hit the rear for 35% extra damage. Shoot legs to slow a rig, arms to cut its fire rate. Your own broken arms cycle at half speed. Hit a broken section for 50% extra damage. Sever an arm on the flood engine to cut its missile feed.</p>`;
 		default:
-			if (company) return html`${person(2, 'Hire me at the crew office and I’ll fly your wing. Order me to hunt your target, guard my position or follow you.')}
+			if (company) return html`${person(2, 'Hire me at the crew office and I’ll fly your wing. Mark a contact and call Engage. I’ll stay on it while you cover me. Guard holds my ground. Follow brings me back.')}
 				${line('Cycle order', keys('Y', 'C', 'Wing'))}
-				<p>Each contract lists a bonus goal. Stations and crew add income on every win. Spend credits on the bridge and scrap in the rig bay. Repairs are free.</p>`;
+				<p>Choose pay or salvage rights under Terms. Collect wrecks at the Exchange. Every drop costs four days. Damage lasts until repaired. Maintenance offers a free patch if you’re short on credits. Watch payroll every 30 days.</p>`;
 			return html`${person(2, 'I fly your wing after the second job. Call a hunt and I’ll pick up your target. Call a guard and I’ll plant my feet. One more brings me back to you.')}
 			${line('Cycle order', keys('Y', 'C', 'Wing'))}
 			<p>Bring Ren home for one bonus scrap. Finish with over 60% core for another. Spend it in the rig bay. Repair and reload are free.</p>`;

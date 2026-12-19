@@ -52,7 +52,7 @@ const story = function([clinic = true, radio = true, docks = true]: readonly boo
 		['Low water', 'Saint Elmo Reach', 'amber', 0,
 			'Every winter we walk the salt bed, pulling wrecks for scrap. Today we found a little girl on a roof. The Authority just opened the gates, Bell. Clear a path for my boat.',
 			'Nine people aboard. The girl drew a map on my chart table. Six more roofs, all along the cable to Lock Nine.', [
-				objective('clear', 'Break the patrol', 0, 135, 'Moss   /   Bell, bring both arms to bear. Hold your sights steady for a missile lock.', wave(['tank',0,139],['light',32,92],['turret',-56,60])),
+				objective('clear', 'Break the patrol', 0, 135, 'Moss   /   Bell, bring both arms to bear. Use the shoulder rack when you have a clear shot.', wave(['tank',0,139],['light',32,92],['turret',-56,60])),
 				objective('scan', 'Scan the distress beacon', 0, 5, 'Moss   /   Got a pulse on the salvage band. Walk into the gold ring and stay there.'),
 				exit(42,-125,'Moss   /   I count nine survivors. Make for the pickup light.'),
 			]],
@@ -218,9 +218,26 @@ export const drill = function() {
 		'No live return fire. Try every frame and weapon in the rig bay. Start by turning your torso toward the first marker, then align your legs and walk to it.',
 		'Steering, weapons and recovery checked. You’re cleared for the flats.',[
 			objective('scan','Park inside the ring',-52,136,'Pip   /   Aim at the gold diamond. Align your legs. Ease forward, then brake inside the ring.'),
-			objective('clear','Destroy the targets',0,0,'Pip   /   Hold your sights on one target until the ring closes. Launch missiles or use either gun.',
+			objective('clear','Destroy the targets',0,0,'Pip   /   Follow the arm sight. Hold for a seeker lock or put your rocket brackets on the target.',
 				wave(['light',-31,65],['tank',16,36],['heavy',58,-40])),
 			exit(95,-95,'Pip   /   Find the last marker on your radar. Drive into the ring and stop.'),
 		]],31);
 	return {...range, training:true};
+};
+
+// An open shipping lane keeps the crossing runs visible from the start line.
+// Pilots can also close the gap to bring short-range fits into play.
+export const rangeCourse = function (): Contract {
+	const course = buildSite(['Crosscurrent', 'Tug trials', 'amber', 2,
+		'Three runs against remote hulls. Start with a pair of skiffs, pick off the high tow, then dismantle the armored barge. Move closer for short-range weapons. Review each gun’s hits and damage after the run.',
+		'Range clear. Try changing one arm or the shoulder rack and run it again.',
+		[
+			objective('clear', 'Catch the crossers', 0, 128, 'Ren   /   Watch the skiffs change direction. Lead the hull, then follow through.',
+				wave(['tank', -60, 148], ['tank', 67, 98])),
+			objective('clear', 'Clear the high tow', 0, 12, 'Ren   /   A seeker needs a steady sight. A rocket pod goes where your torso points.',
+				wave(['drone', 68, 22], ['light', -52, -36])),
+			objective('clear', 'Strip the barge', 0, -128, 'Pip   /   Test your cooling loop. Keep the beam on one section and watch the heat.',
+				wave(['boss', 0, -128])),
+		]], 317);
+	return { ...course, training: true, crossing: true, buildings: course.buildings.filter((b) => Math.abs(b.x) > 150) };
 };

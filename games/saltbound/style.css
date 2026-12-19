@@ -673,6 +673,7 @@ em {
 	}
 }
 @media (min-aspect-ratio: 4/5) and (max-aspect-ratio: 3/2) {
+	#touch .guns, #touch .alt { width: min(12.5vw, 15vh, 116px); }
 	#stick {
 		width: 18vw;
 	}
@@ -875,3 +876,84 @@ em {
 	[data-page='shipyard'] article { padding: .6em; }
 	[data-page='shipyard'] .funds { margin-bottom: .3em; }
 }
+
+/* Keep the center of the canopy clear for tracking targets. */
+.center, .mark, .group { bottom: 36%; }
+.center { left: max(17%, 29vh); }
+.mark { right: max(12%, 17vh); }
+.group { left: 3%; bottom: 52%; }
+[data-wing='solo'] .group { bottom: 36%; }
+@media (max-aspect-ratio: 3/2) {
+	#touch :is(.order,.group,.center,.mark,.zoom,.vent,.salvo,.brake,.align) { width: min(10vw, 12vh); font-size: min(2.7vw, 3.15vh); }
+	.center, .mark { bottom: 43%; }
+	.center { left: 22vw; }
+	.mark { right: 15vw; }
+	.group { bottom: 56%; }
+	[data-wing='solo'] .group { bottom: 43%; }
+}
+@media (max-aspect-ratio: 4/5) {
+	.center, .mark, .order, .vent, [data-wing='solo'] .group { bottom: 40%; }
+	.center { left: 18vw; }
+	.mark { right: 18vw; }
+	.group { bottom: 49%; }
+}
+@media (aspect-ratio > 3/2) and (max-height: 340px) {
+	#stick { width: 24vh; }
+	#touch .guns, #touch .alt { width: 15vh; }
+}
+
+/* Long company names and the extended rig controls share the same bounded
+   list. Reserve the heading and footer, scrolling only the choices. */
+aside {
+	display: flex;
+	flex-direction: column;
+	max-height: 85vh;
+}
+nav {
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: #77e6db66 transparent;
+}
+nav, nav * { touch-action: pan-y; }
+[data-page='bridge'] nav { font-size: .87em; }
+[data-page='settings'] nav { font-size: .87em; gap: .22em; }
+[data-page='bay'] nav { font-size: .89em; }
+.plate small { display: block; color: var(--mint); margin-top: .6em; }
+@media (max-height: 530px) and (orientation: landscape) {
+	[data-page='bridge'] nav { font-size: .85em; }
+	[data-page='bridge'] button { min-height: 1.72em; padding-block: .26em; }
+	[data-page='bay'] nav { font-size: .88em; gap: .23em; }
+}
+@media (max-aspect-ratio: 4/5) {
+	aside { max-height: 74vh; }
+	[data-page='bridge'] nav { font-size: 1em; }
+	[data-page='bay'] .body { margin-top: 0; }
+	[data-page='bay'] aside { max-height: 44vh; }
+	[data-page='bay'] nav { font-size: .95em; gap: .2em; }
+	[data-page='bay'] h2 { font-size: 2em; margin-bottom: .25em; }
+	[data-page='bay'] .plate { bottom: auto; }
+	[data-page='bay'] button { min-height: 1.85em; padding-block: .3em; }
+}
+@media (max-aspect-ratio: 4/5) and (max-height: 700px) {
+	[data-page='bay'] #world { height: 27%; }
+	[data-page='bay'] .plate { top: 28%; font-size: .78em; }
+	[data-page='bay'] aside { max-height: 49vh; }
+	[data-page='bay'] nav { font-size: .85em; }
+	[data-page='bay'] h2 { font-size: 1.65em; }
+}
+@media (max-height: 340px) and (orientation: landscape) {
+	[data-page='bridge'] nav, [data-page='bay'] nav { font-size: .81em; }
+}
+.results {
+	display: grid;
+	grid-template-columns: 1.3fr 1fr .8fr 1fr;
+	text-align: right;
+	text-transform: uppercase;
+	font: 700 1.08em Condensed, sans-serif;
+	margin: .85em 0;
+}
+.results > * { padding: .34em .23em; }
+.results > :nth-child(4n + 1) { text-align: left; }
+.results > :nth-child(4n) { color: var(--mint); }
+.results b { background: #224056; color: var(--paper); }
+.results span { border-bottom: 1px solid #9fb4b837; }

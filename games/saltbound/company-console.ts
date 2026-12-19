@@ -22,6 +22,7 @@ import {
 	stationPrice,
 	stations,
 	trades,
+	travelDays,
 	worlds,
 	type Company,
 	type Order,
@@ -31,9 +32,15 @@ import {
 } from './company';
 import { posting } from './contracts';
 import { frames } from './arsenal';
+import {
+	billFor, dropDays, estimate, grounded, ledger, nextEvent, upkeep, wage,
+} from './operations';
+import { formatShares, terms } from './trade';
+import { createExchangeConsole, type ExchangePage } from './trade-console';
+import { maintenance, status } from './maintenance';
 import type { Livery } from './types';
 
-export type CompanyPage =
+export type CompanyPage = ExchangePage | 'maintenance' | 'accounts' |
 	'register' | 'bridge' | 'routes' | 'crew' | 'board' | 'shipyard' | 'stations' | 'purchase' | 'jump' | 'registry' | 'retire' | 'lantern';
 const kind = { charter: 'Local charter', rescue: 'Rescue', strike: 'Heavy strike', mayday: 'Mayday', finale: 'Final crossing' };
 const risk = { charter: 'Standard', rescue: 'Low', strike: 'High', mayday: 'Extreme', finale: 'Extreme' };
@@ -60,7 +67,7 @@ const benefits = function (id: Specialist, count: number | null) {
 	const experienced = count !== null && count >= 3;
 	const active = {
 		moss: experienced ? 'All jumps are free' : 'Half-price jumps',
-		pip: experienced ? '+2 scrap per win' : '+1 scrap per win',
+		pip: experienced ? '+2 scrap · 35% less shop time' : '+1 scrap · 20% less shop time',
 		ren: experienced ? '370 HP wing · 35 damage' : '285 HP wing · 28 damage',
 	};
 	return active[id];
@@ -68,18 +75,41 @@ const benefits = function (id: Specialist, count: number | null) {
 const lights = function (c: Company, current: Planet) {
 	return html`<div class="lights">${worlds.map((p) => html`<b class=${(staffed(c, p) ? 'built ' : '') + (p === current ? 'here' : '')}>${ports[p].name}</b>`)}</div>`;
 };
-export const jobLine = function (offer: Posting) {
-	return html`${line('Contract', cr(offer.credits) + '  /  ' + offer.scrap + ' scrap')}${line(offer.bonus, '+' + cr(premium))}`;
+export const jobLine = function (offer: Posting, company: Company) {
+	return html`${line(terms(company).name + ' terms', cr(offer.credits) + '  /  ' + offer.scrap + ' scrap')}
+		${line('Salvage rights', formatShares(offer.shares))}${line(offer.bonus, '+' + cr(premium))}`;
+};
+const wing = function (c: Company) {
+	const ops = ledger(c);
+	if (ops.renReady) return 'Medical · Day ' + ops.renReady;
+	return ops.reserve ? 'Reserve' : 'On duty';
+};
+export const dropLine = function (c: Company) {
+	const cost = billFor(c, dropDays);
+	return html`${line(names[c.fit.frame] + '   /   ' + status(c), dropDays + ' days')}
+		${c.crew.ren !== null ? line('Ren', wing(c)) : ''}
+		${cost ? line('Upkeep due on drop', cr(cost)) : ''}`;
+};
+export const recoveryLine = function (c: Company, withheld = 0) {
+	const ops = ledger(c);
+	const quote = estimate(c, { kind: 'repair', frame: c.fit.frame, patch: false });
+	return html`${line('Day ' + ops.day + '   /   ' + names[c.fit.frame], status(c))}
+		${quote ? line('Repair estimate', cr(quote.amount) + '   /   ' + quote.days + 'd') : ''}
+		${ops.renReady ? line('Ren', wing(c)) : ''}
+		${ops.lastPaid ? line('Upkeep paid on drop', cr(ops.lastPaid)) : ''}
+		${withheld ? line('Back pay withheld', cr(withheld)) : ''}
+		${ops.arrears ? line('Still owed', cr(ops.arrears)) : ''}`;
 };
 const balance = function (c: Company) {
-	return html`<div class="funds"><span>${cr(c.credits)}</span><span>${c.scrap} scrap</span><span>${stations(c)} / 5 links</span></div>`;
+	return html`<div class="funds"><span>${cr(c.credits)}</span><span>${c.scrap} scrap</span>
+		<span>${stations(c)} / 5 links</span><span>Day ${ledger(c).day}</span></div>`;
 };
-interface Bridge {
+export interface Bridge {
 	profile: Profile;
 	persist(): void;
 	go(page: Page): void;
 	brief(site: Contract, offer: Posting): void;
-	refresh(): void;
+	refresh(focus?: number): void;
 	feedback(cue: 'jump' | 'confirm' | 'objective' | 'back'): void;
 }
 interface Pending {
@@ -90,6 +120,7 @@ interface Pending {
 }
 export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bridge) {
 	const orbit = createOrbit(canvas);
+	const exchange = createExchangeConsole(ui);
 	let draft = found();
 	let pending: Pending | undefined;
 	let elapsed = 0;
@@ -120,7 +151,12 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 			selections.clear();
 			return 0;
 		}
-		if (from === 'bridge' || to === 'purchase' || (from === 'board' && to === 'brief') || (from === 'shipyard' && to === 'bay')) {
+		if (
+			from === 'bridge' ||
+			(to === 'purchase' && from !== 'maintenance') ||
+			(from === 'board' && (to === 'brief' || to === 'deal')) ||
+			(from === 'shipyard' && to === 'bay')
+		) {
 			selections.set(from, index);
 		}
 		const saved = selections.get(to);
@@ -159,6 +195,8 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 		const here = c.planet;
 		const port = ports[here];
 		const income = forecast(c);
+		const ops = ledger(c);
+		const bill = upkeep(c);
 		const tag = port.name + '   /   ' + rank(c);
 		const ribbon = balance(c);
 		const footer = companyName(c);
@@ -168,6 +206,10 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 			ui.brief(work.site, work.offer);
 		};
 		switch (page) {
+			case 'exchange':
+			case 'deal':
+			case 'salvage':
+				return exchange.display(c, page, selection, dock);
 			case 'register': {
 				const dial = function (name: string, value: string, list: string[], change: (v: string) => void): Row {
 					return {
@@ -221,11 +263,13 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 			}
 			case 'bridge': {
 				const head = [
-					['Contract board', nextTask(c)],
+					['Contract board', grounded(c) ? 'Your rig is grounded. Visit Maintenance to finish repairs or switch to another rig.' : nextTask(c)],
 					['Star chart', 'Preview local conditions and travel costs. Jump back to your stations for free.'],
 					['Crew office', 'Hire a wing pilot, rigger or navigator. Each earns a promotion after three wins on your crew.'],
 					['Fleet yard', 'Commission rigs, set fleet colors or buy an emergency repair kit. Your upgrades carry over.'],
 					['Rig bay', 'Spend scrap to improve armor, power and cooling. Arm both hardpoints before you drop.'],
+					['Maintenance', 'Order repairs, finish work or check payroll. ' + cr(bill.amount) + ' due on day ' + bill.due + '.'],
+					['Exchange', 'Buy and sell arms. Use salvage shares to recover weapons or scrap from battlefield wrecks.'],
 					['Stations', nextTask(c)],
 					['Company log', 'Review your record, crew and station income.'],
 					['Main menu', 'Your company is saved after each change.'],
@@ -241,6 +285,8 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 						link('Crew', 'crew', specialists.filter((id) => c.crew[id] !== null).length + ' / 3'),
 						link('Fleet yard', 'shipyard', c.fleet.length + ' / 3'),
 						link('Rig bay', 'bay', names[c.fit.frame]),
+						link('Maintenance', 'maintenance', status(c)),
+						link('Exchange', 'exchange', formatShares(c.exchange?.shares ?? 0)),
 						link('Stations', 'stations', staffed(c, here) ? 'Online' : c.branches[here] === 'permit' ? 'Build' : 'Locked'),
 						link('Company log', 'registry'),
 						link('Main menu', 'title'),
@@ -257,7 +303,7 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 					rows: [
 						...worlds.map((p) => ({
 							name: ports[p].name,
-							value: p === here ? 'In orbit' : pricing(c, p) ? cr(pricing(c, p)) : 'Free',
+							value: p === here ? 'In orbit' : travelDays(c, p) + 'd   /   ' + (pricing(c, p) ? cr(pricing(c, p)) : 'Free'),
 							run() {
 								if (p === here) ui.go('board');
 								else
@@ -272,7 +318,8 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 						back,
 					],
 					detail: html`<h3>${preview.name}   /   ${siteName(c, dest)}</h3><p>${preview.history}</p>
-						${line(preview.season, preview.effect)}`,
+						${line(preview.season, preview.effect)}
+						${line(preview.employer, 'Standing ' + (c.exchange?.standing[dest] ?? 0) + ' / 5')}`,
 				};
 			}
 			case 'board': {
@@ -290,13 +337,14 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 								office(job);
 							},
 						})),
+						link('Terms', 'deal', terms(c).name),
 						back,
 					],
 					detail: selected
 						? html`<h3>${site.title}   /   ${risk[selected]}</h3>
-						${line(port.employer, offer.scrap + ' scrap')}${line(offer.bonus, '+' + cr(premium))}
+						${line(port.employer, offer.scrap + ' scrap   /   ' + formatShares(offer.shares))}${line(offer.bonus, '+' + cr(premium))}
 						<p>${selected === 'charter' ? 'Earn a station permit here.' : selected === 'finale' ? 'Open the Lantern Line.' : selected === 'mayday' ? (c.rescues[here] ? 'Fleet colors earned. Reinforcements inbound.' : 'Earn ' + port.name + ' fleet colors.') : site.stages.map((s) => s.kind).join('  ·  ')}</p>`
-						: html`<h3>${port.port}</h3><p>Contracts cost nothing to launch. Your crew repairs and reloads after every drop.</p>`,
+						: html`<h3>${port.port}</h3><p>Set contract terms to trade pay for salvage rights. Every drop takes four days. Battle damage stays with the rig.</p>`,
 				};
 			}
 			case 'crew': {
@@ -311,16 +359,21 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 							const spec = staff[member];
 							return {
 								name: crew[spec.id] ?? spec.role,
-								value: c.crew[member] === null ? cr(spec.price) : 'On board',
+								value: c.crew[member] === null ? cr(spec.price) : member === 'ren' ? wing(c) : 'On board',
+								dial: member === 'ren' && c.crew.ren !== null && !ops.renReady,
 								run() {
 									if (c.crew[member] !== null) {
+										if (member === 'ren' && !ops.renReady) {
+											ops.reserve = !ops.reserve;
+											ui.persist();
+										}
 										ui.refresh();
 										return;
 									}
 									review(
 										{ kind: 'recruit', id: member },
 										'Hire ' + crew[spec.id],
-										spec.role + '   /   ' + benefits(member, 0) + '. One signing fee covers every voyage.',
+										spec.role + '   /   ' + benefits(member, 0) + '. Wages add ' + cr(wage) + ' every 30 days.',
 										'crew'
 									);
 								},
@@ -329,7 +382,9 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 						back,
 					],
 					detail: html`${person(mate.id, mate.line)}${line(mate.role, benefits(id, jobs))}
-						${(jobs ?? 0) < 3 ? line('Veteran   ' + (jobs ?? 0) + '/3', benefits(id, 3)) : line('Veteran', jobs + ' wins')}`,
+						${(jobs ?? 0) < 3 ? line('Veteran   ' + (jobs ?? 0) + '/3', benefits(id, 3)) : line('Veteran', jobs + ' wins')}
+						${line('Wages per 30 days', cr(wage))}
+						${id === 'ren' ? html`<p>Send Ren out to earn wins or hold her in reserve. Ejection means nine days in medical.</p>` : ''}`,
 				};
 			}
 			case 'shipyard': {
@@ -361,7 +416,7 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 											Math.round(frames[f].speed * 3.6) +
 											' km/h. Make this ' +
 											f +
-											' rig active. Your weapons and upgrades carry over.',
+											' rig active. Berth costs rise by 140 CR every 30 days.',
 										'shipyard'
 									);
 							},
@@ -423,7 +478,7 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 											station +
 											'. Earn ' +
 											(station === 'freight' ? '250 CR' : '1 scrap') +
-											' on every future win. Return jumps are free.',
+											' on every future win. Rent is 80 CR every 30 days. Return jumps are free.',
 										'stations'
 									);
 								},
@@ -435,10 +490,30 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 					detail: html`<h3>${port.name}   /   ${siteName(c, here)}</h3><p>${current === 'locked' ? nextTask(c) : 'Every victory pays each station, wherever you fly. Choose freight for 250 CR or salvage for 1 scrap.'}</p>${lights(c, here)}`,
 				};
 			}
+			case 'maintenance':
+				return maintenance(c, ui, review, dock);
+			case 'accounts': {
+				const shop = link('Maintenance', 'maintenance');
+				return {
+					...dock,
+					title: 'Accounts',
+					rows: [shop, link('Crew', 'crew'), link('Fleet yard', 'shipyard'), back],
+					back() { ui.go('maintenance'); },
+					detail: html`<h3>Next bill   /   Day ${bill.due}</h3>
+						${line('Ship and rig berths', cr(bill.berth))}${line('Crew wages', cr(bill.wages))}
+						${line('Station rent', cr(bill.rent))}${line('Total every 30 days', cr(bill.amount))}
+						<p>Unpaid upkeep carries over. At most half of each victory payout goes to clearing arrears.</p>
+						${line('Arrears', cr(ops.arrears))}${line('Upkeep paid to date', cr(ops.paid))}
+						${line('Repairs to date', cr(ops.repairs))}`,
+				};
+			}
 			case 'purchase': {
 				if (!pending) throw new Error('Missing company order');
 				const { order, title, body, previous } = pending;
 				const amount = quote(c, order);
+				const days = order.kind === 'jump' ? travelDays(c, order.to) : order.kind === 'wait' ? nextEvent(c) : 0;
+				const cost = billFor(c, days);
+				const rest = c.credits - (amount ?? 0);
 				const cancel = function () {
 					ui.go(previous);
 				};
@@ -471,7 +546,10 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 					rows,
 					back: cancel,
 					detail: html`<h3>Dispatch   /   ${port.port}</h3><p>${body}</p>
-						${amount !== null && amount > c.credits ? line('Shortfall', cr(amount - c.credits)) : line('Balance after', cr(c.credits - (amount ?? 0)))}`,
+						${order.kind === 'jump' ? line('Arrival', 'Day ' + (ops.day + days)) : ''}
+						${cost ? line('Upkeep due', cr(cost)) : ''}
+						${rest < 0 ? line('Shortfall', cr(-rest)) : rest >= cost ? line('Balance after', cr(rest - cost)) : ''}
+						${rest >= 0 && rest < cost ? line('New arrears', cr(cost - rest)) : ''}`,
 				};
 			}
 			case 'jump':
@@ -489,7 +567,7 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 							'Maydays answered',
 							worlds.reduce((n, p) => n + c.rescues[p], 0)
 						)}${line('Bonus per win', cr(income.credits) + ' / ' + income.scrap + ' scrap')}
-						<p>First win unlocks the railgun. Third win unlocks plasma. Hire crew for permanent benefits. Three wins earn each hire a promotion.</p>
+						<p>Buy arms at the Exchange or recover them from wrecks. Three wins on duty earn each hire a promotion.</p>
 						${lights(c, here)}`,
 				};
 			}
