@@ -6,15 +6,29 @@ import { drawSky } from './sky';
 import type { Device } from './input';
 
 type Brush = CanvasRenderingContext2D;
-type Frame = [number, number, number, number];
-export const fleet: Frame[] = [
-	[45, 92, 412, 235], [626, 7, 292, 351], [1060, 120, 430, 189],
-	[46, 429, 405, 200], [534, 402, 462, 245], [1080, 375, 396, 295],
-	[96, 710, 304, 276], [495, 731, 501, 233], [1039, 730, 468, 215],
+// All coordinates are in sheet pixels, with the flame roots just inside the metal.
+interface Sprite {
+	frame: [left: number, top: number, width: number, height: number];
+	nozzles: [x: number, y: number, radius: number][];
+}
+const fleet: Sprite[] = [
+	{ frame: [112, 115, 276, 129], nozzles: [[333, 159, 9], [339, 192, 9]] },
+	{ frame: [626, 7, 292, 351], nozzles: [] },
+	{ frame: [1194, 138, 172, 75], nozzles: [[1360, 180, 8]] },
+	{ frame: [46, 429, 405, 200], nozzles: [[434, 528, 16]] },
+	{ frame: [534, 402, 462, 245], nozzles: [[971, 534, 18]] },
+	{ frame: [1080, 375, 396, 295], nozzles: [[1461, 526, 15]] },
+	{ frame: [96, 710, 304, 276], nozzles: [] },
+	{ frame: [495, 731, 501, 233], nozzles: [[981, 851, 23]] },
+	{ frame: [1039, 730, 468, 215], nozzles: [[1494, 847, 23]] },
 ];
-export const guardians: Frame[] = [
-	[19, 6, 704, 314], [760, 5, 773, 318], [8, 324, 719, 324],
-	[760, 334, 772, 302], [7, 657, 722, 355], [743, 640, 788, 383],
+export const guardians: Sprite[] = [
+	{ frame: [19, 6, 704, 314], nozzles: [[708, 161, 16], [708, 216, 16]] },
+	{ frame: [760, 5, 773, 318], nozzles: [[1520, 180, 10], [1520, 220, 10]] },
+	{ frame: [8, 324, 719, 324], nozzles: [[715, 475, 19], [715, 527, 17]] },
+	{ frame: [760, 334, 772, 303], nozzles: [] },
+	{ frame: [7, 657, 739, 355], nozzles: [[667, 824, 12], [667, 864, 12]] },
+	{ frame: [750, 637, 800, 386], nozzles: [[1538, 820, 11], [1538, 865, 11]] },
 ];
 
 const load = async function (name: string) {
@@ -23,9 +37,9 @@ const load = async function (name: string) {
 	await img.decode();
 	return img;
 };
-const atlas = async function (name: string, frames: Frame[]) {
+const atlas = async function (name: string, frames: Sprite[]) {
 	const source = await load(name);
-	return frames.map(function (frame) {
+	return frames.map(function ({ frame, nozzles }) {
 		const tile = document.createElement('canvas');
 		tile.width = frame[2];
 		tile.height = frame[3];
@@ -41,7 +55,12 @@ const atlas = async function (name: string, frames: Frame[]) {
 		white.globalCompositeOperation = 'source-atop';
 		white.fillStyle = '#fff1c5';
 		white.fillRect(0, 0, flash.width, flash.height);
-		return { tile, flash };
+		const engines = nozzles.map(([x, y, radius]) => ({
+			x: x - frame[0] - tile.width / 2,
+			y: y - frame[1] - tile.height / 2,
+			radius,
+		}));
+		return { tile, flash, engines };
 	});
 };
 export const loadArt = async function () {
@@ -66,30 +85,43 @@ const circle = function (c: Brush, x: number, y: number, r: number, ink: string,
 	else { c.fillStyle = ink; c.fill(); }
 };
 
-const jet = function (c: Brush, x: number, y: number, size: number, time: number, enemy: boolean) {
+const jet = function (c: Brush, x: number, y: number, size: number, radius: number, time: number, friendly: boolean) {
 	c.save();
 	c.translate(x, y);
-	c.scale((enemy ? -1 : 1) * (1 + 0.16 * Math.sin(time * 68)), 1);
-	const trail = c.createLinearGradient(-size, 0, 0, 0);
+	c.scale(-size * (1 + 0.12 * Math.sin(time * 68)), radius);
+	const trail = c.createLinearGradient(-1, 0, 0, 0);
 	trail.addColorStop(0, '#ffffff00');
-	trail.addColorStop(0.67, enemy ? '#ff327fac' : '#49daffbb');
+	trail.addColorStop(0.7, friendly ? '#49daffbb' : '#ff327fac');
 	trail.addColorStop(1, '#fff');
 	c.fillStyle = trail;
 	c.beginPath();
-	c.moveTo(0, -size * 0.095);
-	c.lineTo(-size, 0);
-	c.lineTo(0, size * 0.095);
+	c.moveTo(0, -1);
+	c.bezierCurveTo(-0.3, -1.5, -0.55, -0.35, -1, 0);
+	c.bezierCurveTo(-0.55, 0.35, -0.3, 1.5, 0, 1);
+	c.fill();
+	c.fillStyle = '#ffffffc0';
+	c.beginPath();
+	c.moveTo(0, -0.6);
+	c.lineTo(-0.43, 0);
+	c.lineTo(0, 0.6);
 	c.fill();
 	c.restore();
 };
 
-const sprite = function (c: Brush, tile: Art['planes'][number] | undefined, point: Point, width: number, angle = 0, flip = false, flash = false) {
+interface Pose { angle?: number; friendly?: boolean; flash?: boolean }
+const sprite = function (c: Brush, tile: Art['planes'][number] | undefined, point: Point, width: number, time: number,
+	{ angle = 0, friendly = false, flash = false }: Pose = {}) {
 	if (!tile) return;
-	const height = width * tile.tile.height / tile.tile.width;
+	const scale = width / tile.tile.width;
+	const height = scale * tile.tile.height;
 	c.save();
 	c.translate(point.x, point.y);
 	c.rotate(angle);
-	if (flip) c.scale(-1, 1);
+	if (friendly) c.scale(-1, 1);
+	const length = friendly ? width * 1.2 : Math.min(116, width * 0.58);
+	for (const { x, y, radius } of tile.engines) {
+		jet(c, x * scale, y * scale, length, radius * scale, time + y, friendly);
+	}
 	c.drawImage(tile.tile, -width / 2, -height / 2, width, height);
 	if (flash) {
 		c.globalAlpha *= width > 160 ? 0.24 : 0.48;
@@ -111,15 +143,13 @@ const pilot = function (c: Brush, f: Flight, art: Art, exit: number) {
 	if (f.loadout.wing) {
 		const wing = wingAt(f);
 		wing.x += exit;
-		jet(c, wing.x - 15, wing.y + 3, 46, f.time, false);
-		sprite(c, art.planes[2], wing, 43, f.roll * 0.28, true);
+		sprite(c, art.planes[2], wing, 43, f.time, { angle: f.roll * 0.28, friendly: true });
 	}
 	c.save();
 	c.translate(x, y);
 	c.rotate(f.roll * 0.26);
 	if (f.immunity > 0 && f.time * 9 % 1 < 0.5) c.globalAlpha = 0.51;
-	for (const n of [-3, 7]) jet(c, -30, n, 83, f.time + n, false);
-	sprite(c, art.planes[0], { x: 0, y: 0 }, 69, 0, true);
+	sprite(c, art.planes[0], { x: 0, y: 0 }, 69, f.time, { friendly: true });
 	if (f.gun > 0.064 && !f.shield) {
 		circle(c, 36, 4, 10, '#ffb3237a');
 		circle(c, 36, 4, 5, '#fff5c6');
@@ -201,15 +231,9 @@ const contrail = function (c: Brush, s: Shot) {
 	c.restore();
 };
 
-const projectiles = function (c: Brush, f: Flight) {
+const friendlyFire = function (c: Brush, f: Flight) {
 	for (const s of f.shots) {
-		if (s.kind === 'plasma') {
-			circle(c, s.x, s.y, 12, '#ff1d8375');
-			circle(c, s.x, s.y, 8, '#7c084d');
-			circle(c, s.x, s.y, 6.5, '#ff1886');
-			circle(c, s.x, s.y, 3.7, '#fff');
-			continue;
-		}
+		if (s.kind === 'plasma') continue;
 		if (s.kind === 'missile') contrail(c, s);
 		c.save();
 		c.translate(s.x, s.y);
@@ -217,10 +241,16 @@ const projectiles = function (c: Brush, f: Flight) {
 		const missile = s.kind === 'missile';
 		const length = missile ? 31 : 34;
 		const color = missile ? '#46fbff' : s.kind === 'guided' ? '#aef8ff' : '#ffe26c';
-		c.fillStyle = missile ? '#00fff875' : '#ff801088';
-		c.fillRect(-length, -3.3, length, 6.6);
+		c.fillStyle = s.kind === 'slug' ? '#ff801088' : '#00fff875';
+		c.beginPath();
+		c.moveTo(-length, 0);
+		c.lineTo(-3, -3.5);
+		c.arc(-3, 0, 3.5, -Math.PI / 2, Math.PI / 2);
+		c.fill();
 		c.fillStyle = color;
-		c.fillRect(-length * 0.6, -2, length * 0.6, 4);
+		c.beginPath();
+		c.ellipse(-9, 0, 11, 2.3, 0, 0, tau);
+		c.fill();
 		c.fillStyle = '#fff';
 		c.fillRect(-13, -1.3, 14, 2.6);
 		if (missile) {
@@ -233,7 +263,17 @@ const projectiles = function (c: Brush, f: Flight) {
 	}
 };
 
-const scene = function (c: Brush, f: Flight, art: Art, elapsed: number) {
+const incomingFire = function (c: Brush, f: Flight) {
+	for (const s of f.shots) {
+		if (s.kind !== 'plasma') continue;
+		circle(c, s.x, s.y, 12, '#ff1d8375');
+		circle(c, s.x, s.y, 8, '#7c084d');
+		circle(c, s.x, s.y, 6.5, '#ff1886');
+		circle(c, s.x, s.y, 3.7, '#fff');
+	}
+};
+
+const hostiles = function (c: Brush, f: Flight, art: Art) {
 	if (f.duration - f.time < 2.4 && f.duration - f.time > 0) {
 		c.fillStyle = '#720a2cd9';
 		c.fillRect(0, 222, 960, 84);
@@ -244,12 +284,7 @@ const scene = function (c: Brush, f: Flight, art: Art, elapsed: number) {
 	for (const e of f.enemies) {
 		const boss = e.kind === 'boss';
 		const image = e.kind === 'boss' ? art.bosses[f.level] : art.planes[craft[e.kind].frame];
-		if (!boss && e.kind !== 'mine') jet(c, e.x + e.width * 0.41, e.y, e.width * 0.58, f.time, true);
-		if (boss && f.level !== 3) {
-			const nozzle = f.level === 4 ? 0.36 : 0.47;
-			for (const side of [-1, 1]) jet(c, e.x + e.width * nozzle, e.y + side * 14, 116, f.time + side, true);
-		}
-		sprite(c, image, e, e.width, e.kind === 'mine' ? e.age * 1.3 : 0, false, e.flash > 0);
+		sprite(c, image, e, e.width, f.time, { angle: e.kind === 'mine' ? e.age * 1.3 : 0, flash: e.flash > 0 });
 		if (!boss && e.max > 10 && e.hp < e.max) {
 			c.fillStyle = '#32223d';
 			c.fillRect(e.x - 21, e.y - 33, 42, 5);
@@ -257,15 +292,18 @@ const scene = function (c: Brush, f: Flight, art: Art, elapsed: number) {
 			c.fillRect(e.x - 20, e.y - 32, 40 * e.hp / e.max, 3);
 		}
 	}
+};
+
+const rescuePods = function (c: Brush, f: Flight, art: Art) {
 	for (const pod of f.pods) {
 		circle(c, pod.x, pod.y, 41 + 3 * Math.sin(f.time * 6), '#a6ffde', 2);
-		sprite(c, art.planes[1], pod, 49);
+		sprite(c, art.planes[1], pod, 49, f.time);
 		c.fillStyle = '#064747';
-		c.fillRect(pod.x - 18, pod.y + 7, 36, 19);
-		caption(c, 'SOS', pod.x, pod.y + 22, 17, '#78ffd5', 'center');
+		c.beginPath();
+		c.roundRect(pod.x - 21, pod.y + 31, 42, 21, 8);
+		c.fill();
+		caption(c, 'SOS', pod.x, pod.y + 47, 18, '#78ffd5', 'center');
 	}
-	if (f.state !== 'down') pilot(c, f, art, f.state === 'clear' ? 580 * elapsed ** 3 : 0);
-	if (f.state === 'flying') projectiles(c, f);
 };
 
 const bar = function (c: Brush, x: number, y: number, width: number, height: number, color: string, fraction: number) {
@@ -295,12 +333,12 @@ const radio = function (f: Flight, device: Device): Line | undefined {
 	return undefined;
 };
 
-const instruments = function (f: Flight, device: Device) {
+const instruments = function (f: Flight, device: Device, notice: string | undefined) {
 	const m = missionAt(f.level);
 	const line = radio(f, device);
 	const boss = f.boss;
 	return html`<div class="gauges">
-		<div class="readout"><h3>${digits(f.level + 1)} &nbsp; ${m.name}</h3><b>${points(f.score)}</b></div>
+		<div class="readout"><h3>${notice ?? digits(f.level + 1) + '   ' + m.name}</h3><b>${points(f.score)}</b></div>
 		<div class="readout">
 			<div class="face"></div>
 			<div class="meters">
@@ -323,7 +361,7 @@ const instruments = function (f: Flight, device: Device) {
 	</div>`;
 };
 
-const hud = function (c: Brush, f: Flight, art: Art, device: Device) {
+const hud = function (c: Brush, f: Flight, art: Art, device: Device, notice: string | undefined) {
 	const mission = missionAt(f.level);
 	const shade = c.createLinearGradient(0, 0, 0, 70);
 	shade.addColorStop(0, '#061737d9');
@@ -339,11 +377,11 @@ const hud = function (c: Brush, f: Flight, art: Art, device: Device) {
 	caption(c, f.exhausted ? 'RELEASE' : 'FIELD', 63, 45, 15, '#97ffff');
 	bar(c, 120, 34, 122, 10, '#59f3ff', f.cell);
 	const boss = f.boss;
+	const title = boss ? mission.boss + '   /   ' + (boss.phase + 1) : digits(f.level + 1) + '    ' + mission.name;
+	caption(c, (notice ?? title).toUpperCase(), 480, 24, boss || notice ? 20 : 18, notice ? '#ffe477' : '#fff', 'center');
 	if (boss) {
-		caption(c, mission.boss.toUpperCase() + '   /   ' + (boss.phase + 1), 480, 24, 20, '#fff', 'center');
 		bar(c, 306, 32, 348, 11, '#ff516b', Math.max(0, boss.hp / boss.max));
 	} else {
-		caption(c, digits(f.level + 1) + '    ' + mission.name.toUpperCase(), 480, 24, 18, '#fff', 'center');
 		bar(c, 381, 32, 198, 6, '#fff', f.time / f.duration);
 	}
 	caption(c, points(f.score), 890, 30, 27, '#fff', 'right');
@@ -396,7 +434,9 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 		c.save();
 		shake *= Math.exp(-10 * dt);
 		c.translate(shake * Math.sin(f.time * 93 + elapsed * 94), shake * Math.sin(f.time * 156 + elapsed * 78));
-		scene(c, f, art, elapsed);
+		hostiles(c, f, art);
+		let milestone: string | undefined;
+		let salvo: string | undefined;
 		particles = particles.filter(function (p) {
 			p.age += dt;
 			const cool = p.kind === 'save' || p.kind === 'catch' || p.kind === 'release';
@@ -406,30 +446,48 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 			if (t < 1) {
 				const scale = (big || p.label ? 58 : p.kind === 'spark' ? 12 : 27);
 				c.globalAlpha = 1 - t;
-				if (big) circle(c, p.x, p.y, scale * (0.64 + t) * 0.7, '#ff5124');
+				if (big) {
+					const radius = scale * (0.64 + t);
+					const flame = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
+					flame.addColorStop(0, '#ffed76');
+					flame.addColorStop(0.48, '#ff5815');
+					flame.addColorStop(1, '#ff2e0000');
+					c.fillStyle = flame;
+					c.fillRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
+				}
 				circle(c, p.x, p.y, (1 - t) * scale * 0.53, cool ? '#6afaff' : '#ffeb83');
 				circle(c, p.x, p.y, (1 - t) * scale * 0.38, '#fff');
 				circle(c, p.x, p.y, scale * (0.4 + t), cool ? '#7dffff' : '#fff5cd', 2);
+				c.fillStyle = cool ? '#d4ffff' : '#ffcc68';
+				c.beginPath();
 				for (let n = 0; n < (big ? 15 : 6); n++) {
 					const a = n * 2.4 + p.x;
 					const d = Math.sqrt(t) * scale * (1 + (n % 4) / 4);
-					circle(c, p.x + Math.cos(a) * d - 58 * p.age, p.y + Math.sin(a) * d, (1 - t) * (big ? 6 : 3), cool ? '#d4ffff' : '#ffba54');
+					const r = (1 - t) * (big ? 3 : 2);
+					const x = p.x + Math.cos(a) * d - 58 * p.age;
+					const y = p.y + Math.sin(a) * d;
+					c.moveTo(x, y);
+					c.ellipse(x, y, r * 3, r, a, 0, tau);
 				}
+				c.fill();
 				c.globalAlpha = 1;
 			}
-			if (!p.label) return t < 1;
-			const x = Math.min(860, Math.max(95, p.x));
-			const y = p.y < 139 ? p.y + 54 + p.age * 46 : p.y - 40 - 50 * p.age;
-			c.globalAlpha = Math.min(1, Math.max(0, 3 - 3 * p.age));
-			c.fillStyle = '#072140dc';
-			c.fillRect(x - 62, y - 19, 124, 26);
-			caption(c, p.label, x, y, 18, '#fff4a7', 'center');
-			c.globalAlpha = 1;
-			return p.age < 1;
+			if (p.label && p.age < 1) {
+				if (p.kind === 'release') salvo = p.label;
+				else milestone = p.label;
+				return true;
+			}
+			return t < 1;
 		});
+		// Keep the pods, pilot and catchable fire clear of explosions and gun trails.
+		if (f.state === 'flying') friendlyFire(c, f);
+		rescuePods(c, f, art);
+		if (f.state !== 'down') pilot(c, f, art, f.state === 'clear' ? 580 * elapsed ** 3 : 0);
+		if (f.state === 'flying') incomingFire(c, f);
 		c.restore();
-		if (tall.matches) render(instruments(f, device), consolePanel);
-		else if (f.state === 'flying') hud(c, f, art, device);
+		const notice = milestone ?? salvo;
+		if (tall.matches) render(instruments(f, device, notice), consolePanel);
+		else if (f.state === 'flying') hud(c, f, art, device, notice);
 		if (f.immunity > 1.3 && !elapsed) {
 			c.fillStyle = 'rgba(255,65,39,' + (f.immunity - 1.3) * 0.79 + ')';
 			c.fillRect(0, 0, 960, 540);

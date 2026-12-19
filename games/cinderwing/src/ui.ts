@@ -1,6 +1,6 @@
 import { html, type TemplateResult } from 'lit-html';
 import { digits, guns, kits, missionAt, missions, modes, names, points, type Line } from './campaign';
-import { fleet, guardians } from './paint';
+import { guardians } from './paint';
 import { challenges, countCrew, grade, type Flight } from './flight';
 import { cleared, saved, type Profile } from './profile';
 import type { Device } from './input';
@@ -57,17 +57,16 @@ export const endLines = function (p: Profile): Line[] {
 	];
 };
 
-const aircraft = function (frame: number[] | undefined, enemy = false) {
-	return html`<svg class="craft" viewBox=${frame?.join(' ')}>
-		<image href=${enemy ? './guardians.webp' : './fleet.webp'} width="1536" height="1024"/>
-	</svg>`;
-};
 const flyby = function (v: View) {
 	const friendly = v.page === 'story' || v.page === 'hangar';
 	return html`<div class="exhibit ${friendly ? 'friendly' : 'target'}">
 		<div class="scope"></div>
-		${friendly ? aircraft(fleet[0]) : aircraft(guardians[v.level], true)}
-		${friendly && saved(v.profile) >= 6 ? aircraft(fleet[2]) : ''}
+		${friendly ? html`<div class="formation">
+			<img class="craft" src="./cinderwing.webp" width="1837" height="856">
+			${saved(v.profile) >= 6 ? html`<img class="craft" src="./wingmate.webp" width="900" height="391">` : ''}
+		</div>` : html`<svg class="craft" viewBox=${guardians[v.level]?.frame.join(' ')}>
+			<image href="./guardians.webp" width="1568" height="1024"/>
+		</svg>`}
 		<h3>${friendly ? 'Cinderwing' : missionAt(v.level).boss}</h3>
 	</div>`;
 };
@@ -97,7 +96,7 @@ export const menu = function (v: View, go: Dispatch): TemplateResult | string {
 	const back = button('back', 'Back', '', 'minor');
 	const chapter = html`<div class="eyebrow">Flight ${digits(level + 1)} <i></i> ${m.time}</div>`;
 	const wrapper = function (label: string, heading: string, body: TemplateResult, extra = '') {
-		return html`<section class="panel ${extra}"><div class="eyebrow">${label}</div><h2>${heading}</h2>${page === 'hangar' || page === 'ready' ? flyby(v) : ''}${body}</section>`;
+		return html`<section class="panel ${extra}">${page === 'hangar' || page === 'ready' ? flyby(v) : ''}<div class="eyebrow">${label}</div><h2>${heading}</h2>${body}</section>`;
 	};
 	const list = function (...items: (string | TemplateResult)[]) { return html`<nav>${items}</nav>`; };
 	switch (page) {

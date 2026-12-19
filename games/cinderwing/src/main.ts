@@ -14,6 +14,13 @@ const cycle = function (n: number, last: number, delta: number): Mode {
 	return next === 1 || next === 2 ? next : 0;
 };
 
+const backdropFor = function ({ page, profile, level, beat }: View, paused: boolean) {
+	if (page === 'credits') return cleared(profile) === missions.length ? 'home' : 'cover';
+	if (page === 'ending') return beat >= 2 ? 'home' : 'dawn';
+	if (page === 'title' || page === 'options' || page === 'manual' && !paused) return 'cover';
+	return 'sky-' + level;
+};
+
 const mount = async function (root: HTMLElement) {
 	const element = function (id: string) {
 		const node = root.querySelector<HTMLElement>('#' + id);
@@ -71,8 +78,8 @@ const mount = async function (root: HTMLElement) {
 		root.dataset['device'] = view.device;
 		root.dataset['screen'] = page;
 		root.classList.toggle('inflight', page === 'flying' || paused);
-		const image = page === 'title' || page === 'options' || page === 'manual' && !paused ? 'cover'
-			: page === 'credits' || page === 'ending' && view.beat >= 2 ? 'home' : 'sky-' + (page === 'ending' ? 5 : view.level);
+		const image = backdropFor(view, paused);
+		root.dataset['art'] = image;
 		backdrop.style.backgroundImage = 'url(./' + image + '.webp)';
 		render(menu(view, go), screen);
 		render(actionBar(go, profile.muted), tools);
