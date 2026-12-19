@@ -1,3 +1,4 @@
+@import "./chart.css";
 .am-career {
 	--pad: clamp(14px, 1.5vw, 28px);
 	--gap: clamp(8px, 1vw, 16px);
@@ -67,59 +68,6 @@
 .am-rail { justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .am-rail > span:last-child { font-size: .93em; color: var(--muted); }
 .am-rail:not(:first-child) { padding-top: .7em; border-top: 1px solid var(--line); }
-.am-map { grid-template-columns: 1.65fr 1fr; }
-.am-map .am-slab:first-child { padding: var(--pad) 0; }
-.am-map .am-slab:first-child > :not(.am-chart) { padding: 0 var(--pad); }
-.am-chart {
-	position: relative;
-	aspect-ratio: 600 / 432;
-	width: 100%;
-	background:
-		radial-gradient(1px 1px at 19% 20%, #fff9, transparent) 0 0 / 43px 49px,
-		radial-gradient(1px 1px at 84% 32%, #fff7, transparent) 0 0 / 17px 26px,
-		radial-gradient(2px 2px at 31% 75%, #fffb, transparent) 0 0 / 105px 69px,
-		radial-gradient(ellipse at 15% 90%, #31465966, transparent 80%), #06111a;
-}
-.am-chart > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.am-career button.am-planet {
-	transform: translate(-50%, -50%);
-	position: absolute;
-	padding: 0;
-	width: 10%;
-	aspect-ratio: 1;
-	border: none;
-	background: transparent;
-	border-radius: 50%;
-	box-shadow: none;
-	display: grid;
-	align-items: center;
-	justify-items: center;
-	min-height: 0;
-}
-.am-chart .am-planet img {
-	width: 85%;
-	height: 85%;
-	border: 1px solid var(--flag);
-	padding: 3px;
-	border-radius: 50%;
-	box-shadow: 0 0 16px #0007;
-	background: #0e1926;
-}
-.am-planet span, .am-planet strong {
-	position: absolute;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: .32em;
-	padding: .17em .4em;
-	inset: 98% auto auto;
-	font-size: clamp(.8rem, 1.24vw, 1.24rem);
-	background: #081925e8;
-	color: var(--ink);
-}
-.am-planet strong { inset: auto auto 101%; font-size: .74em; background: var(--accent); color: var(--dark); }
-.am-career .am-planet:is(:hover,:focus-visible,.marked) img { border: 2px solid var(--accent); width: 100%; height: 100%; }
-.am-career .am-planet:is(:hover,:focus-visible,.marked) span { color: var(--accent); }
 .am-flags { justify-content: space-between; }
 .am-flags > span, .am-sponsor { display: inline-flex; align-items: center; gap: .35em; }
 .am-stamp { width: 1.05em; height: 1.05em; flex-shrink: 0; }
@@ -199,7 +147,6 @@
 @media (min-width: 801px) and (max-width: 1050px) {
 	.am-career { --pad: 12px; font-size: 15px; }
 	.am-career .am-row img { width: 2.4em; height: 2.4em; }
-	.am-map { grid-template-columns: 1.35fr 1fr; }
 	.am-board { grid-template-columns: .95fr 1.15fr; }
 	.am-hangar, .am-crew { grid-template-columns: .86fr 1.25fr; }
 	.am-staff { flex-wrap: wrap; }
@@ -216,16 +163,11 @@
 	.am-tabs > button { padding: 5px 2px; }
 	.am-slab .am-showcase img { max-height: 90px; }
 	.am-profile img { width: 86px; }
-	.am-chart { min-height: 250px; }
 	.am-hangar .am-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.am-planet span { font-size: 13px; }
-	.am-map .am-slab:first-child { padding-block: 9px; }
-	.am-map .am-slab:first-child > .am-rail { display: none; }
 	.am-row img { width: 2.6em; height: 2.6em; }
 	.am-orbit img { width: 76px; }
 	.am-stack { gap: .12em; }
 	.am-stack strong { font-size: 1.16em; }
-	.am-map .am-port .am-subtle { font-size: .88em; }
 }
 @media (max-width: 560px) {
 	.am-head img { display: none; }
@@ -233,9 +175,6 @@
 	.am-head button span, .am-lineup .am-row img { display: none; }
 	.am-tabs { grid-template-columns: repeat(3, 1fr); }
 	.am-row img { width: 2em; height: 2em; }
-	.am-planet span { font-size: 12px; }
-	.am-planet strong { font-size: 10px; }
-	.am-career button.am-planet { width: 11.5%; }
 	.am-career .am-row { padding: .5em; gap: .4em; }
 	.am-flags { gap: 3px; }
 	.am-list .am-row { line-height: 1.15; }
@@ -248,10 +187,6 @@
 
 .am-board .am-subtle strong { color: var(--red); }
 .am-career button { scroll-margin-bottom: 42px; }
-@media (min-width: 801px) {
-	.am-chart { max-height: max(380px, calc(100dvh - 270px)); }
-	.am-career button.am-planet { max-width: max(56px, 9vh); }
-}
 @media (max-width: 560px) {
 	.am-career { scroll-padding-top: 98px; }
 	.am-head { gap: 6px; flex-wrap: wrap; }

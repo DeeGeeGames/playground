@@ -18,6 +18,9 @@ const side = function (v: unknown) { return member(v,['ally','enemy']); };
 const hex = function (v: unknown) {
 	return record(v) && number(v['x'],0,COLUMNS-1) && number(v['y'],0,ROWS-1);
 };
+const waypoint = function (v: unknown) {
+	return record(v) && hex(v) && (v['entryFacing'] === undefined || number(v['entryFacing'],0,5));
+};
 const mode = function (v: unknown) { return member(v,['walk','run','hold','jump']); };
 const weapon = function (v: unknown) { return text(v) && Object.hasOwn(weapons, v); };
 const part = function (v: unknown) {
@@ -54,7 +57,7 @@ const melee = function (v: unknown) {
 const impact = function (v: unknown) {
 	return record(v) && text(v['target']) && number(v['needed'],-10,12) && number(v['chance'],0,100)
 		&& number(v['damage']) && number(v['self']) && hex(v) && number(v['facing'],0,5)
-		&& mode(v['mode']) && number(v['cost']) && list(v['path'],hex,32) && number(v['distance']) && number(v['heat']);
+		&& mode(v['mode']) && number(v['cost']) && list(v['path'],waypoint,32) && number(v['distance']) && number(v['heat']);
 };
 const order = function (v: unknown) {
 	return record(v) && text(v['source']) && text(v['target']) && list(v['shots'],shot,6)
@@ -63,8 +66,13 @@ const order = function (v: unknown) {
 const event = function (v: unknown) {
 	return record(v) && member(v['kind'],['move','shot','strike','fall','kill','critical','heat'])
 		&& text(v['source']) && text(v['target']) && (v['weapon'] === null || weapon(v['weapon']))
+		&& (v['facing'] === undefined || number(v['facing'],0,5))
+		&& (v['pushed'] === undefined || typeof v['pushed'] === 'boolean')
+		&& (v['report'] === undefined || text(v['report']))
+		&& (v['mount'] === undefined || number(v['mount'],0,5))
+		&& (v['twist'] === undefined || number(v['twist'],-1,1))
 		&& typeof v['hit'] === 'boolean' && number(v['damage']) && text(v['text'])
-		&& list(v['path'],hex,32) && mode(v['mode']);
+		&& list(v['path'],waypoint,32) && mode(v['mode']);
 };
 const tile = function (v: unknown) {
 	return record(v) && hex(v) && (v['limb'] === undefined || typeof v['limb'] === 'boolean') && number(v['height'],-1,3)

@@ -101,8 +101,9 @@ const resolveShot = function (b: Battle, u: Unit, d: Unit, shot: Shot) {
 	}
 	const result = count === 0 ? 'Miss' : !damage ? 'Cover' :
 		`${damage} · ${angle === 'rear' ? 'Rear ' : ''}${hits.map(h => h.key).join('/')}`;
-	event(b, 'shot', u, d, `${u.pilot} → ${d.pilot} · ${w.name} · ${n}/${needed}+ · ${result}`,
-		{weapon, hit: damage > 0, damage});
+	const report = `${n}/${needed}+ · ${result}`;
+	event(b, 'shot', u, d, `${u.pilot} → ${d.pilot} · ${w.name} · ${report}`,
+		{weapon, report, mount: shot.index, twist: u.twist, hit: damage > 0, damage});
 	for (const h of hits) hit(b, d, u, h.key, h.amount, angle === 'rear', h.bypass);
 };
 
@@ -173,7 +174,7 @@ const displace = function (b: Battle, u: Unit, d: Unit, modifier = 0) {
 	const tile = tileAt(b, next);
 	if (!tile || tile.terrain === 'rock' || tile.height > elevation(b, d) + 2 || b.units.some(t => !t.dead && same(next, t))) return;
 	const drop = elevation(b, d) - tile.height;
-	event(b, 'move', d, d, `${d.pilot} displaced`, {path:[hex(d),next],mode:'walk'});
+	event(b, 'move', d, d, `${d.pilot} displaced`, {path:[hex(d),next],mode:'walk',pushed:true});
 	Object.assign(d, next);
 	if (drop >= 2) fall(b, d, 0, drop);
 };

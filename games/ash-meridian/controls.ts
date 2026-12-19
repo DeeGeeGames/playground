@@ -6,7 +6,7 @@ export interface Actions {
 	board(dx: number, dy: number): boolean;
 	select(): void;
 	inspect(): void;
-	zoom(dir: number): void;
+	map(): { pan(dx: number, dy: number): void; zoom(dir: number): void; reset(): void } | undefined;
 	device(kind: 'pad' | 'keys' | 'touch' | 'mouse'): void;
 	sound(strong: boolean): void;
 }
@@ -95,20 +95,32 @@ export const input = function (root: HTMLElement, actions: Actions, signal: Abor
 			case 'menu': actions.menu(); break;
 			case 'map': actions.board(0, 0); break;
 			case 'inspect': actions.inspect(); break;
-			case 'in': actions.zoom(1); break;
-			case 'out': actions.zoom(-1); break;
+			case 'in': actions.map()?.zoom(1); break;
+			case 'out': actions.map()?.zoom(-1); break;
+			case 'fit': actions.map()?.reset(); break;
 		}
 	};
 	const bindings = new Map(Object.entries({
 		ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 		PageUp: 'pageup', PageDown: 'pagedown', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', KeyM: 'map', KeyI: 'inspect',
-		Enter: 'ok', Space: 'ok', Escape: 'back', KeyP: 'menu', Equal: 'in', Minus: 'out',
+		Enter: 'ok', Space: 'ok', Escape: 'back', KeyP: 'menu', Equal: 'in', Minus: 'out', Home: 'fit', NumpadAdd: 'in', NumpadSubtract: 'out',
 	}));
+	const panning = new Set<string>();
+	window.addEventListener('blur', () => panning.clear(), {signal});
+	window.addEventListener('keyup', e => panning.delete(e.code), {signal});
 	window.addEventListener('keydown', e => {
 		if (e.ctrlKey || e.altKey || e.metaKey) return;
 		const key = e.code === 'Tab' ? e.shiftKey ? 'prev' : 'next' : bindings.get(e.code);
-		if (!key) return;
+		if (!key || (key === 'fit' && !actions.map())) return;
 		e.preventDefault();
+		if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code) && actions.map()) {
+			if (!e.repeat) {
+				panning.add(e.code);
+				actions.device('keys');
+				actions.sound(false);
+			}
+			return;
+		}
 		if (e.repeat && !['left', 'right', 'up', 'down'].includes(key)) return;
 		actions.device('keys');
 		actions.sound(false);
@@ -122,11 +134,23 @@ export const input = function (root: HTMLElement, actions: Actions, signal: Abor
 		if (e.target instanceof Element && e.target.closest('button')) actions.sound(true);
 	}, { signal, capture: true });
 
-	const buttons = ['ok', 'back', 'map', 'inspect', 'prev', 'next', 'out', 'in', 'back', 'menu', '', '', 'up', 'down', 'left', 'right'];
+	const buttons = ['ok', 'back', 'map', 'inspect', 'prev', 'next', 'out', 'in', 'back', 'menu', '', 'fit', 'up', 'down', 'left', 'right'];
 	let held = new Set<string>();
 	let repeat = 0;
 	let padBlocked = false;
+	let previous = performance.now();
 	const poll = function (now: number) {
+		const dt = Math.min(50, Math.max(0, now - previous));
+		previous = now;
+		if (panning.size) {
+			const map = actions.map();
+			if (!map) panning.clear();
+			else {
+				const dx = Number(panning.has('KeyA')) - Number(panning.has('KeyD'));
+				const dy = Number(panning.has('KeyW')) - Number(panning.has('KeyS'));
+				if (dx || dy) map.pan(dx * dt * .62, dy * dt * .62);
+			}
+		}
 		if (padBlocked || !navigator.getGamepads || document.hidden || !document.hasFocus()) return;
 		let pads: (Gamepad | null)[];
 		try {
@@ -145,8 +169,16 @@ export const input = function (root: HTMLElement, actions: Actions, signal: Abor
 			const y = pad.axes[1] ?? 0;
 			if (Math.abs(x) > .55 && Math.abs(x) > Math.abs(y)) down.add(x < 0 ? 'left' : 'right');
 			else if (Math.abs(y) > .55) down.add(y < 0 ? 'up' : 'down');
-			const amount = pad.axes[3] ?? 0;
-			if (Math.abs(amount) > .35) scroll(amount * 10);
+			const sx = pad.axes[2] ?? 0, sy = pad.axes[3] ?? 0;
+			const length = Math.hypot(sx, sy);
+			if (length > .25) {
+				const map = actions.map();
+				if (map) {
+					actions.device('pad');
+					const travel = dt * .7 * (Math.min(1, length) - .25) / (.75 * length);
+					map.pan(-sx * travel, -sy * travel);
+				} else if (Math.abs(sy) > .35) scroll(sy * dt * .6);
+			}
 		}
 		for (const key of down) {
 			const fresh = !held.has(key);

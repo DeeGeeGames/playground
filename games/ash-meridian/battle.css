@@ -24,9 +24,18 @@
 .battle header small { display: block; text-transform: uppercase; letter-spacing: .075em; font-size: .8em; }
 .map { grid-area: map; position: relative; min-height: 0; overflow: hidden; }
 .map canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
-.zoom { position: absolute; z-index: 3; bottom: .4em; right: .4em; display: flex; gap: 2px; }
-.zoom button { background: #0b1927db; min-height: 2.35em; font-size: .9em; }
-.ticker { grid-area: ticker; padding: .65em 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--label); font-weight: bold; color: var(--muted); }
+.map canvas:active { cursor: grabbing; }
+.zoom { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; background: #0b192799; border: 1px solid #07131edb; }
+.zoom button { min-height: 2.35em; font-size: .9em; background: #0b1927eb; border: 1px solid #73888b73; font-variant-numeric: tabular-nums; }
+.zoom button:first-child { min-width: 6.6em; margin-right: 3px; }
+.zoom button.following { color: var(--aqua); border-color: #56ccbc88; }
+.zoom button:nth-child(3) { min-width: 4.3em; }
+.zoom button:hover { background: #25495a; }
+@media(max-width: 620px), (max-height: 560px) {
+	.zoom button { min-height: 31px; padding: .2em .4em; }
+}
+
+.ticker { grid-area: ticker; padding: .22em .5em .22em .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--label); font-weight: bold; color: var(--muted); }
 .orders {
 	grid-area: actions;
 	position: relative;
@@ -103,7 +112,7 @@
 	.round-label, .objective { margin: 0 .15em; }
 	.orders .pilot { font-size: .82em; gap: .35em; }
 	.forecast { font-size: .92em; }
-	.ticker { padding: .35em .6em; font-size: .85em; }
+	.ticker { padding: .15em .35em; font-size: .85em; }
 }
 @media(max-width: 740px) {
 	.recap, .record { grid-template-columns: 1fr; font-size: .9em; }
@@ -141,16 +150,16 @@
 	.mounts { grid-template-columns: 1fr 1fr; }
 	.mounts button { gap: .35em; font-size: .8em; padding: .32em; }
 	.mounts button small { font-size: .85em; }
-	.zoom { font-size: 13px; right: 2px; bottom: 2px; }
+	.zoom { font-size: 13px; }
 	.ticker { font-size: .78em; }
 }
 .sight { font-size: .9em; }
 .sight span { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: .25em 0; }
 .zones { display: flex; flex-wrap: wrap; gap: .2em; }
 .zones button { font-size: .8em; padding: .3em; flex: auto; }
-.ticker { display: flex; align-items: center; gap: 1em; }
+.ticker { display: flex; align-items: center; gap: .6em; min-width: 0; }
 .ticker span { overflow: hidden; text-overflow: ellipsis; }
-.ticker small { margin-left: auto; color: var(--aqua); display: none; }
+.ticker small { flex: none; margin-left: auto; color: var(--aqua); display: none; }
 @media(min-width: 1150px) {
 	[data-device=keys] .keys-tip, [data-device=pad] .pad-tip { display: block; }
 }
@@ -214,4 +223,23 @@
 	.battle { grid-template-rows: auto 64vw auto minmax(0, 1fr); }
 	.orders { padding: 6px; font-size: 14px; }
 	.lesson { font-size: .92em; }
+}
+.salvo { margin-top: .55em; }
+.salvo > div {
+	display: flex;
+	align-items: center;
+	gap: .7em;
+	margin-bottom: 3px;
+	padding: .54em .65em;
+	background: #1b3542;
+	font: bold 1em var(--label);
+	border-left: 3px solid currentColor;
+}
+.salvo strong { margin-left: auto; text-transform: uppercase; text-align: right; font-size: .93em; }
+.salvo .ready { opacity: .58; }
+.salvo .firing { color: var(--dark); background: var(--accent); }
+.salvo .hit { color: var(--aqua); }
+.salvo .miss { color: var(--muted); }
+@media(max-height: 640px), (max-width: 440px) {
+	.salvo > div { padding: .28em .5em; font-size: .95em; }
 }

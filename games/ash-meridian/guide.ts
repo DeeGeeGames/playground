@@ -32,9 +32,10 @@ const pages = [
 		['Autosave', 'Orders and company changes save locally on this device. Use the pause menu to leave a sortie and continue from the title. Instant Action has a separate slot.'],
 	]],
 	['Controls', [
-		['Pointer and touch', 'Tap a hex or a target, then confirm in the command panel. Drag the field when zoomed. Use the plus and minus controls or mouse wheel to zoom. Tap a pilot or open the roster for section damage.'],
-		['Keyboard', 'Arrows or WASD navigate. Enter or Space selects. Tab cycles controls. M moves focus to the battlefield, then use directions and Enter to pick a hex. I opens the roster. + and − zoom. Esc goes back. P pauses.'],
-		['Controller', 'Use the D-pad or left stick to navigate, A to select and B to go back. X selects the map, Y opens the roster. Bumpers step through controls. Triggers zoom. Right stick scrolls. On keyboards, use Page Up or Page Down to scroll long logs. Menu pauses.'],
+		['Maps', 'Drag the battlefield or star chart to pan. Pinch, roll the wheel or use + and − to zoom. Tap a world to plot a jump, or a hex to plan an order. Confirm in the command panel.'],
+		['Battle camera', 'Follow frames each move and volley. Pan or zoom to switch to Free and keep your own view. Tap the zoom number to fit the board or Free to resume following.'],
+		['Keyboard', 'Arrows navigate. Enter or Space selects. WASD pans maps, + and − zoom, Home fits the map. M focuses the battlefield cursor. I opens the roster. Tab cycles controls. Page Up and Page Down scroll. Esc goes back. P pauses.'],
+		['Controller', 'Use the D-pad or left stick to navigate, A to select and B to go back. X focuses the battlefield cursor. Y opens the roster. Bumpers step through controls. Triggers zoom. The right stick pans maps and scrolls logs. Click it to fit the map. Menu pauses.'],
 	]],
 ] as const;
 

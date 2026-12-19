@@ -31,7 +31,12 @@ const palette = function (enemy: boolean) {
 
 const pitch = 68, center = pitch / 2;
 const hipHeight = { kite: 22, adder: 21, rook: 25, anvil: 24, mortar: 21, crown: 28 };
-const paint = function (frame: Frame, step: number, lost: number) {
+// The high nibble selects the articulated part during projection.
+const hips = 0, right = 16, left = 32, turret = 48;
+interface Port {x: number; y: number; z: number}
+const paint = function (frame: Frame, lost: number) {
+	let group = hips;
+	const ports: Port[] = [];
 	const slices = Array.from({ length: 68 }, () => new Uint8Array(pitch * pitch));
 	// Coordinates are lateral, forward and height from the walking surface.
 	const plate = function (paint: number, x: number, y: number, z: number, width: number, length: number, height: number, bevel = 0) {
@@ -43,7 +48,7 @@ const paint = function (frame: Frame, step: number, lost: number) {
 			for (let i = 0; i < length; i++) {
 				const cut = Math.max(0, bevel - Math.min(i, length - i - 1));
 				const offset = (back + i) * pitch + left;
-				layer.fill(paint, offset + cut, offset + width - cut);
+				layer.fill(group + paint, offset + cut, offset + width - cut);
 			}
 		}
 	};
@@ -58,32 +63,31 @@ const paint = function (frame: Frame, step: number, lost: number) {
 	const stance = 6 + mass;
 	const shoulder = hip + (assault ? 17 : heavy ? 14 : 12);
 	const span = 12 + mass * 2;
+	const ankle = light || artillery ? -4 : -1;
 	for (const side of [-1, 1]) {
+		group = side > 0 ? left : right;
 		const foot = side * (stance + 1);
 		if (lost & (side > 0 ? 4 : 8)) {
 			plate(iron, foot, -1, hip - 2, 6, 6, 6, 2);
 			plate(ember, foot, 2, hip - 1, 2, 1, 1);
 			continue;
 		}
-		const reach = side * step * 4;
-		const lift = reach < 0 ? 2 : 0;
 		const tread = 6 + mass * 2;
-		const ankle = light || artillery ? -4 : -1;
-		const toe = side * 2 + ankle + reach;
-		plate(ink, foot, toe + 2, lift, tread, 13 + mass, 2, 2);
-		plate(iron, foot, toe + 2, lift + 2, tread, 12 + mass, 2, 2);
+		const toe = side * 2 + ankle;
+		plate(ink, foot, toe + 2, 0, tread, 13 + mass, 2, 2);
+		plate(iron, foot, toe + 2, 2, tread, 12 + mass, 2, 2);
 		for (const dx of [-1, 1]) {
-			plate(alloy, foot + dx * 2, toe + 6, lift + 2, 3 + mass, 6 + mass, 3, 1);
-			plate(ink, foot + dx * 2, toe + 6, lift + 4, 1, 3, 1);
+			plate(alloy, foot + dx * 2, toe + 6, 2, 3 + mass, 6 + mass, 3, 1);
+			plate(ink, foot + dx * 2, toe + 6, 4, 1, 3, 1);
 		}
-		plate(ink, foot, toe, lift + 3, tread - 1, 7, 5, 2);
-		plate(iron, foot, toe, lift + 4, tread, 5, 3, 1);
-		plate(trim, foot, toe + 4, lift + 5, 4, 2, 1);
+		plate(ink, foot, toe, 3, tread - 1, 7, 5, 2);
+		plate(iron, foot, toe, 4, tread, 5, 3, 1);
+		plate(trim, foot, toe + 4, 5, 4, 2, 1);
 		const knee = Math.round(hip * .64);
-		const bend = 4 + side * 2 + reach * .5;
+		const bend = 4 + side * 2;
 		// Inclined tibia with a piston, front greave and a separate knee block.
-		for (let i = lift + 6; i < knee; i++) {
-			const t = (i - 6 - lift) / (knee - 6 - lift);
+		for (let i = 6; i < knee; i++) {
+			const t = (i - 6) / (knee - 6);
 			const y = toe * (1 - t) + bend * t;
 			const width = 4 + mass * 2;
 			plate(iron, foot, y, i, width, 6 + mass, 1, 1);
@@ -105,11 +109,13 @@ const paint = function (frame: Frame, step: number, lost: number) {
 		plate(heavy ? ivory : enamel, foot + side, -1, hip + 2, tread - 2, 10, 5, 1);
 		plate(iron, foot + side, 3, hip + 4, 4, 2, 1);
 	}
+	group = hips;
 	plate(iron, 0, -1, hip + 1, stance * 2, 10, 5, 2);
 	plate(ink, 0, 0, hip + 4, 10 + mass * 2, 10, 6, 2);
 	plate(alloy, 0, 0, hip + 6, 12 + mass * 2, 12, 2, 3);
 	plate(iron, 0, 5, hip + 1, 7, 5, 5, 1);
 	plate(enamel, 0, 8, hip + 3, 5, 1, 2);
+	group = turret;
 	const chest = 14 + mass * 4;
 	const nose = light ? 10 : striker ? 8 : 5;
 	for (let z = hip + 8; z <= shoulder + 5; z++) {
@@ -146,9 +152,10 @@ const paint = function (frame: Frame, step: number, lost: number) {
 			plate(alloy, side * 6, nose - 3, helmet + 7, 1, 2, 5);
 		}
 	}
-	const launcher = function (x: number, y: number, z: number, width: number, rows: number) {
+	const launcher = function (index: number, x: number, y: number, z: number, width: number, rows: number) {
 		const w = width * 3 + 3;
 		const h = rows * 3 + 3;
+		ports[index] = { x, y: y + 9, z: z + (h - 1) / 2 };
 		plate(iron, x, y - 1, z - 1, w, 13, h + 2, 2);
 		plate(enamel, x, y + 1, z, w + 2, 14, h, 2);
 		plate(ivory, x, y, z + h, w - 1, 12, 2, 2);
@@ -161,7 +168,8 @@ const paint = function (frame: Frame, step: number, lost: number) {
 			}
 		}
 	};
-	const cannon = function (x: number, y: number, z: number, length: number, bore: number) {
+	const cannon = function (index: number, x: number, y: number, z: number, length: number, bore: number) {
+		ports[index] = { x, y: y + length + 3, z: z + (bore + 2) / 2 };
 		plate(ink, x, y, z, bore + 3, 13, bore + 3, 2);
 		plate(iron, x, y, z + 1, bore + 5, 11, bore + 1, 2);
 		plate(iron, x, y + length / 2, z + 1, bore + 1, length, bore + 1);
@@ -175,6 +183,7 @@ const paint = function (frame: Frame, step: number, lost: number) {
 	};
 	for (const side of [-1, 1]) {
 		const x = side * span;
+		const arm = side > 0 ? 1 : 0;
 		if (lost & (side > 0 ? 1 : 2)) {
 			plate(iron, x - side * 3, 0, shoulder - 2, 5, 8, 6, 2);
 			plate(ink, x, 0, shoulder, 2, 5, 2);
@@ -185,7 +194,7 @@ const paint = function (frame: Frame, step: number, lost: number) {
 		const width = heavy ? 12 : light ? 7 : 10;
 		plate(iron, x, 0, shoulder - 6, width - 1, 10, 10, 2);
 		if (artillery) {
-			launcher(x, -2, shoulder - 1, 4, 4);
+			launcher(arm, x, -2, shoulder - 1, 4, 4);
 		} else {
 			plate(enamel, x, 0, shoulder - 1, width + 1, 13 + mass, top - shoulder, 3);
 			plate(enamel, x, 0, top - 1, width - 1, 11 + mass, 2, 2);
@@ -200,11 +209,11 @@ const paint = function (frame: Frame, step: number, lost: number) {
 		if (light) {
 			plate(trim, x, -6, shoulder + 1, 4, 10, 4, 1);
 			for (let i = 0; i < 10; i++) plate(i < 2 ? iron : ivory, x + side * i, -7 - i, shoulder + 2 + i, 3, 8 - Math.floor(i / 2), 2, 1);
-			cannon(x, 4, low, 12, 2);
+			cannon(arm, x, 4, low, 12, 2);
 		} else if (assault || (side === -1 && !artillery)) {
-			cannon(x, 5, low - 1, assault ? 21 : striker ? 22 : skirmish ? 15 : 16, assault ? 6 : heavy ? 7 : 4);
+			cannon(arm, x, 5, low - 1, assault ? 21 : striker ? 22 : skirmish ? 15 : 16, assault ? 6 : heavy ? 7 : 4);
 		} else if (striker) {
-			launcher(x + 1, 4, low - 2, 2, 2);
+			launcher(arm, x + 1, 4, low - 2, 2, 2);
 		} else {
 			plate(ivory, x, 5, low - 1, width - 2, 10, 8, 2);
 			plate(trim, x, 7, low + 2, width - 2, 5, 2, 1);
@@ -217,11 +226,15 @@ const paint = function (frame: Frame, step: number, lost: number) {
 			plate(trim, side * 7, -10, hip + 11, 9, 9, 2, 2);
 			plate(ember, side * 7, -10, hip + 5, 6, 6, 1, 1);
 		}
-		if (assault) {
-			cannon(side * 10, -5, shoulder + 6, 22, 4);
-		}
 	}
-	if (skirmish && !(lost & 1)) launcher(14, -2, shoulder + 5, 2, 2);
+	if (assault) {
+		cannon(2, -10, -5, shoulder + 6, 22, 4);
+		cannon(3, 10, -5, shoulder + 6, 22, 4);
+	}
+	if (skirmish) {
+		plate(iron, 11, -1, shoulder + 2, 9, 7, 4, 1);
+		launcher(3, 14, -2, shoulder + 5, 2, 2);
+	}
 	if (frame === 'anvil' && !(lost & 1)) {
 		plate(iron, 19, 11, hip - 1, 13, 5, 20, 2);
 		plate(ivory, 19, 13, hip, 12, 6, 18, 2);
@@ -233,60 +246,152 @@ const paint = function (frame: Frame, step: number, lost: number) {
 		plate(alloy, -6, -5, shoulder + 10, 1, 1, 8);
 		plate(lamp, -6, -5, shoulder + 18, 1, 1, 1);
 	}
-	return slices;
+	// Extra receivers follow the same station order as deployed loadouts.
+	// These sockets remain visible even if the operator leaves a bay empty.
+	const socket = function (index: number, x: number, y: number, z: number) {
+		plate(iron, x, y - 2, z - 2, 5, 6, 5, 1);
+		plate(ivory, x, y - 2, z + 2, 4, 4, 1);
+		plate(trim, x, y, z - 1, 4, 1, 3);
+		plate(ink, x, y + 1, z - 1, 2, 1, 2);
+		ports[index] = {x, y: y + 1, z};
+	};
+	if (!(lost & 1)) {
+		if (skirmish) socket(1, span, 11, shoulder - 6);
+		if (frame === 'anvil') launcher(1, 19, 10, hip + 6, 2, 2);
+	}
+	if (!assault) {
+		if (light) launcher(2, -7, 5, shoulder + 1, 2, 1);
+		else if (artillery) cannon(2, -8, 7, shoulder - 4, 10, 3);
+		else socket(2, 2 - chest / 2, 13, shoulder);
+		if (!skirmish) socket(3, chest / 2 - 2, 13, shoulder);
+	}
+	socket(4, 0, nose + 7, shoulder - 3);
+	if (!(lost & 2)) socket(5, -span, 10, artillery ? shoulder - 6 : shoulder + 1);
+	return { slices, ports, ankle };
+};
+
+const models = new Map<string, ReturnType<typeof paint>>();
+const model = function (frame: Frame, lost: number) {
+	const key = frame + lost;
+	const cached = models.get(key);
+	if (cached) return cached;
+	const result = paint(frame, lost);
+	const oldest = models.keys().next().value;
+	if (models.size >= 12 && oldest) models.delete(oldest);
+	models.set(key, result);
+	return result;
+};
+
+// Splay profile poses slightly toward the camera so the legs stay distinct.
+// Ease the offset away during pivots. At a full hex turn it reaches zero.
+const yaw = function (direction: number) {
+	const angle = direction * Math.PI / 3;
+	const profile = Math.cos(angle) * .27 * Math.max(0, 1 - 3 * Math.abs(Math.sin(angle)));
+	const a = angle - Math.PI / 2 + profile;
+	return { c: Math.cos(a), s: Math.sin(a) };
+};
+
+export const muzzle = function (frame: Frame, index: number, facing: number, twist: number, prone = false) {
+	const port = model(frame, 0).ports[index];
+	if (!port) return {x: 0, y: -16};
+	const { c, s } = yaw(facing + twist);
+	const x = Math.round(port.x * c - port.y * s);
+	const y = Math.round((port.x * s + port.y * c) * .52 - port.z * .89) - 1;
+	if (!prone) return {x, y: y + 14};
+	const dx = .8 * x, dy = .78 * (y + 31);
+	return {
+		x: dx * Math.cos(1.26) - dy * Math.sin(1.26),
+		y: 14 + dx * Math.sin(1.26) + dy * Math.cos(1.26),
+	};
 };
 
 export const spriteSize = 92;
 export const baseLine = 77;
 const cache = new Map<string, HTMLCanvasElement>();
 
+// A stride is measured between successive footfalls in projected pixels.
+// Floor contacts move against the hip travel. Only the free foot lifts.
+export interface Stride {
+	x: number;
+	y: number;
+	left: number;
+	right: number;
+	lift: number;
+	load: number;
+	squat: number;
+	sway: number;
+	lean: number;
+}
+
+export const still: Stride = {x: 0, y: 0, left: 0, right: 0, lift: 0, load: 0, squat: 0, sway: 0, lean: 0};
+
 // Project each slice with nearest-neighbour samples. The one-texel overlap
 // seals diagonal seams. Lighting is read from adjacent texels on each plate.
-export const stacked = function (frame: Frame, enemy: boolean, facing = 1.05, step = 0, twist = 0, lost = 0) {
-	const key = [frame, enemy, facing, step, twist, lost].join('/');
+export const stacked = function (frame: Frame, enemy: boolean, facing: number, step = still, twist = 0, lost = 0, heroView = false) {
+	const key = [frame, enemy, facing, ...Object.values(step), twist, lost, heroView].join('/');
 	const cached = cache.get(key);
 	if (cached) return cached;
 	const sprite = document.createElement('canvas');
-	sprite.width = sprite.height = spriteSize;
+	sprite.width = spriteSize;
+	sprite.height = spriteSize + 18;
 	const ctx = sprite.getContext('2d');
 	if (!ctx) throw new Error('Could not draw chassis');
-	const pixels = ctx.createImageData(spriteSize, spriteSize);
+	const pixels = ctx.createImageData(sprite.width, sprite.height);
 	const colors = palette(enemy);
-	const stack = paint(frame, step, lost);
+	const {slices: stack, ankle} = model(frame, lost);
 	const fill = function (index: number, color: number) {
 		pixels.data[index * 4] = color >> 16;
 		pixels.data[index * 4 + 1] = color >> 8 & 255;
 		pixels.data[index * 4 + 2] = color & 255;
 		pixels.data[index * 4 + 3] = 255;
 	};
-	const heroView = !Number.isInteger(facing);
+	const legs = yaw(facing), torso = yaw(facing + twist);
+	const dxBody = legs.c * step.sway - legs.s * step.lean;
+	const dyBody = (legs.s * step.sway + legs.c * step.lean) * .52 + step.squat;
+	const lower = {...legs, dx: dxBody, dy: dyBody};
+	const upper = {...torso, dx: dxBody, dy: dyBody};
+	const leg = function (z: number, side: number, reach: number, lift: number) {
+		// The boot stays rigid, the knee folds forward under load, and the
+		// upper piston follows the weight transfer at the hip.
+		const height = Math.min(1, Math.max(0, (z - 6) / (hipHeight[frame] - 6)));
+		const t = height * (.65 + .35 * height);
+		// Bring the offset parade stance under the hip as the first stride
+		// starts. The boot and ankle move as one, even on the short frames.
+		const align = (ankle + 2 + side * 2) * (1 - t) * step.load;
+		const knee = lift * .35 + step.squat * .5 - step.load * (3 + side);
+		const bend = Math.sin(Math.PI * t) * knee - align;
+		return {
+			...legs,
+			dx: t * dxBody + (1 - t) * step.x * reach - legs.s * bend,
+			dy: t * dyBody + (1 - t) * (step.y * reach - lift) + legs.c * bend * .52,
+		};
+	};
 	stack.forEach(function (layer, z) {
-		const direction = facing + (z >= hipHeight[frame] + 7 ? twist : 0);
-		// Splay the two profile poses slightly toward camera so receivers and
-		// both legs stay distinct on a 50 px tile. The heading pip is exact.
-		const profile = direction % 3 === 0 ? Math.cos(direction * Math.PI / 3) * .27 : 0;
-		const a = direction * Math.PI / 3 - Math.PI / 2 + profile;
-		const c = Math.cos(a), s = Math.sin(a);
+		const r = leg(z, -1, step.right, Math.max(0, -step.lift));
+		const l = leg(z, 1, step.left, Math.max(0, step.lift));
 		const above = stack[z + 1];
 		for (let k = 0; k < layer.length; k++) {
-			const paintId = layer[k];
-			if (!paintId) continue;
+			const texel = layer[k];
+			if (!texel) continue;
+			const paintId = texel & 15;
+			const group = texel & 48;
+			const {c, s, dx, dy} = group === turret ? upper : group === hips ? lower : group === left ? l : r;
 			const x = k % pitch - center, y = Math.floor(k / pitch) - center;
-			const dx = Math.round(x * c - y * s) + spriteSize / 2;
-			const dy = Math.round((x * s + y * c) * (heroView ? .34 : .52) - z * (heroView ? 1 : .89)) + baseLine - 1;
+			const px = Math.round(x * c - y * s + dx) + spriteSize / 2;
+			const py = Math.round((x * s + y * c) * (heroView ? .34 : .52) - z * (heroView ? 1 : .89) + dy) + baseLine - 1;
 			const nx = Number(!layer[k + 1]) - Number(!layer[k - 1]);
 			const ny = Number(!layer[k + pitch]) - Number(!layer[k - pitch]);
 			const light = (ny * s - nx * c) + .32 * (ny * c + nx * s);
 			const level = (above?.[k] ? 1.6 : 3.35) + light * 1.3 - (stack[z + 4]?.[k - 1] ? .55 : 0);
 			const color = colors[paintId]?.[Math.max(0, Math.min(4, Math.round(level)))] ?? 0;
-			const i = dy * spriteSize + dx;
+			const i = py * spriteSize + px;
 			fill(i, color);
 			fill(i + 1, color);
 			fill(i + spriteSize, color);
 			fill(i + spriteSize + 1, color);
 		}
 	});
-	for (let i = 0; i < spriteSize * spriteSize; i++) {
+	for (let i = 0; i < sprite.width * sprite.height; i++) {
 		if (pixels.data[i * 4 + 3] !== 255) continue;
 		for (const j of [i - 1, i + 1, i - spriteSize, i + spriteSize]) {
 			if (pixels.data[j * 4 + 3] === 0) {
@@ -313,7 +418,7 @@ export const portrait = function (frame: Frame, enemy = false, facing = 1.05) {
 	canvas.width = canvas.height = 72;
 	const ctx = canvas.getContext('2d');
 	if (!ctx) return '';
-	ctx.drawImage(stacked(frame, enemy, facing), -10, -11);
+	ctx.drawImage(stacked(frame, enemy, facing, still, 0, 0, true), -10, -11);
 	const url = canvas.toDataURL();
 	portraits.set(key, url);
 	return url;

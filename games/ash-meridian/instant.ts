@@ -61,7 +61,7 @@ export const instant = function (update: () => void, start: (config: BattleConfi
 		last = key;
 		const battle = createBattle(config());
 		drawField(canvas, { battle, active: '', cursor: undefined, target: undefined, reachable: [], path: [],
-			zoom: 1, panX: 0, panY: 0, events: [], elapsed: 0 }, 0);
+			events: [], elapsed: 0 }, 0);
 	};
 	const view = function () {
 		const frame = side[selected] ?? 'kite';
