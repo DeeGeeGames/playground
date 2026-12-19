@@ -278,7 +278,7 @@ p { margin-top: .28em; color: #f7fbff; text-wrap: pretty; }
 }
 .inflight #backdrop, .inflight #tools, [data-screen=flying] #menu, [data-screen=loading] #tools { display: none; }
 #game.inflight::after { background: #030d20; }
-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#arena > canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 #pause { position: absolute; right: 1%; top: 1.6%; width: clamp(28px, 4.6%, 60px); }
 #pause svg { width: 52%; fill: currentColor; }
 .inflight:not([data-screen=flying]) #menu { background: linear-gradient(90deg,#051633fc,#071a3af0 42%,#071a3a94); }
@@ -430,8 +430,27 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: 
 }
 .scope::after { transform: rotate(90deg); }
 .formation { position: relative; width: 93%; margin-inline: auto; }
-.formation .craft { display: block; height: auto; }
+.formation .craft { overflow: visible; }
 .formation .craft + .craft { position: absolute; width: 40%; bottom: 106%; left: 11%; animation-delay: -2s; }
+.formation .plume { display: none; }
+.cinema .plume { display: block; animation: exhaust .19s ease-in-out infinite alternate; }
+.cinema g + g .plume { animation-delay: -.13s; }
+.cinema .craft + .craft .plume { animation-duration: .14s; }
+@keyframes exhaust {
+	from { opacity: .78; transform: scale(.82, .95); }
+	to { opacity: .96; transform: scale(1, 1.04); }
+}
+.wing-lights { animation: strobe 2.6s linear infinite; }
+@keyframes strobe {
+	0%, 15%, 21%, 28%, 100% { opacity: .12; }
+	17%, 23% { opacity: 1; }
+}
+.canopy-glint { animation: sunlight 5.8s ease-in-out infinite; }
+@keyframes sunlight {
+	0%, 12% { opacity: 0; transform: translate(-80px, 27px) scale(.3); }
+	19% { opacity: .94; transform: translate(0, 0) scale(1); }
+	29%, 100% { opacity: 0; transform: translate(102px, -24px) scale(.36); }
+}
 .cinema .exhibit { top: 33%; width: min(33vw, 56vh); right: 13vw; }
 .cinema .craft { transform: scaleX(-1) rotate(6deg); }
 .cinema .craft + .craft { left: -18%; bottom: 121%; }
