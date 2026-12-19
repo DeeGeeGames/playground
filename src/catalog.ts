@@ -12,6 +12,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Saltbound',
+		thumbnail: './games/saltbound/cover.webp',
+		thumbnailAlt: 'A white salvage rig strides through the tidal flats at sunset.',
+		href: './games/saltbound/',
+		description: 'Pilot a salvage rig from the cockpit. Command your wing, refit between sorties and decide the fate of a flooded port across ten operations or an endless patrol.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Mech simulation',
+	},
+	{
 		title: 'Vesper Fang',
 		thumbnail: './games/vesper-fang/cover.webp',
 		thumbnailAlt: 'A wolf-masked swordswoman draws her blade above a moonlit shrine.',
