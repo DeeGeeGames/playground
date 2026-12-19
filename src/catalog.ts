@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Winterjaw',
+		thumbnail: './games/winterjaw/cover.webp',
+		thumbnailAlt: 'A scarred grey wolf on a forest ridge under the rising sun.',
+		href: './games/winterjaw/',
+		description: 'Lead a starving wolf pack through alpine woods, salt beaches and frozen passes. Hunt, outfight nine alphas and reopen the trails home.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Survival RPG',
+		status: 'Full game',
+	},
+	{
 		title: 'Monster Mashup',
 		thumbnail: './games/monster-mashup/cover.webp',
 		thumbnailAlt: 'A lightning-spined tyrannosaur, a giant crab and a winged dragon storm the harbor.',
