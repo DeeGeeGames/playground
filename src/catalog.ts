@@ -12,6 +12,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Dustline',
+		thumbnail: './games/dustline/cover.webp',
+		thumbnailAlt: 'A frontier captain watches a gunship sail over the red mesas at sundown.',
+		href: './games/dustline/',
+		description: 'Run freight, hunt outlaws and lead boarding parties across eight frontier ports. Pause to route power, turn your broadsides and keep the crew flying.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Space western RPG',
+	},
+	{
 		title: 'Riftburn',
 		thumbnail: './games/riftburn/cover.webp',
 		thumbnailAlt: 'A white-haired fighter charges a blue plasma fist over a city at sunset.',
