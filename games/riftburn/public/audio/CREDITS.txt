@@ -1,0 +1,15 @@
+Riftburn
+Original score and sound design
+
+Title          Lightning on the Rooftops
+The Furnace    First Strike                 Goro        Iron Maw
+Moonveil Pass  On Silk and Steel            Sora        Hollow Choir
+The Rift       Over the Red Line            Eclipse     Last Sun
+Clear          All the Way Home
+Defeat         Embers
+
+The opening phrase returns in three district arrangements and their boss
+variations. The music uses digitally modeled strings and percussion,
+distorted guitars, plucks, breath and choir tones, and synthesizers.
+All sounds, including the effects in arcs.mp3, were synthesized for the game.
+No external samples or recordings were used.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#0b0a1d">
+	<title>Riftburn · DeeGee Games</title>
+	<meta name="description" content="Fight through the skies of three districts. Turn life into power and break the demon horde in this side-scrolling survival brawler.">
+	<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+	<main id="game">
+		<div id="arena"><canvas width="1600" height="900" aria-label="Riftburn"></canvas></div>
+		<section id="menu" aria-label="Riftburn"><h1>RIFTBURN</h1><p id="error">Loading…</p></section>
+		<div id="portrait" hidden></div>
+		<button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+		<aside id="touch" hidden>
+			<div id="stick"><div></div></div>
+			<button data-action="charge">Charge</button>
+			<button data-action="shield">Guard</button>
+			<button data-action="burn">Burn</button>
+			<button data-action="fly">Fly</button>
+			<button data-action="dash">Dash</button>
+			<button data-action="jump">Jump</button>
+			<button data-action="beam">Beam</button>
+			<button data-action="melee">Fist</button>
+		</aside>
+		<div id="sound" hidden>Press a key or tap for sound</div>
+	</main>
+	<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
