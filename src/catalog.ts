@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Princess Starbell',
+		thumbnail: './games/starbell/cover.webp',
+		thumbnailAlt: 'Starbell flies over a moonlit castle with her star wand raised.',
+		href: './games/starbell/',
+		description: 'Chase Sticky Tongue into the Dark Forest to rescue Prince Pip. Reflect monster magic, collect wand charms and race through five episodes.',
+		controls: 'Keyboard + Mouse · Gamepad · Touch',
+		category: 'Magical shooter',
+		status: 'Full game',
+	},
+	{
 		title: 'Winterjaw',
 		thumbnail: './games/winterjaw/cover.webp',
 		thumbnailAlt: 'A scarred grey wolf on a forest ridge under the rising sun.',

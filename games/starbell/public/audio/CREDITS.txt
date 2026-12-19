@@ -1,0 +1,16 @@
+Princess Starbell
+Original score and sound design for the game
+
+The title waltz returns in each of the five episode scores, their boss
+variations and the last dance. The orchestra combines strings, woodwinds,
+brass, harp, glockenspiel and percussion. The effects combine that ensemble
+with synthesised voices, resonant sweeps, filtered noise and droplets.
+
+Instrument recordings from Versilian Studios’ VS Chamber Orchestra 2
+Community Edition, including its VSCO 1 percussion. Recorded by Sam Gossner
+and Simon Dalzell, with sample cutting by Elan Hickler / Soundemote.
+
+Source https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+License for the original recordings is CC0 1.0 Universal
+https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/LICENSE
+https://creativecommons.org/publicdomain/zero/1.0/
