@@ -1,3 +1,5 @@
+import type { Sim } from './types';
+
 export type Scene = 'menu' | 'sortie' | 'win' | 'loss' | 'ending' | 'orbit';
 
 const themes = {
@@ -24,7 +26,8 @@ const cues = {
 	rotary:    [5.40, 0.39, 0.34, 0.071, 0.053],
 	railgun:   [6.30, 1.85, 0.89, 0.025, 0.12],
 	laser:     [8.20, 0.68, 0.61, 0.044, 0.09],
-	missile:   [8.96, 1.66, 0.74, 0.047, 0.19],
+	missile:   [8.96, 1.66, 0.74, 0.047, 0.39],
+	rocket:    [8.96, 1.66, 0.55, 0.022, 0.44],
 	shotgun:   [10.7, 1.22, 0.68, 0.052, 0.12],
 	plasma:    [12.0, 1.16, 0.76, 0.038, 0.12],
 	hit:       [13.25, 0.27, 0.32, 0.104, 0.068],
@@ -79,6 +82,11 @@ const mixer = function (ctx: AudioContext) {
 	const world = bus(compressor);
 	const drive = bus(world);
 	const wind = bus(world);
+	const spindle = bus(world);
+	const motor = ctx.createOscillator();
+	motor.type = 'triangle';
+	motor.connect(spindle);
+	motor.start();
 	const jump = function () {
 		const start = ctx.currentTime;
 		const sweep = bus(world);
@@ -104,6 +112,8 @@ const mixer = function (ctx: AudioContext) {
 	let nextUpdate = 0;
 	let energy = 0;
 	let speed = 0;
+	let spin = 0;
+	let stalled = false;
 	let alternateStep = false;
 	let alternateGun = false;
 	let active = false;
@@ -125,7 +135,10 @@ const mixer = function (ctx: AudioContext) {
 		ready.set(key, now + cooldown);
 		const source = ctx.createBufferSource();
 		source.buffer = bank;
-		source.playbackRate.value = 1 + spread * (2 * Math.random() - 1);
+		const pitch = 1 + spread * (2 * Math.random() - 1);
+		// The original rack cue contains three launches 124 ms apart. Two
+		// pitched takes at 60 ms spacing match the six-round pod ripple.
+		source.playbackRate.value = cue === 'rocket' ? pitch * 124 / 60 : pitch;
 		const position = ctx.createStereoPanner();
 		position.pan.value = Math.max(-.92, Math.min(.92, pan));
 		const ui = cue === 'navigate' || cue === 'confirm' || cue === 'back';
@@ -136,12 +149,22 @@ const mixer = function (ctx: AudioContext) {
 		if (cue === 'step') alternateStep = !alternateStep;
 		if (cue === 'rotary') alternateGun = !alternateGun;
 		source.start(now, offset, length);
+		if (cue === 'rocket') {
+			const second = ctx.createBufferSource();
+			second.buffer = bank;
+			second.playbackRate.value = source.playbackRate.value;
+			second.connect(position);
+			second.start(now + .18, offset, length);
+		}
 	};
 
 	const automate = function () {
 		const now = ctx.currentTime;
 		engine?.playbackRate.setTargetAtTime(.86 + speed * .69, now, .16);
-		drive.gain.setTargetAtTime(active ? .104 + speed * .104 : 0, now, .14);
+		drive.gain.setTargetAtTime(active && !stalled ? .104 + speed * .104 : 0, now, .14);
+		// Audible wind-up and run-down, tucked below the cannon at full speed.
+		motor.frequency.setTargetAtTime(58 + spin * 164, now, .041);
+		spindle.gain.setTargetAtTime(active ? spin * (.014 + .096 * (1 - spin)) : 0, now, .032);
 		wind.gain.setTargetAtTime(active ? .043 + speed * .061 : .026, now, .28);
 		song?.drums.gain.setTargetAtTime(energy, now, .48);
 	};
@@ -169,7 +192,8 @@ const mixer = function (ctx: AudioContext) {
 		if (track === next) return;
 		track = next;
 		active = patrol.some(suite => suite === next);
-		energy = speed = 0;
+		energy = speed = spin = 0;
+		stalled = false;
 		request?.abort();
 		if (song) {
 			song.fade.gain.setTargetAtTime(0, ctx.currentTime, .079);
@@ -205,12 +229,16 @@ const mixer = function (ctx: AudioContext) {
 		play,
 		jump,
 		change,
-		update(intensity: number, motion: number) {
+		update(intensity: number, motion: number, sim?: Sim) {
 			if (!active || ctx.currentTime < nextUpdate) return;
 			nextUpdate = ctx.currentTime + .047;
-			if (Math.abs(intensity - energy) < .01 && Math.abs(motion - speed) < .01) return;
+			const spool = sim ? Math.max(sim.mounts[0].spin, sim.mounts[1].spin) : 0;
+			if (Math.abs(intensity - energy) < .01 && Math.abs(motion - speed) < .01 &&
+				spool === spin && !!sim?.shutdown === stalled) return;
 			energy = unit(intensity);
 			speed = unit(motion);
+			spin = spool;
+			stalled = !!sim?.shutdown;
 			automate();
 		},
 		mix(score: number, fx: number, paused: boolean) {
@@ -221,6 +249,7 @@ const mixer = function (ctx: AudioContext) {
 		dispose() {
 			lifetime.abort();
 			request?.abort();
+			motor.stop();
 			ceiling.disconnect();
 		},
 	};
@@ -290,7 +319,7 @@ export const createAudio = function () {
 			paused = value;
 			mix();
 		},
-		update(intensity: number, speed: number) { output?.update(intensity, speed); },
+		update(intensity: number, speed: number, sim?: Sim) { output?.update(intensity, speed, sim); },
 		dispose() {
 			disposed = true;
 			document.removeEventListener('visibilitychange', visibility);

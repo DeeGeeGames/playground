@@ -99,10 +99,10 @@ export const trace = function (sim: Sim, source: Unit, from: Position, to: Posit
 	return { at: ray.at(closest, contact), target, blocked: closest < length };
 };
 
-export const sectionAt = function (unit: Unit, at: Position): Section {
+export const sectionAt = function (unit: Unit, at: Position, facing = unit.yaw): Section {
 	if (unit.height < 9 || unit.kind === 'tower') return 'core';
 	if (at.y < unit.y + unit.height * .4) return 'legs';
-	const across = (at.x - unit.x) * Math.cos(unit.yaw) + (at.z - unit.z) * Math.sin(unit.yaw);
+	const across = (at.x - unit.x) * Math.cos(facing) + (at.z - unit.z) * Math.sin(facing);
 	return Math.abs(across) < unit.radius * .53 ? 'core' : across > 0 ? 'right' : 'left';
 };
 

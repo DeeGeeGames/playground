@@ -13,7 +13,10 @@ export const profiles = {
 } satisfies Record<Enemy, { height: number; radius: number; hp: number; speed: number; range: number; damage: number; delay: number; weapon: Weapon }>;
 
 const acquire = function (sim: Sim, unit: Unit) {
-	if (unit.team === 'ally' && sim.order === 'engage' && sim.target && sim.target.hp > 0) return sim.target;
+	if (unit.team === 'ally' && sim.order === 'engage') {
+		const priority = sim.designated ?? sim.target;
+		if (priority && priority.hp > 0) return priority;
+	}
 	let chosen: Unit | null = null;
 	let best = Infinity;
 	for (const other of sim.units) {

@@ -1,3 +1,4 @@
+import { validFireMode, validRack } from './systems';
 import { chapterCount, choices } from './campaign';
 import { validCompany, type Company } from './company';
 import type { Frame, Gun, Loadout, Sim } from './types';
@@ -57,6 +58,8 @@ export interface Settings {
 	look: number;
 	invert: boolean;
 	rumble: boolean;
+	holdThrottle?: boolean;
+	lockArms?: boolean;
 	difficulty: number;
 }
 export interface Profile {
@@ -88,6 +91,8 @@ const validProfile = function (data: unknown): data is Profile {
 			int(s.look, 20, 200) &&
 			'invert' in s &&
 			typeof s.invert === 'boolean' &&
+			(!('holdThrottle' in s) || typeof s.holdThrottle === 'boolean') &&
+			(!('lockArms' in s) || typeof s.lockArms === 'boolean') &&
 			'rumble' in s &&
 			typeof s.rumble === 'boolean' &&
 			'difficulty' in s &&
@@ -125,6 +130,8 @@ const validProfile = function (data: unknown): data is Profile {
 	return (
 		!!fit &&
 		typeof fit === 'object' &&
+		(!('rack' in fit) || validRack(fit.rack)) &&
+		(!('fireMode' in fit) || validFireMode(fit.fireMode)) &&
 		!('livery' in fit || 'kit' in fit || 'wingVeteran' in fit) &&
 		'armor' in fit &&
 		int(fit.armor, 0, 3) &&

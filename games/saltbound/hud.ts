@@ -1,6 +1,7 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { frames, weapons } from './arsenal';
-import { aimPoint, angle, bearing, clamp, distance, visible } from './field';
+import { drives } from './systems';
+import { frames, leadPoint, rocketSpec, weapons } from './arsenal';
+import { aimPoint, angle, bearing, clamp, distance, forward, visible } from './field';
 import { names } from './career';
 import { deadline, meetsBonus, type Posting } from './company';
 import { remainingHostiles } from './sim';
@@ -121,20 +122,20 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 		for (const b of sim.mission.buildings) {
 			if (distance(b, player) > 320) continue;
 			c.save();
-			c.rotate(-player.yaw);
+			c.rotate(-sim.torsoYaw);
 			rect(((b.x - player.x - b.w * 0.5) * r) / 300, ((b.z - player.z - b.d * 0.5) * r) / 300, (b.w * r) / 300, (b.d * r) / 300, '#587282a6');
 			c.restore();
 		}
 		ring(0, 0, r * 0.5, '#52898599', 1);
 		for (const d of [-1, 1]) line(0, 0, r * 0.85 * d, -r, '#80e4d066', 1);
 		const dot = function (p: Point, color: string, w: number) {
-			const a = bearing(player, p) - player.yaw;
+			const a = bearing(player, p) - sim.torsoYaw;
 			const d = Math.min(r - 4, (distance(player, p) * r) / 300);
 			rect(Math.sin(a) * d - w / 2, -Math.cos(a) * d - w / 2, w, w, color);
 		};
-		for (const u of sim.units) if (u !== player && u.hp > 0) dot(u, u.team === 'hostile' ? red : mint, u === sim.target ? 9 : 6);
+		for (const u of sim.units) if (u !== player && u.hp > 0) dot(u, u === sim.designated ? gold : u.team === 'hostile' ? red : mint, u === sim.target || u === sim.designated ? 9 : 6);
 		if (stage.kind !== 'clear') dot(stage, gold, 8);
-		const a = player.hull - player.yaw;
+		const a = player.hull - sim.torsoYaw;
 		line(0, 0, Math.sin(a) * r * 0.52, -Math.cos(a) * r * 0.52, ivory, 2.5);
 		rect(-3, -3, 6, 6, mint);
 		c.restore();
@@ -190,7 +191,7 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 			const { x, y, z } = projected.set(p.x, height, p.z).project(camera);
 			const out = z > 1 || z < 0 || Math.abs(x) > 0.79 || Math.abs(y) > 0.55;
 			if (out) {
-				const a = angle(bearing(player, p) - player.yaw);
+				const a = angle(bearing(player, p) - s.torsoYaw);
 				const above = z >= 0 && z < 1 && Math.abs(y) > 0.55 && Math.abs(x) < 0.79;
 				const dx = above ? x : Math.sin(a),
 					dy = above ? -Math.sign(y) : -Math.cos(a);
@@ -230,7 +231,7 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 			for (const u of s.units) {
 				if (u === player || u.hp <= 0 || u.kind === 'tower') continue;
 				if (u.team === 'ally' || visible(s, s.eye, aimPoint(u)) || stage.kind === 'clear')
-					marker(u, u.y + u.height + 2, u.team === 'ally' ? mint : red, false, u === target, u.charge);
+					marker(u, u.y + u.height + 2, u === s.designated ? gold : u.team === 'ally' ? mint : red, false, u === target, u.charge);
 			}
 			if (stage.kind !== 'clear' && distance(player, stage) > 22) marker(stage, s.tower ? 22 : 5, gold, true);
 		}
@@ -270,7 +271,7 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 			c.fillRect(0, 0, W, H);
 			c.save();
 			c.translate(X, Y);
-			c.rotate(incoming - player.yaw - 0.38);
+			c.rotate(incoming - s.torsoYaw - 0.38);
 			ring(0, 0, 92, red, 8, 0.12);
 			c.restore();
 			c.globalAlpha = 1;
@@ -288,38 +289,86 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 			label(won ? 'EXTRACTION CONFIRMED' : s.reason.toUpperCase(), X, Y, portrait ? 24 : 36, won ? mint : red);
 			return;
 		}
-		const aim = target ? gold : mint;
-		ring(X, Y, 16, '#041424aa', 4);
-		ring(X, Y, 16, aim, 1.8);
-		for (const d of [-1, 1]) {
-			line(X + 9 * d, Y, X + 29 * d, Y, dark, 4);
-			line(X + 9 * d, Y, X + 29 * d, Y, aim, 2);
-			if (hit) for (const k of [-1, 1]) line(X + 20 * d, Y + 20 * k, X + 29 * d, Y + 29 * k, ivory, 3);
+		// Project the actual arm ray. The central chevrons stay with the heavier
+		// torso, so a snap across the cockpit never lies about where a round will go.
+		const cross = forward(player.yaw, player.pitch).multiplyScalar(100).add(s.eye).project(camera);
+		const ax = X * (1 + cross.x);
+		const ay = Y * (1 - cross.y);
+		if (Math.hypot(ax - X, ay - Y) > 23) {
+			for (const d of [-1, 1]) {
+				line(X + 7 * d, Y + 6, X + 12 * d, Y, ivory);
+				line(X + 7 * d, Y - 6, X + 12 * d, Y, ivory);
+			}
 		}
-		rect(X - 2, Y - 2, 4, 4, ivory);
+		const rockets = s.loadout.rack === 'rockets';
+		if (rockets) {
+			const rack = s.mounts[2];
+			if (rack.warning && rack.ammo) label('POD   /   ' + rack.warning, X, Y + 48, 16, ivory);
+			const ready = s.mounts[2].ammo > 0 && s.mounts[2].cooldown === 0 && !s.vent;
+			const radius = Y * Math.tan(Math.PI / 45) / Math.tan(camera.fov * Math.PI / 360);
+			for (const d of [-1, 1]) for (const k of [-1, 1]) {
+				const x = X + d * radius, y = Y + k * radius;
+				line(x, y, x - 7 * d, y, ready ? gold : ivory);
+				line(x, y, x, y - 7 * k, ready ? gold : ivory);
+			}
+		}
+		const aim = target ? gold : mint;
+		ring(ax, ay, 16, '#041424aa', 4);
+		ring(ax, ay, 16, aim, 1.8);
+		for (const d of [-1, 1]) {
+			line(ax + 9 * d, ay, ax + 29 * d, ay, dark, 4);
+			line(ax + 9 * d, ay, ax + 29 * d, ay, aim, 2);
+			if (hit) for (const k of [-1, 1]) line(ax + 20 * d, ay + 20 * k, ax + 29 * d, ay + 29 * k, ivory, 3);
+		}
+		rect(ax - 2, ay - 2, 4, 4, ivory);
 		if (target) {
-			ring(X, Y, 34, s.lock === 1 ? gold : ivory, 2.7, s.lock);
-			label(names[target.kind].toUpperCase() + '   ' + Math.round(distance(player, target)) + ' M', X, Y - 66, 20, ivory);
-			label(s.section.toUpperCase() + '  ' + percent(s.section === 'core' ? target.hp / target.maxHp : target[s.section]), X, Y - 45, 17, gold);
-			if (s.lock === 1) label('LOCK   ' + (pad ? 'RB' : touch ? '' : 'Q'), X, Y + 48, 18, gold);
+			ring(ax, ay, 34, s.lock === 1 ? gold : ivory, 2.7, s.lock);
+			label(names[target.kind].toUpperCase() + '   ' + Math.round(distance(player, target)) + ' M', ax, ay - 66, 20, ivory);
+			label(s.section.toUpperCase() + '  ' + percent(s.section === 'core' ? target.hp / target.maxHp : target[s.section]), ax, ay - 45, 17, gold);
+			const rack = s.mounts[2];
+			if (!rockets && rack.warning && rack.ammo) label('RACK  /  ' + rack.warning, ax, ay + 48, 16, ivory);
+			if (s.lock === 1) label('LOCK   ' + (pad ? 'RB' : touch ? '' : 'Q'), ax, ay + 48, 18, gold);
 			s.mounts.forEach(function (m, i) {
-				if (!m.warning) return;
+				if (i === 2 || !m.warning) return;
 				const dx = (i === 0 ? -1 : 1) * (portrait ? 74 : 102);
-				label(m.warning, X + dx, Y, portrait ? 14 : 17, gold, 'center', portrait ? 61 : 90);
+				label(m.warning, ax + dx, ay, portrait ? 14 : 17, gold, 'center', portrait ? 61 : 90);
 			});
 		}
+		const contact = s.designated ?? target;
+		if (contact && contact.hp > 0 && device === 'mouse' && Math.abs(contact.speed) > 1 && visible(s, s.eye, aimPoint(contact))) {
+			for (const [i, m] of s.mounts.entries()) {
+				if (m.weapon !== 'plasma' && m.weapon !== 'rotary' || m.ammo === 0) continue;
+				const lead = projected.copy(leadPoint(s, m.weapon, contact)).project(camera);
+				if (lead.z >= 1 || Math.abs(lead.x) > .75 || Math.abs(lead.y) > .55) continue;
+				const x = X * (1 + lead.x), y = Y * (1 - lead.y);
+				const d = i === 0 ? -1 : 1;
+				ring(x, y, 5, dark, 4);
+				ring(x, y, 5, mint, 1.5);
+				line(x + d * 5, y, x + d * 11, y, mint, 1.5);
+			}
+		}
 		if (time < scoreUntil && !portrait) label(score, X, Y + 75, 19, ivory);
-		const a = angle(player.hull - player.yaw);
+		const a = angle(player.hull - s.torsoYaw);
 		if (!small) {
 			rect(X - 138, 14, 276, 44, dark);
 			for (let i = -6; i <= 6; i++) {
-				const step = Math.round((player.yaw * 36) / Math.PI) + i;
-				const x = X + (step - (player.yaw * 36) / Math.PI) * 21;
+				const step = Math.round((s.torsoYaw * 36) / Math.PI) + i;
+				const x = X + (step - (s.torsoYaw * 36) / Math.PI) * 21;
 				rect(x, 43, 2, step % 3 === 0 ? 10 : 5, ivory);
 				if (step % 3 === 0) label(String((step * 5 + 360) % 360).padStart(3, '0'), x, 30, 16);
 			}
 			label('▼', X, 51, 15, mint);
-			label(Math.abs(a) < 0.5 ? '▲' : a > 0 ? '▶' : '◀', X + clamp(a * 241, -124, 124), 49, 17, gold);
+			const limit = drives[s.loadout.frame].twist;
+			const travel = a / limit;
+			const nearStop = Math.abs(travel) > .96;
+			rect(X - 138, 58, 276, 29, dark);
+			rect(X - 126, 61, 252, 2, '#587282');
+			for (const d of [-1, 1]) rect(X + d * 126 - 1, 56, 3, 8, gold);
+			rect(X, 61, 126 * travel, 2, gold);
+			label('▲', X + travel * 126, 61, 15, nearStop ? red : gold);
+			const heading = Math.round(player.hull * 180 / Math.PI + 360) % 360;
+			label((s.aligning ? 'ALIGNING' : s.centering ? 'CENTERING' : 'LEGS') + '   ' + String(heading).padStart(3, '0') +
+				'°     /     ' + (nearStop ? 'LIMIT' : 'TWIST') + '   ' + Math.round(-a * 180 / Math.PI) + '°', X, 76, 15, nearStop ? red : ivory);
 		}
 		const start = W * 0.093;
 		const width = Math.min(325, W * (portrait ? 0.5 : 0.32));
@@ -363,9 +412,32 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 				label((['L', 'LEG', 'R'][i] ?? '') + '  ' + percent(health), x, 469, 17, color);
 			});
 		}
-		const r = Math.min(69, W * 0.112);
+		const r = Math.min(portrait ? 46 : 69, W * 0.112);
 		radar(s, W - start - r, portrait ? 48 + r : 24 + r, r);
+		const marked = s.designated;
+		if (marked && marked.hp > 0 && portrait) {
+			label('◆  ' + Math.round(distance(player, marked)) + ' M', W - start - r, 42, 16, gold, 'center', r * 2);
+		}
+		if (marked && marked.hp > 0 && !portrait) {
+			const base = W - start - r - 93;
+			const y = 176;
+			const width = 186;
+			const core = marked.hp / marked.maxHp;
+			rect(base, y, width, 28, dark);
+			rect(base, y + 26, width * core, 2, gold);
+			label('◆   ' + names[marked.kind].toUpperCase() + '  /  ' + Math.round(distance(player, marked)) + ' M   ' +
+				percent(core), base + width / 2, y + 13, 16, gold, 'center', width - 8);
+			if (marked.height > 8 && marked.kind !== 'tower') {
+				rect(base, y + 28, width, 27, dark);
+				[marked.left,marked.legs,marked.right].forEach(function (health, i) {
+					const x = base + 31 + i * 62;
+					label(['L ','LEG ','R '][i] + percent(health), x, y + 41, 15, health < .3 ? red : mint);
+				});
+			}
+		}
 		const warning =
+			s.shutdown ? 'SHUTDOWN   ' + s.vent.toFixed(1) + ' s' :
+			small && Math.abs(a) > drives[s.loadout.frame].twist * .96 ? 'TWIST LIMIT   /   ALIGN' :
 			s.vent > 0
 				? 'COOLING   ' + s.vent.toFixed(1) + ' s'
 				: s.heat > 80
@@ -375,7 +447,7 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 						: '';
 		if (warning) label(warning, X, 229, 22, red);
 		const hint =
-			s.mission.training && s.index === 0 && Math.abs(a) < 0.33 && distance(player, stage) > 68 && s.throttle === 0
+			s.mission.training && !s.mission.crossing && s.index === 0 && Math.abs(a) < 0.33 && distance(player, stage) > 68 && s.throttle === 0
 				? touch
 					? 'DRAG TO AIM   /   ALIGN'
 					: pad
@@ -383,10 +455,10 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 						: 'MOUSE   AIM     F   ALIGN LEGS'
 				: first && s.elapsed < 16 && stage.kind === 'clear'
 					? pad
-						? 'RT / LT   FIRE     RB   MISSILES     LB   ZOOM'
+						? 'RT / LT   FIRE     RB   RACK     LB   ZOOM'
 						: touch
-							? 'DRAG TO AIM    •    TAP GUNS TO FIRE'
-							: 'LMB / RMB   FIRE     Q   MISSILES     SHIFT   ZOOM'
+							? 'DRAG TO AIM    •    HOLD GUNS TO FIRE'
+							: 'LMB / RMB   FIRE     Q   RACK     SHIFT   ZOOM'
 					: stage.kind !== 'clear' && !s.tower && distance(player, stage) < 32
 						? 'BRAKE   ' + (touch ? '' : pad ? 'B' : 'SPACE') + '   /   ' + percent(s.progress)
 						: Math.abs(a) > 0.34 && stage.kind !== 'clear'
@@ -445,13 +517,17 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 		label(legSpeed + ' KM/H', left, 654, 18, ivory, 'center', span);
 		label('DRIVE ' + Math.round(s.throttle * 100) + '%', right, 654, 18, mint, 'center', span);
 		const middle = portrait ? W * 0.16 : W * 0.081;
+		label((s.loadout.fireMode ?? 'split').toUpperCase() + '   /   ' + (touch ? 'MODE' : pad ? 'D-RIGHT' : 'G'),
+			X, 577, 16, mint);
 		s.mounts.forEach(function (m, i) {
 			const y = 599 + i * 28;
-			const ready = !m.warning && s.vent === 0 && m.cooldown === 0 && (i !== 2 || s.lock === 1);
+			const ready = m.ammo > 0 && !m.warning && s.vent === 0 && m.cooldown === 0 && (i !== 2 || rockets || s.lock === 1);
 			const icon = (pad ? ['RT', 'LT', 'RB'] : touch ? ['1', '2', '3'] : ['L', 'R', 'Q'])[i];
-			label(icon + '  ' + m.weapon.toUpperCase(), X - middle, y, 18, m.warning ? gold : ready ? mint : ivory, 'left', middle * 1.16);
-			label(m.ammo === Infinity ? '∞' : m.ammo === 0 ? 'R' : String(m.ammo), X + middle, y, 18, ready ? gold : ivory, 'right', middle * 0.48);
-			rect(X - middle, y + 11, middle * 2 * Math.max(0, 1 - m.cooldown / weapons[m.weapon].cooldown), 2, ready ? mint : '#697987');
+			label(icon + '  ' + (m.reserve ? 'BACKUP' : i === 2 && rockets ? 'ROCKETS' : m.weapon.toUpperCase()), X - middle, y, 18, m.warning ? gold : ready ? mint : ivory, 'left', middle * 1.16);
+			label(m.ammo === Infinity ? '∞' : m.ammo === 0 ? 'OUT' : String(m.ammo), X + middle, y, 18, ready ? gold : ivory, 'right', middle * 0.48);
+			const fill = m.burn > 0 ? m.burn / .48 : m.spin > 0 ? m.spin : 1 - m.cooldown / (rockets && i === 2 ? rocketSpec : weapons[m.weapon]).cooldown;
+			rect(X - middle, y + 11, middle * 2, 2, '#324151');
+			rect(X - middle, y + 11, middle * 2 * clamp(fill, 0, 1), 2, m.burn || m.spin ? gold : ready ? mint : '#697987');
 		});
 		c.restore();
 		if (player.legs === 0 || player.left === 0 || player.right === 0)

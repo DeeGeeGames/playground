@@ -102,12 +102,25 @@ const effects = function (scene: T.Scene) {
 	};
 	const draw = function (sim: Sim, dt: number) {
 		batch.count = 0;
+		for (const { beam, reserve } of sim.mounts) {
+			if (!beam) continue;
+			const { from, to } = beam;
+			const width = (reserve ? .095 : .16) * (1 + .1 * Math.sin(sim.time * 52));
+			streak(from, to, bolts.laser, width);
+			dummy.position.copy(to);
+			dummy.scale.setScalar(width * 4);
+			put(0xf2ffff);
+		}
 		for (const p of sim.projectiles) {
-			if (p.weapon === 'missiles' && Math.random() < dt * 42) emit(p, 1, 0.45, false, 0x9e9592);
+			const rocket = p.weapon === 'missiles' && !p.target;
+			if (p.weapon === 'missiles' && Math.random() < dt * 42) emit(p, 1, rocket ? .31 : .45, false, 0x9e9592);
 			const tint = p.source.team === 'hostile' ? 0xff4824 : bolts[p.weapon];
-			if (delta.subVectors(p, sim.eye).length() < 2) continue;
-			const width = Math.min(p.weapon === 'plasma' ? 1.15 : 0.65, (delta.subVectors(p, sim.eye).length() * 0.039) / (1 + sim.zoom));
-			streak(p, { x: p.x - p.vx * 0.055, y: p.y - p.vy * 0.055, z: p.z - p.vz * 0.055 }, tint, width);
+			const range = delta.subVectors(p, sim.eye).length();
+			if (range < 2) continue;
+			const tracer = p.weapon === 'rotary' && p.source === sim.player;
+			const width = Math.min(tracer ? .2 : rocket ? .43 : p.weapon === 'plasma' ? 1.15 : .65, range * .039 / (1 + sim.zoom));
+			const tail = Math.min(tracer ? .022 : rocket ? .033 : .055, p.travel / Math.hypot(p.vx, p.vy, p.vz));
+			streak(p, { x: p.x - p.vx * tail, y: p.y - p.vy * tail, z: p.z - p.vz * tail }, tint, width);
 			dummy.position.copy(p);
 			dummy.scale.setScalar(width * 1.13);
 			put(0xfff4af);
@@ -216,15 +229,16 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 	const effect = function (e: SimEvent) {
 		ride.effect(e);
 		if (e.kind === 'fire') {
-			const { weapon, from, to } = e;
+			const { weapon, from } = e;
 			if (e.source === sim.player) {
 				if (!e.mount) left = 1;
 				else if (e.mount === 1) right = 1;
-				const heavy = weapon === 'railgun' || weapon === 'shotgun';
-				if (weapon !== 'plasma' && weapon !== 'missiles') {
-					const a = new T.Vector3().copy(from),
-						b = new T.Vector3().copy(to);
-					fx.beams.push({ a, b, color: bolts[weapon], life: weapon === 'laser' ? 0.17 : 0.105, width: heavy ? 0.19 : 0.11 });
+				if (e.pellets) {
+					const a = new T.Vector3().copy(from);
+					const rail = weapon === 'railgun';
+					for (const to of e.pellets) fx.beams.push({
+						a, b: new T.Vector3().copy(to), color: bolts[weapon], life: rail ? .19 : .08, width: rail ? .21 : .075,
+					});
 				}
 			} else fx.emit(from, 9, 0.88, true, 0xffa128);
 		}
@@ -263,10 +277,10 @@ export const sortieView = function (renderer: T.WebGLRenderer, site: Contract, s
 		const collapse = sim.status === 'lost' ? Math.min(1, finish * finish * 2) : 0;
 		camera.position.y *= 1 - collapse * 0.6;
 		ride.update(dt, drop);
-		// Roll around the shot ray. Even at maximum recoil the sight stays on the hit point.
+		// The optics ride with the torso. The HUD projects the independent arm ray.
 		camera.rotation.set(
-			player.pitch - drop * 0.3 - collapse * 0.24 - (sim.status === 'won' ? finish * 0.42 : 0),
-			-player.yaw,
+			sim.torsoPitch - drop * 0.3 - collapse * 0.24 - (sim.status === 'won' ? finish * 0.42 : 0),
+			-sim.torsoYaw,
 			-ride.seat.roll * 0.56 + collapse * 0.3,
 			'YXZ'
 		);
