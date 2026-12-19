@@ -3,55 +3,36 @@ import { prey, wolf, type Creature, type Pose } from './animals';
 import { preyType, progress, type Body, type Game } from './game';
 import { height, landscape } from './landscape';
 import { coat, echoes, packs, type Identity } from './lore';
+import { rockMaterial, surfaceMap, type SurfaceMap } from './materials';
+import { skyDome } from './sky';
 import type { Settings } from './progress';
 import { randomStream } from './terrain';
 import { angle, clamp, distance, heading, home, lookout, offset, type Point } from './world';
 
-const skyDome = function() {
-	const material = new T.ShaderMaterial({
-		side: T.BackSide, depthWrite: false,
-		uniforms: { dawn: new T.Uniform(1), dusk: new T.Uniform(0) },
-		vertexShader: `
-			varying vec3 dir;
-			void main() {
-				dir = position;
-				gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-			}`,
-		fragmentShader: `
-			uniform float dawn;
-			uniform float dusk;
-			varying vec3 dir;
-			void main() {
-				vec3 v = normalize(dir);
-				float y = smoothstep(.0,.66,v.y);
-				vec3 night = mix(vec3(.22,.31,.48),vec3(.018,.046,.15),y);
-				vec3 day = mix(vec3(.93,.73,.51),vec3(.082,.32,.51),y);
-				vec3 rose = mix(vec3(1.,.46,.21),vec3(.075,.10,.26),smoothstep(.045,.45,v.y));
-				vec3 color = mix(mix(day,night,dusk),rose,dawn);
-				vec3 sun = normalize(vec3(-.15,.19,-1.));
-				float d = length(v-sun);
-				color += (vec3(1.,.54,.18)*(1.-dusk) + vec3(.26,.38,.52)*dusk) *
-					(.44*exp(-d*5.) + .42*exp(-d*14.));
-				color += vec3(1.,.94,.68) * (1.-smoothstep(.0,.002,d-mix(.035,.087,dawn)));
-				gl_FragColor = vec4(color,1.);
-				#include <colorspace_fragment>
-			}`,
-	});
-	return new T.Mesh(new T.SphereGeometry(380, 32, 20), material);
-};
-
-const decorations = function() {
+const decorations = function(texture: SurfaceMap) {
 	const root = new T.Group();
-	const stone = new T.DodecahedronGeometry(1);
+	const stone = new T.DodecahedronGeometry(1, 2);
+	const positions = stone.getAttribute('position');
+	for (let i = 0; i < positions.count; i++) {
+		const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+		const radius = 1 + .087 * Math.sin(7 * x + 6 * z + 5 * y) + .05 * Math.cos(13 * z - 4 * x);
+		positions.setXYZ(i, x * radius, y * radius, z * radius);
+	}
+	stone.computeVertexNormals();
 	const diamond = new T.OctahedronGeometry(1);
 	const ring = new T.TorusGeometry(0.59, 0.039, 4, 4);
-	const granite = new T.MeshLambertMaterial({ color: 0x605964, flatShading: true });
-	const charcoal = new T.MeshLambertMaterial({ color: 0x2a2630, flatShading: true });
+	const granite = rockMaterial(texture);
+	const charcoal = rockMaterial(texture);
+	granite.vertexColors = charcoal.vertexColors = false;
+	granite.color.setHex(0x847772);
+	charcoal.color.setHex(0x40393e);
 	const gold = new T.MeshBasicMaterial({ color: 0xffdf8d });
 	const red = new T.MeshBasicMaterial({ color: 0xff5b38 });
 	const blue = new T.MeshBasicMaterial({ color: 0x73ffff });
 	for (const surface of [granite, charcoal, gold, red, blue]) {
-		surface.onBeforeCompile = function(shader) {
+		const base = surface.onBeforeCompile;
+		surface.onBeforeCompile = function(shader, renderer) {
+			base.call(surface, shader, renderer);
 			shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
 				#include <clipping_planes_fragment>
 				float dither = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00583))));
@@ -138,7 +119,7 @@ const specks = function() {
 const poseOf = function(a: Body, time: number): Pose {
 	const t = progress(a);
 	return {
-		time, speed: a.speed, turn: a.turn, bite: a.move === 'bite' ? t : 0, leap: a.move === 'leap' ? t : 0,
+		time, turn: a.turn, bite: a.move === 'bite' ? t : 0, leap: a.move === 'leap' ? t : 0,
 		dodge: a.move === 'dodge' ? t : 0, howl: a.move === 'howl' ? t : 0,
 		hit: a.wound > 0 && a.hp > 0 ? 1 - a.wound / 0.35 : 0, death: a.move === 'dead' ? t : 0,
 		rest: a.move === 'feed' ? Math.sin(Math.PI * t) : a.windup > 0 ? 0.32 : 0,
@@ -159,7 +140,7 @@ const makeAnimal = function(a: Body, site: number): Creature {
 };
 const placeAnimal = function(creature: Creature, p: Point, yaw: number, pose: Pose) {
 	const root = creature.root;
-	root.position.set(p.x, height(p.x, p.z) + 0.025, p.z);
+	root.position.set(p.x, height(p.x, p.z), p.z);
 	const front = offset(p, yaw, 0.6);
 	const rear = offset(p, yaw, -0.6);
 	root.rotation.set(-Math.atan2(height(front.x, front.z) - height(rear.x, rear.z), 1.2), yaw, 0, 'YXZ');
@@ -174,20 +155,22 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 	scene.fog = fog;
 	const cam = new T.PerspectiveCamera(51, 1, 0.07, 450);
 	const sky = skyDome();
-	const terrain = landscape();
-	const stones = decorations();
+	const granite = surfaceMap('gneiss');
+	const terrain = landscape(granite);
+	const stones = decorations(granite);
 	const motes = specks();
 	const light = new T.DirectionalLight(0xffcc85, 2.7);
-	const fill = new T.HemisphereLight(0xd3e4ff, 0xffbfa2, 1.66);
+	const fill = new T.HemisphereLight(0xd3e4ff, 0xe6aa85, 1.66);
 	const rim = new T.DirectionalLight(0xffedcb, 1.55);
 	light.castShadow = true;
 	light.shadow.mapSize.set(1536, 1536);
-	light.shadow.normalBias = 0.026;
+	light.shadow.normalBias = 0.019;
+	light.shadow.radius = 1.65;
 	light.shadow.bias = -0.00022;
 	Object.assign(light.shadow.camera, { left: -20, right: 20, bottom: -20, top: 20, near: 1, far: 90 });
 	light.shadow.camera.updateProjectionMatrix();
 	rim.position.set(7, 4, 5);
-	scene.add(sky, terrain.root, stones.root, motes.cloud, fill, light, light.target, rim);
+	scene.add(sky.mesh, terrain.root, stones.root, motes.cloud, fill, light, light.target, rim);
 	const cast = new Map<Body, Creature>();
 	let avatar: Creature | undefined;
 	let skin = '';
@@ -201,8 +184,17 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		screen.set(p.x, height(p.x, p.z) + dy, p.z).project(cam);
 		return { x: (1 + screen.x) * innerWidth / 2, y: (1 - screen.y) * innerHeight / 2, visible: screen.z > -1 && screen.z < 1 };
 	};
-	const sunset = new T.Color(0xffbd8d);
-	const day = new T.Color(0xffdeb2);
+	const hitPoint = function(body: Body) {
+		const animal = body.kind === 'hero' ? avatar : cast.get(body);
+		if (!animal?.root.visible) return;
+		screen.setFromMatrixPosition(animal.spine.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+		const size = innerHeight * animal.root.scale.y / (-2 * screen.z * Math.tan(cam.fov * Math.PI / 360));
+		screen.applyMatrix4(cam.projectionMatrix);
+		if (screen.z < -1 || screen.z > 1) return;
+		return { x: (1 + screen.x) * innerWidth / 2, y: (1 - screen.y) * innerHeight / 2, size };
+	};
+	const sunset = new T.Color(0xfabe89);
+	const day = new T.Color(0xf1d1a9);
 	const night = new T.Color(0x768eb5);
 	const draw = function(game: Game, menu: boolean, editing: boolean, identity: Identity, settings: Settings, time: number, dt: number, ending = false) {
 		const { hero, s } = game;
@@ -233,7 +225,7 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		}
 		const pose = poseOf(hero, menu || ending ? time : s.time);
 		if (menu || ending) {
-			pose.speed = pose.hit = pose.death = pose.rest = pose.bite = pose.leap = pose.dodge = pose.turn = 0;
+			pose.hit = pose.death = pose.rest = pose.bite = pose.leap = pose.dodge = pose.turn = 0;
 			pose.howl = !editing && time % 21 > 18 ? (time % 21 - 18) / 3 : 0;
 		}
 		placeAnimal(avatar, p, ending ? -2.93 : menu ? -0.83 + camera.spin : hero.yaw, pose);
@@ -263,18 +255,16 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			}
 		}
 		const dusk = menu || ending ? 0 : game.trial ? 1 : clamp((-Math.cos(s.time * Math.PI / 180) - 0.05) * 1.45, 0, 1);
-		if (sky.material.uniforms['dawn']) sky.material.uniforms['dawn'].value = menu ? 1 : 0;
-		if (sky.material.uniforms['dusk']) sky.material.uniforms['dusk'].value = dusk;
 		fog.color.copy(menu ? sunset : day).lerp(night, dusk);
-		fog.density = menu ? 0.016 : game.scent ? 0.028 : 0.0125;
-		light.position.set(p.x - 20, y + (menu ? 14 : 32), p.z - 17);
+		fog.density = menu ? 0.0127 : game.scent ? 0.028 : 0.0102;
+		light.position.set(p.x - 6, y + (menu ? 12 : 18), p.z - 32);
 		light.target.position.set(p.x, y, p.z);
-		light.intensity = menu ? 3.25 : 2.8 - dusk * 1.8;
-		light.color.setHex(menu ? 0xffac58 : dusk > 0.6 ? 0xb6d4ff : 0xffda9e);
-		fill.intensity = menu ? 1.62 : 1.84 - dusk * 0.55;
-		fill.color.setHex(dusk > 0.6 ? 0x9daadb : 0xc1deff);
-		rim.intensity = menu ? 1.25 : 0.52;
-		terrain.update(p.x, p.z, time);
+		light.intensity = menu ? 5.3 : 4.65 - dusk * 3.5;
+		light.color.setHex(menu ? 0xffb35e : dusk > 0.6 ? 0xb6d4ff : 0xffd391);
+		fill.intensity = menu ? 1.59 : 1.48 - dusk * 0.32;
+		fill.color.setHex(dusk > 0.6 ? 0x9daadb : 0x9fbfff);
+		rim.intensity = menu ? 1.06 : 0.63 - dusk * 0.34;
+		terrain.update(p.x, p.z, time, settings.quality, avatar.paws, dusk);
 		stones.update(game, p, time, menu);
 		motes.update(p, time, menu);
 		if (ending) {
@@ -303,14 +293,14 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		}
 		wasMenu = menu;
 		cam.updateProjectionMatrix();
-		sky.position.copy(cam.position);
+		sky.update(menu, dusk, fog.color, cam.position);
 		renderer.render(scene, cam);
 	};
 	const dispose = function() {
 		for (const model of cast.values()) model.dispose();
 		avatar?.dispose();
-		for (const unit of [terrain, stones, motes, sky.geometry, sky.material, light, renderer]) unit.dispose();
+		for (const unit of [terrain, stones, motes, sky, granite, light, renderer]) unit.dispose();
 	};
-	return { draw, dispose, project, camera };
+	return { draw, dispose, project, hitPoint, camera };
 };
 export type Scene = ReturnType<typeof createScene>;
