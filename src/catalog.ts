@@ -11,6 +11,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Cinderwing',
+		thumbnail: './games/cinderwing/cover.webp',
+		thumbnailAlt: 'A red rescue jet banks above the clouds near Lantern Rock.',
+		href: './games/cinderwing/',
+		description: 'Catch enemy fire and launch it back as guided missiles. Rescue eighteen missing crew across six flights to relight a lighthouse in the sky.',
+		controls: 'Gamepad · Keyboard · Mouse · Touch',
+		category: 'Arcade shooter',
+	},
+	{
 		title: 'Continental Defense',
 		thumbnail: './games/continental-defense/cover.webp',
 		thumbnailAlt: 'Two alien fronts converge on a defense shield in Germany.',
