@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Riftburn',
+		thumbnail: './games/riftburn/cover.webp',
+		thumbnailAlt: 'A white-haired fighter charges a blue plasma fist over a city at sunset.',
+		href: './games/riftburn/',
+		description: 'Fight through three skyborne hordes. Chain aerial kicks, turn life into power and push back the guardians in beam clashes.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Survival brawler',
+		status: 'Full game',
+	},
+	{
 		title: 'Princess Starbell',
 		thumbnail: './games/starbell/cover.webp',
 		thumbnailAlt: 'Starbell flies over a moonlit castle with her star wand raised.',
