@@ -94,6 +94,6 @@ export const createEffects = function () {
 		}
 		p.restore();
 	};
-	return { apply, advance, shake, draw, hurting: function () { return pain > 0.12; } };
+	return { apply, advance, shake, draw, recoil: function () { return Math.min(1, (0.34 - pain) / 0.1, pain / 0.2); } };
 };
 export type Effects = ReturnType<typeof createEffects>;

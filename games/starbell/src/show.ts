@@ -1,4 +1,5 @@
-import { ease, halo, heart, ring, sprite, star, tongue, unit, type Pen, type Art } from './paint';
+import { beat } from './motion';
+import { type Pose, cel, drawStarbell, ease, halo, heart, ring, sprite, star, tongue, unit, type Pen, type Art } from './paint';
 import { landscape } from './stage';
 
 export const openingLines = [
@@ -39,9 +40,9 @@ const shadow = function (p: Pen, x: number, radius: number) {
 	p.fill();
 };
 
-const prisoner = function (p: Pen, art: Art, x: number, y: number, angle: number, wrapped: number) {
+const prisoner = function (p: Pen, art: Art, x: number, y: number, angle: number, wrapped: number, cape: number) {
 	halo(p, x, y, 120, '#ffee957c');
-	sprite(p, art('prince'), x, y, 155, angle);
+	cel(p, art, 'pip', cape, x, y, 210, angle);
 	if (wrapped <= 0) return;
 	p.save();
 	p.translate(x, y);
@@ -51,7 +52,7 @@ const prisoner = function (p: Pen, art: Art, x: number, y: number, angle: number
 		p.lineCap = 'round';
 		p.lineWidth = width;
 		p.strokeStyle = color;
-		p.setLineDash([wrapped * 242, 250]);
+		p.setLineDash([wrapped * 300, 400]);
 		p.beginPath();
 		p.moveTo(35, offset + 1);
 		p.bezierCurveTo(4, offset + 10, -54, offset - 13, -55, offset + 7);
@@ -69,7 +70,7 @@ const prisoner = function (p: Pen, art: Art, x: number, y: number, angle: number
 export const opening = function (p: Pen, art: Art, t: number, reduced: boolean) {
 	const chase = t >= 7.06;
 	const run = ease((t - 7.18) / 2.85);
-	const stride = reduced ? 0 : Math.sin(t * 16);
+	const wind = reduced ? 0 : beat(t * 0.78);
 	landscape(p, art, 0, reduced ? 0 : t * 0.23, chase ? 0.48 + run * 0.52 : ease(t / 11));
 	stageFloor(p, art, chase && !reduced ? (t - 7.06) * 134 : 0);
 	if (!chase) {
@@ -81,32 +82,38 @@ export const opening = function (p: Pen, art: Art, t: number, reduced: boolean) 
 		const py = 266 - pull * 64 - 28 * Math.sin(pull * Math.PI);
 		shadow(p, mx, 110);
 		shadow(p, px, 43 - pull * 20);
-		const body = t > 3.45 && t < 4.69 ? 'sticky2' : 'sticky';
-		const width = body === 'sticky2' ? 278 : 308;
-		sprite(p, art(body), mx, 356 - width / 2 * art(body).height / art(body).width, width);
-		if (snap > 0) tongue(p, mx - 52, 157, mx - 52 + (px - mx + 52) * snap, 157 + (py - 157) * snap, 16, 54 * (1 - pull));
-		prisoner(p, art, px, py, pull * -0.28, ease((t - 5.09) / 0.24));
+		const reach = ease((t - 3.02) / 0.57) * (1 - ease((t - 4.18) / 0.59));
+		cel(p, art, 'sticky', reach, mx, 208, 332);
+		if (snap > 0) tongue(p, mx - 12, 146, mx - 12 + (px - mx + 12) * snap, 146 + (py - 146) * snap, 16, 54 * snap * (1 - pull));
+		const cape = pull + (1 - pull) * wind * 0.4;
+		prisoner(p, art, px, py, pull * -0.28, ease((t - 5.09) / 0.24), cape);
 		if (t < 2.4) heart(p, 308, 164 + Math.cos(t * 3) * 5, 17);
 	} else {
 		const mx = 340 + 814 * run;
-		const frame = stride > 0 ? 'run' : 'run2';
-		const my = 361 - 152 * art(frame).height / art(frame).width - Math.abs(stride) * 13;
+		const cycle = reduced ? 0 : (t - 7.06) * 2.18;
+		const stride = beat(cycle * 2 - 0.25);
+		const my = 216 - 7 * stride;
 		const tx = mx + 376;
 		shadow(p, tx, 70);
-		sprite(p, art('toad'), tx, 285 - 53 * Math.abs(stride), 145, 0, -1);
-		sprite(p, art(stride > 0 ? 'moth' : 'moth2'), tx - 58, 110 + 9 * stride, 166, -0.1, -1);
-		sprite(p, art('boar'), tx + 189, 278 - 15 * Math.abs(stride), 174, 0, -1);
+		const hop = beat(cycle * 0.84);
+		cel(p, art, 'toad', hop, tx, 277 - 54 * hop, 173, 0, -1);
+		cel(p, art, 'moth', beat(cycle * 1.34), tx - 58, 103 + 13 * hop, 199, -0.1, -1);
+		cel(p, art, 'boar', stride, tx + 189, 263 - 13 * stride, 199, 0, -1);
 		shadow(p, mx, 115);
-		sprite(p, art(frame), mx, my, 304, 0, -1);
-		tongue(p, mx + 102, my - 40, mx + 170, my - 10, 16, 8);
-		prisoner(p, art, mx + 173, my - 15, 0.17, 1);
+		cel(p, art, 'run', Math.floor(cycle * 8) % 8 / 7, mx, my, 324, 0, -1);
+		const sway = reduced ? 0 : Math.sin(cycle * Math.PI * 2);
+		const py = my - 15 + 6 * sway;
+		tongue(p, mx + 78, my - 31, mx + 170, py + 5, 16, 8);
+		prisoner(p, art, mx + 173, py, 0.17 + 0.058 * sway, 1, 0.9 + sway * 0.1);
 	}
 	const pursue = ease((t - 9.64) / 1.58);
 	const hx = chase ? -90 + 260 * ease((t - 7.68) / 1.04) + pursue * 940 : 201 - 40 * ease((t - 2.15) / 0.86);
 	const hy = 249 + (reduced ? 0 : 7 * Math.sin(t * 3.2)) - pursue * 96;
-	const pose = t > 9.55 ? 'dash' : t > 7.7 ? 'cast' : t > 5 && t < 5.45 ? 'hurt' : 'idle';
-	sprite(p, art(pose), hx, hy, 187, -pursue * 0.13);
-	if (t > 7.7) halo(p, hx + 84, hy - 25, 51, '#fff294');
+	const flinch = ease((t - 4.97) / 0.17) * (1 - ease((t - 5.36) / 0.34));
+	const pose: Pose = chase ? { strip: 'speed', phase: 0.5 + 0.5 * ease((t - 9.44) / 0.43) }
+		: flinch > 0 ? { strip: 'recoil', phase: flinch } : { strip: 'glide', phase: wind };
+	const tip = drawStarbell(p, art, pose, hx, hy, -pursue * 0.13 - flinch * 0.075, 2.05);
+	if (chase && tip) halo(p, tip.x, tip.y, 51 * ease((t - 7.7) / 0.44), '#fff294');
 	const cut = unit(1 - Math.abs(t - 7.06) / 0.24);
 	p.fillStyle = 'rgba(21,10,46,' + cut + ')';
 	p.fillRect(0, 0, 960, 540);
@@ -124,8 +131,9 @@ export const ending = function (p: Pen, art: Art, time: number, reduced: boolean
 			ring(p, x, y, 114 + free * 56, '#ffe3a2', 8 * (1 - free));
 			halo(p, x, y, 166, '#ffe6cfa6');
 		}
-		sprite(p, art('prince'), x, y, 166);
-		sprite(p, art('idle'), 218 + 162 * meet, 240, 195);
+		const wind = reduced ? 0 : beat(t * 0.76);
+		cel(p, art, 'pip', wind * 0.4, x, y, 221);
+		drawStarbell(p, art, { strip: 'glide', phase: wind }, 218 + 162 * meet, 237 + wind * 6, 0, 2.1);
 		if (meet > 0.75) heart(p, 478, 131, 26 * meet);
 	}
 	if (t >= 4.7) {

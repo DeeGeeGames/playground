@@ -55,9 +55,13 @@ const line = function (c: Combat, kind: Strike['kind'], from: Point, end: Point,
 	return windup + duration;
 };
 
+export const emitter = function (e: Enemy, at: Point = e) {
+	return e.kind === 'sticky' ? { x: at.x - e.r * 0.46, y: at.y - e.r * 0.52 }
+		: { x: at.x - e.r * 0.62, y: at.y + e.r * 0.16 };
+};
+
 const attack = function (c: Combat, e: Enemy) {
-	const from = e.kind === 'sticky' ? { x: e.x - e.r * 0.46, y: e.y - e.r * 0.52 }
-		: { x: e.x - e.r * 0.62, y: e.y + e.r * 0.16 };
+	const from = emitter(e);
 	const turn = e.turn++;
 	const angry = e.hp <= e.maxHp * 0.5;
 	const extra = c.difficulty === 'encore' ? 2 : 0;
