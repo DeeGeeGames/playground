@@ -114,8 +114,10 @@ const move = function (s: Run, i: Input) {
 	}
 	if (i.dash && !p.dodge && p.powered) {
 		const d = i.x || i.y ? direction({ x: 0, y: 0 }, i) : { x: p.facing, y: 0 };
+		p.facing = Math.sign(d.x) || p.facing;
 		p.vx = d.x * 1280;
 		p.vy = d.y * 1280;
+		p.dashY = d.y;
 		p.dash = 0.155;
 		p.dodge = 0.54;
 		p.swing = 0;
@@ -125,7 +127,18 @@ const move = function (s: Run, i: Input) {
 		if (p.fall) return;
 	}
 	if (p.dash) {
-		spark(s, p, 'dash', p.facing);
+		if (p.turn === p.facing) {
+			s.sparks.push({
+				kind: 'dash',
+				x: p.x,
+				y: p.y,
+				size: p.facing,
+				dashY: p.dashY,
+				phase: 1 - p.dash / 0.155,
+				t: 0,
+				seed: 0,
+			});
+		}
 		if (s.skills.flame) {
 			for (const f of s.foes) if (distance(p, f) < f.r + 68 && !f.hurt) damage(s, f, 40 * output(s), 440);
 		}
@@ -141,7 +154,7 @@ const move = function (s: Run, i: Input) {
 			if (p.fall) return;
 		} else p.vy += (p.beam || p.swing || p.charge ? 540 : 1580) * dt;
 	}
-	if (i.x && !p.swing && !p.beam) p.facing = Math.sign(i.x);
+	if (i.x && !p.swing && !p.dash && !p.beam) p.facing = Math.sign(i.x);
 	p.x += p.vx * dt;
 	p.y = clamp(p.y + p.vy * dt, ceiling, stand);
 	p.stride += (Math.abs(p.vx) * dt) / 165;
@@ -284,6 +297,7 @@ export const support = function (s: Run) {
 				vy: Math.sin(a) * 660,
 				power: 11 * output(s),
 				enemy: false,
+				heat: !!p.burn,
 				target,
 				life: 1.4,
 			});
