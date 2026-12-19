@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Ash Meridian',
+		thumbnail: './games/ash-meridian/cover.webp',
+		thumbnailAlt: 'A white and amber mech stands over the volcanic frontier at sunset.',
+		href: './games/ash-meridian/',
+		description: 'Command a mercenary company across nine disputed worlds. Choose contracts, refit your mechs and turn the front in hex-based combat.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Mech tactics',
+		status: 'Full game',
+	},
+	{
 		title: 'Thornveil',
 		thumbnail: './games/thornveil/cover.webp',
 		thumbnailAlt: 'A ranger and a winged fairy at sunset in the enchanted wood.',
