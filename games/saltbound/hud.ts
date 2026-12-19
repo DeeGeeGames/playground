@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import { weapons } from './arsenal';
 import { aimPoint, angle, bearing, clamp, distance, visible } from './field';
 import { names } from './career';
+import { remainingHostiles } from './sim';
 import type { Input, Point, Sim, SimEvent } from './types';
 
 const mint = '#69ffdd',
@@ -272,12 +273,13 @@ export const hud = function (canvas: HTMLCanvasElement) {
 		rect(start, 32, width, 62, dark);
 		rect(start, 32, 4, 62, gold);
 		label(stage.label.toUpperCase(), start + 14, 53, 23, ivory, 'left', width - 22);
-		const note =
-			stage.kind === 'clear'
-				? s.units.filter((u) => u.hp > 0 && u.team === 'hostile').length + s.pending.length + ' HOSTILES'
-				: stage.kind === 'defend'
-					? Math.ceil((stage.duration ?? 40) - s.elapsed) + ' S  /  ' + percent((s.tower?.hp ?? 0) / (s.tower?.maxHp ?? 1)) + ' HP'
-					: Math.round(distance(player, stage)) + ' M   /   ' + percent(s.progress);
+		let note: string;
+		if (stage.kind === 'clear') {
+			const count = remainingHostiles(s);
+			note = count + (count === 1 ? ' HOSTILE' : ' HOSTILES');
+		} else if (stage.kind === 'defend') {
+			note = Math.ceil((stage.duration ?? 40) - s.elapsed) + ' S  /  ' + percent((s.tower?.hp ?? 0) / (s.tower?.maxHp ?? 1)) + ' HP';
+		} else note = Math.round(distance(player, stage)) + ' M   /   ' + percent(s.progress);
 		label('0' + (s.index + 1) + '   ' + note, start + 14, 78, 18, gold, 'left', width - 24);
 		rect(start, 92, s.progress * width, 3, gold);
 		const ally = s.units.find((u) => u.team === 'ally');
@@ -347,7 +349,10 @@ export const hud = function (canvas: HTMLCanvasElement) {
 				l = X - w * 0.5,
 				y = small ? 144 : 124;
 			rect(l, y, w, 62, dark);
-			if (comm.naturalWidth) {
+			if (speaker === 'Mercy') {
+				label('RADIO', l + 31, y + 18, 16, gold);
+				label('MERCY', l + 31, y + 40, 18);
+			} else if (comm.naturalWidth) {
 				const span = comm.naturalWidth / 2;
 				c.drawImage(comm, (id % 2) * span, Math.floor(id / 2) * span, span, span, l, y, 62, 62);
 			}
@@ -382,9 +387,13 @@ export const hud = function (canvas: HTMLCanvasElement) {
 		const middle = portrait ? W * 0.16 : W * 0.081;
 		s.mounts.forEach(function (m, i) {
 			const y = 599 + i * 28;
-			const ready = s.vent === 0 && m.cooldown === 0 && (i !== 2 || s.lock === 1);
+			const ready = !m.warning && s.vent === 0 && m.cooldown === 0 && (i !== 2 || s.lock === 1);
 			const icon = (pad ? ['RT', 'LT', 'RB'] : touch ? ['1', '2', '3'] : ['L', 'R', 'Q'])[i];
-			label(icon + '  ' + m.weapon.toUpperCase(), X - middle, y, 18, ready ? mint : ivory, 'left', middle * 1.16);
+			if (m.warning) {
+				const dx = (i === 0 ? -1 : 1) * (portrait ? 74 : 102);
+				label(m.warning, X + dx, Y, portrait ? 14 : 17, gold, 'center', portrait ? 61 : 90);
+			}
+			label(icon + '  ' + m.weapon.toUpperCase(), X - middle, y, 18, m.warning ? gold : ready ? mint : ivory, 'left', middle * 1.16);
 			label(m.ammo === Infinity ? '∞' : m.ammo === 0 ? 'R' : String(m.ammo), X + middle, y, 18, ready ? gold : ivory, 'right', middle * 0.48);
 			rect(X - middle, y + 11, middle * 2 * Math.max(0, 1 - m.cooldown / weapons[m.weapon].cooldown), 2, ready ? mint : '#697987');
 		});

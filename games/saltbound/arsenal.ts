@@ -147,25 +147,27 @@ const sight = function (sim: Sim, input: Input, dt: number) {
 	return target && !ray.target ? aimPoint(target) : ray.at;
 };
 
-const shoot = function (sim: Sim, slot: number, weapon: Weapon, point: Position) {
+const muzzle = function ({ player, eye }: Sim, slot: number) {
+	return { ...along(eye, player.yaw + Math.PI / 2, (slot === 0 ? -.78 : .78) * player.radius),
+		y: eye.y + (slot === 2 ? .5 : -1.9) };
+};
+
+const firingPoint = function ({ target, eye }: Sim, weapon: Weapon, point: Position) {
+	if (weapon !== 'plasma' || !target || target.kind === 'tower') return point;
+	// Lead the chassis along its actual travel heading.
+	return { ...along(point, target.hull, target.speed * distance(target, eye) / 165), y: point.y };
+};
+
+const shoot = function (sim: Sim, slot: number, weapon: Weapon, from: Position, point: Position) {
 	const { player, eye, target } = sim;
 	const data = weapons[weapon];
-	const from = { ...along(eye, player.yaw + Math.PI / 2, (slot === 0 ? -.78 : .78) * player.radius),
-		y: eye.y + (slot === 2 ? .5 : -1.9) };
 	player.recoil = 1;
 	sim.shots += weapon === 'missiles' ? 3 : 1;
 	if (weapon === 'missiles' || weapon === 'plasma') {
-		const lead = new Vector3().copy(point);
-		if (weapon === 'plasma' && target && target.kind !== 'tower') {
-			// Lead the chassis along its actual travel heading.
-			const drift = along(lead, target.hull, target.speed * distance(target, eye) / 165);
-			lead.x = drift.x;
-			lead.z = drift.z;
-		}
 		const tubes = weapon === 'missiles' ? 3 : 1;
-		for (let i = 0; i < tubes; i++) launch(sim, player, from, lead, weapon, weapon === 'plasma' ? 165 : 124,
+		for (let i = 0; i < tubes; i++) launch(sim, player, from, point, weapon, weapon === 'plasma' ? 165 : 124,
 			data.damage / tubes, target, i - 1);
-		sim.events.push({ kind: 'fire', source: player, from, to: lead, mount: slot, weapon });
+		sim.events.push({ kind: 'fire', source: player, from, to: point, mount: slot, weapon });
 		return;
 	}
 	// Converge both barrels on the sighted point. When peeking around a corner
@@ -210,13 +212,22 @@ export const fireControl = function (sim: Sim, input: Input, dt: number) {
 		// this a 10 Hz rotary can lose an entire round a second at 60 fps.
 		const remaining = mount.cooldown > 0 ? mount.cooldown - dt : 0;
 		mount.cooldown = remaining > 1e-8 ? remaining : 0;
+		// The cockpit can see over a roof that stops a lower arm. Show the
+		// actual firing line before the pilot commits ammunition and heat.
+		const spec = weapons[mount.weapon];
+		const from = muzzle(sim, slot);
+		const aim = firingPoint(sim, mount.weapon, point);
+		mount.warning = null;
+		if (sim.target && slot !== 2) {
+			if (!visible(sim, from, aim)) mount.warning = 'BLOCKED';
+			else if (Math.hypot(aim.x - from.x, aim.y - from.y, aim.z - from.z) > spec.range) mount.warning = 'RANGE';
+		}
 		if (!triggers[slot] || mount.cooldown > 0 || sim.vent > 0) return;
 		if (sim.target && sim.target.hp <= 0) return;
-		const spec = weapons[mount.weapon];
 		const disabled = slot === 0 ? sim.player.left === 0 : slot === 1 && sim.player.right === 0;
 		mount.cooldown = Math.min(0, remaining) + spec.cooldown * (mount.ammo === 0 ? 2 : 1) * (disabled ? 2 : 1);
 		mount.ammo = Math.max(0, mount.ammo - 1);
-		shoot(sim, slot, mount.weapon, point);
+		shoot(sim, slot, mount.weapon, from, aim);
 		sim.heat = Math.min(100, sim.heat + spec.heat);
 		if (sim.heat >= 100) {
 			sim.vent = 3.25 / cooling;

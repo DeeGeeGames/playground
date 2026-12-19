@@ -81,6 +81,7 @@ export interface Mount {
 	weapon: Weapon;
 	ammo: number; // Infinity for laser
 	cooldown: number; // seconds
+	warning: 'RANGE' | 'BLOCKED' | null;
 }
 export interface Projectile extends Position {
 	id: number;

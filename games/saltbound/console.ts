@@ -94,6 +94,8 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 			</footer>`,
 				node
 			);
+			const detailPanel = node.querySelector('article');
+			if (detailPanel && (reset || page === 'guide')) detailPanel.scrollTop = 0;
 		};
 		redraw = paint;
 		paint();
@@ -129,7 +131,7 @@ export const instructions = function (section: number, device: Input['device']) 
 			${line('Tactical map', keys('View', 'M', 'Pause → map'))}
 			${line('Pause', keys('Menu', 'Esc / P', 'Ⅱ'))}`;
 		case 1:
-			return html`<h3>Fire control</h3><p>Track a target until the gold ring closes. Fire a guided salvo. A damaged arm or empty magazine halves fire rate. Vent before a forced shutdown.</p>
+			return html`<h3>Fire control</h3><p>Hold aim for a gold missile lock. Each side of the sight warns if its arm is blocked by cover or out of range. A broken arm or empty magazine halves fire rate. Vent before shutdown.</p>
 			${line('Left / right arm', keys('RT / LT', 'LMB / RMB  ·  J / K', 'I / II'))}
 			${line('Missile rack', keys('RB', 'Q / middle', 'Lock'))}
 			${line('Scope', keys('Hold LB', 'Hold Shift', 'Hold zoom'))}

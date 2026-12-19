@@ -33,8 +33,8 @@ const spawn = function (sim: Sim) {
 	});
 };
 
-const aliveHostiles = function (sim: Sim) {
-	return sim.units.filter(function (u) { return u.team === 'hostile' && u.hp > 0; }).length;
+export const remainingHostiles = function (sim: Sim) {
+	return sim.units.reduce((count, u) => count + Number(u.team === 'hostile' && u.hp > 0), sim.pending.length);
 };
 
 const begin = function (sim: Sim, stage: Stage) {
@@ -48,12 +48,12 @@ const begin = function (sim: Sim, stage: Stage) {
 		sim.tower = unitAt(sim.nextId++, 'tower', hostile ? 'hostile' : 'friendly', stage, 0, hostile ? 185 : 270);
 		sim.units.push(sim.tower);
 	}
-	sim.total = aliveHostiles(sim) + stage.wave.length;
+	sim.total = remainingHostiles(sim);
 	spawn(sim);
 };
 
 const mount = function (weapon: Weapon): Mount {
-	return { weapon, ammo: weapons[weapon].ammo, cooldown: 0 };
+	return { weapon, ammo: weapons[weapon].ammo, cooldown: 0, warning: null };
 };
 
 export const createSim = function (mission: Mission, loadout: Loadout): Sim {
@@ -145,7 +145,7 @@ const objectives = function (sim: Sim, dt: number) {
 		return;
 	}
 	if (stage.kind === 'clear') {
-		sim.progress = 1 - (aliveHostiles(sim) + sim.pending.length) / Math.max(1, sim.total);
+		sim.progress = 1 - remainingHostiles(sim) / Math.max(1, sim.total);
 	} else if (stage.kind === 'destroy' && tower) {
 		sim.progress = 1 - tower.hp / tower.maxHp;
 	} else if (stage.kind === 'defend') {

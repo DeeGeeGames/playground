@@ -59,6 +59,9 @@ test('a clear view from the cockpit does not let the left barrel shoot through c
 		},
 		{ ...newCareer().fit, guns: ['railgun', 'railgun'] }
 	);
+	stepSim(sim, idleInput(), 0.04);
+	expect(sim.mounts[0].warning).toBe('BLOCKED');
+	expect(sim.mounts[1].warning).toBeNull();
 	stepSim(sim, { ...idleInput(), primary: true }, 0.04);
 	expect(sim.target?.kind).toBe('heavy');
 	expect(sim.damage).toBe(0);

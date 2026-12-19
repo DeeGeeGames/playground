@@ -338,15 +338,15 @@ const start = async function (root: HTMLElement) {
 					stats = frames[fit.frame];
 				const key = upgrades[selection - 3];
 				const shortfall = key && fit[key] < 3 ? 4 + fit[key] * 2 - save.scrap : 0;
+				const title = gun ? gun + '   ·   ' + weapons[gun].cooldown + ' s cycle'
+					: shortfall > 0 && mode === 'story' ? 'Need ' + shortfall + ' more scrap' : names[fit.frame];
 				const hint =
 					(training || replay) && selection > 2
 						? 'All frames and weapons available'
 						: selection === 0
 							? fit.frame + '   ·   ' + Math.round(stats.hp * (1 + 0.12 * fit.armor)) + ' HP   /   ' + Math.round(stats.speed * 3.6) + ' km/h'
 							: gun
-								? gun +
-									'   ·   ' +
-									Math.round(weapons[gun].damage * (1 + 0.1 * fit.power)) +
+								? Math.round(weapons[gun].damage * (10 + fit.power)) / 10 +
 									' DMG   /   ' +
 									weapons[gun].range +
 									' m   /   ' +
@@ -365,7 +365,7 @@ const start = async function (root: HTMLElement) {
 					title: 'Rig bay',
 					rows,
 					back: go,
-					detail: html`<div class="plate"><strong>${shortfall > 0 && mode === 'story' ? 'Need ' + shortfall + ' more scrap' : names[fit.frame]}</strong>${hint}</div>`,
+					detail: html`<div class="plate"><strong>${title}</strong>${hint}</div>`,
 				};
 			}
 			case 'settings': {

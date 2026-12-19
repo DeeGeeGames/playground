@@ -200,7 +200,10 @@ export const controls = function (
 		const v = pad?.axes[i] ?? 0;
 		return Math.sign(v) * Math.max(0, (Math.abs(v) - 0.16) / 0.84);
 	};
+	let lastPoll = 0;
 	const poll = function (now: number) {
+		const dt = Math.min(0.08, (now - lastPoll) / 1000);
+		lastPoll = now;
 		if (!navigator.getGamepads || document.hidden) return;
 		let list;
 		try {
@@ -232,6 +235,11 @@ export const controls = function (
 			return;
 		}
 		if (live() || device !== 'pad') return;
+		const scroll = axis(3);
+		if (scroll) {
+			const detail = root.querySelector('article');
+			if (detail) detail.scrollTop += scroll * innerHeight * dt;
+		}
 		if (select || back) {
 			action(select ? 'select' : 'back');
 			return;
