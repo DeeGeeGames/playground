@@ -21,6 +21,16 @@ export const experiments: readonly Experiment[] = [
 		category: 'Space western RPG',
 	},
 	{
+		title: 'Moonforge',
+		thumbnail: './games/moonforge/art/cover.webp',
+		thumbnailAlt: 'A silver knight in a red cape looks out over a moonlit castle.',
+		href: './games/moonforge/',
+		description: 'Rise from the forge, dress for battle and train your shield. Turn monster attacks against them on the road to Moonrise Keep.',
+		controls: 'Gamepad · Touch · Keyboard + Mouse',
+		category: 'Sword adventure',
+		status: 'Full game',
+	},
+	{
 		title: 'Riftburn',
 		thumbnail: './games/riftburn/cover.webp',
 		thumbnailAlt: 'A white-haired fighter charges a blue plasma fist over a city at sunset.',
