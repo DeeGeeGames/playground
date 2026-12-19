@@ -118,6 +118,13 @@ gate=[
  5--8-9-a ---98-5- 7-a8--35 7-9-b-97 8--8-9-a ---c-a-8 6-4-6-8- 5-2-#-.v
  """)]
 
+# Lantern Line. Five high notes on the return trip, one for each relay.
+lantern=[
+ ('ngbsfcbh', '1--5---- ..4-2--- 3--1---. 0--.2--- 3--578-- 7--52--- 3-1----- ..02----'),
+ ('bfcsngba', '3-5-8--- .97-5--- 7--5---2 0--.2-0- 1--5-78- 9-84---- 3---1--- v--.#---'),
+ ('nmbgdsba', '5---2--- 0--.5--- 3--1-5-- 4----.20 1--.3--- ..2--0-- w---1--- #-......'),
+ ('bfcsgbhh', '1-3-5-78 ---5---- 7---5--- 2-----0- 4--32--- 3--1---- v--.02-- 1-------')]
+
 def make(name,theme,bpm,trans=0):
     dt=15/bpm
     bars=sum(len(s[0]) for s in theme)
@@ -157,6 +164,20 @@ def make(name,theme,bpm,trans=0):
             last=bar==bars-1
             for j,n in enumerate(mids):
                 put(pads,pad(n,dt*15.9+(.45 if last and end else 0)),0,.083 if battle else .127,loose=.074)
+            if name=='lantern-line':
+                put(rhythm,bass(low,dt*15.9),0,.36)
+                for j,n in enumerate(part):
+                    if n in '.-':continue
+                    put(melody,buoy(62+scale[n]+trans,dt*9),2*j,.36,.19)
+                    if lift: put(melody,lead(50+scale[n]+trans,dt*4,'reed'),2*j,.22,-.23)
+                for j,k in enumerate([0,2,3,1,3,2]):
+                    put(keys,chime(mids[k]+12,dt*2),j*8/3,.117 if j%3 else .175,.6*sin(j*1.34))
+                if section in (1,3):
+                    for j in [0,6,10]: drumbeat(kit,'kick',j,.48 if not j else .3)
+                    drumbeat(kit,'anvil',8,.17,-.4,.81)
+                if i==7: drumbeat(kit,'wash',16-1.7/dt,.11,.32)
+                bar+=1
+                continue
             if name in ('bell-diver','lock-nine'):
                 gate=name=='lock-nine'
                 openbar=i%4==0
@@ -340,4 +361,5 @@ def make(name,theme,bpm,trans=0):
         y=np.concatenate((y,extra))
     save(name,y,'112k' if battle else '128k')
 table={'lock-nine':(gate,140,3),'bell-diver':(bell,96,-2),'long-tide':(tide,88),'homecoming':(home,90),'clear':(win,100),'stranded':(loss,78),'breach':(breach,120),'undertow':(wake,132,2)}
+table['lantern-line']=(lantern,82,5)
 for n in sys.argv[1:]:make(n,*table[n])

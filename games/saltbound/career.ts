@@ -1,4 +1,5 @@
 import { chapterCount, choices } from './campaign';
+import { validCompany, type Company } from './company';
 import type { Frame, Gun, Loadout, Sim } from './types';
 
 export const names = {
@@ -60,6 +61,7 @@ export interface Settings {
 }
 export interface Profile {
 	campaign: Career | null;
+	company?: Company;
 	best: number;
 	settings: Settings;
 }
@@ -93,6 +95,7 @@ const validProfile = function (data: unknown): data is Profile {
 		)
 	)
 		return false;
+	if ('company' in data && !validCompany(data.company)) return false;
 	const a = data.campaign;
 	if (a === null) return true;
 	if (
@@ -122,6 +125,7 @@ const validProfile = function (data: unknown): data is Profile {
 	return (
 		!!fit &&
 		typeof fit === 'object' &&
+		!('livery' in fit || 'kit' in fit || 'wingVeteran' in fit) &&
 		'armor' in fit &&
 		int(fit.armor, 0, 3) &&
 		'power' in fit &&

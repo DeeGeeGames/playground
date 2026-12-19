@@ -3,6 +3,7 @@ export interface Point { x: number; z: number }
 export interface Position extends Point { y: number }
 export interface Building extends Point { w: number; d: number; h: number }
 export type Frame = 'light' | 'medium' | 'heavy';
+export type Livery = 'standard' | 'brine' | 'cinder' | 'rime' | 'verdant' | 'umbra';
 export type Enemy = Frame | 'boss' | 'tank' | 'drone' | 'turret';
 export type Gun = 'rotary' | 'railgun' | 'laser' | 'shotgun' | 'plasma';
 export type Weapon = Gun | 'missiles';
@@ -17,6 +18,7 @@ export interface Stage extends Point {
 }
 export interface Mission {
 	training?: boolean;
+	conditions?: 'stores' | 'heat' | 'frost' | 'roots' | 'storm';
 	size: number; // Half width, centered on (0, 0)
 	start: Point & { yaw: number };
 	buildings: readonly Building[];
@@ -24,11 +26,14 @@ export interface Mission {
 }
 export interface Loadout {
 	frame: Frame;
+	livery?: Livery;
 	guns: readonly [Gun, Gun];
 	armor: number;
 	cooling: number;
 	power: number;
 	ally: boolean;
+	wingVeteran?: boolean;
+	kit?: boolean;
 	difficulty: number;
 }
 export interface Input {
@@ -100,10 +105,11 @@ export type SimEvent =
 	| { kind: 'hit'; unit: Unit; source: Unit; at: Position; damage: number; section: Section; broken: boolean }
 	| { kind: 'kill'; unit: Unit; source: Unit }
 	| { kind: 'radio'; text: string }
-	| { kind: 'step' | 'lock' | 'vent' | 'overheat' | 'objective' };
+	| { kind: 'step' | 'lock' | 'vent' | 'overheat' | 'objective' | 'repair' };
 export interface Sim {
 	mission: Mission;
 	loadout: Loadout;
+	kitReady: boolean;
 	player: Unit; // y = ground, eye height in sim.eye
 	eye: Position;
 	units: Unit[]; // includes player, ally, towers and dead units

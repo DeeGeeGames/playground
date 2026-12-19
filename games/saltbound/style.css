@@ -356,6 +356,7 @@ em {
 }
 .plate {
 	position: absolute;
+	pointer-events: none;
 	bottom: 12vh;
 	right: 5vw;
 	width: 43vw;
@@ -622,7 +623,7 @@ em {
 [data-page='choice'] article {
 	background: #04121cde;
 }
-#game[data-page='bay'] #art {
+#game:is([data-page='shipyard'],[data-page='bay']) #art {
 	background:
 		radial-gradient(ellipse at 73% 46%, #34617a85, transparent 45%), repeating-linear-gradient(90deg, #1733488a 0 1px, transparent 1px 48px),
 		repeating-linear-gradient(#1733488a 0 1px, transparent 1px 48px), #071724;
@@ -738,4 +739,137 @@ em {
 	.body {
 		gap: 1.4vh;
 	}
+}
+
+/* Shipboard screens leave a clear window above the dispatch panel. */
+#orbit {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	image-rendering: pixelated;
+	pointer-events: none;
+}
+[data-space='on'] :is(#embers,#art) { display: none; }
+[data-space='on'] #menu {
+	background: linear-gradient(90deg,#03101dbe,transparent 65%),linear-gradient(0deg,#03101dc9,transparent 38%);
+}
+[data-space='on'] :is(h2, header) { text-shadow: 0 .05em #071522; }
+[data-space='on'] h2 { font-size: min(4.25vw,7.5vh); margin: .25em 0 .37em; }
+[data-space='on'] button { background-color: #0c2130de; }
+[data-space='on'] .selected { background-color: var(--gold); }
+[data-space='on'] article { background-color: #061823ea; }
+[data-space='on']:is([data-page='bridge'],[data-page='register'],[data-page='routes'],[data-page='board'],[data-page='stations'],[data-page='purchase'],[data-page='lantern'],[data-page='retire']) article {
+	position: absolute;
+	bottom: 12vh;
+	right: 6.5vw;
+	width: 41vw;
+	max-height: 34vh;
+	padding: .94em 1.12em;
+	box-shadow: inset 3px 0 #f5af4f, inset 0 1px #efc47777;
+}
+[data-space='on'] .body { animation: none; }
+[data-space='on'] article p { margin: .42em 0 .59em; line-height: 1.27; }
+[data-space='on'] article p:last-child { margin-bottom: 0; }
+[data-space='on'] article h3 { margin-bottom: .38em; }
+[data-space='on'] article .row { padding: .35em 0; }
+[data-space='on']:is([data-page='brief'],[data-page='report']) article { font-size: .94em; }
+.funds, .lights {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: .6em;
+	color: var(--mint);
+	font: 700 1em Condensed,sans-serif;
+	text-transform: uppercase;
+	letter-spacing: .06em;
+}
+.funds { margin: 0 0 1em; padding: .38em 0; border-block: 1px solid #8dc4c74a; }
+.funds :first-child { color: var(--gold); }
+.lights { font-size: .81em; color: #99b3c6; gap: .32em; }
+.lights b { flex: 1; text-align: center; padding-top: .33em; border-top: .26em solid #3d576d; }
+.lights .built { border-color: var(--mint); color: var(--mint); }
+.lights .here { color: var(--gold); background: linear-gradient(#eab45321,transparent); }
+.lights .here:not(.built) { border-color: var(--gold); }
+[data-page='bridge'] button { min-height: 1.9em; padding-block: .34em; }
+[data-page='bridge'] nav { gap: .24em; }
+[data-page='jump'] footer span { display: none; }
+[data-page='jump'] h2 { font-size: 7vw; }
+[data-page='jump'] header { animation: reveal .65s ease-out; }
+[data-page='title'] nav:has(button:nth-child(8)) { font-size: .82em; }
+@media (max-aspect-ratio: 5/4) {
+	[data-space='on'] { font-size: min(2vw,2.6vh); }
+	[data-space='on'] h2 { font-size: min(4.4vw,7vh); }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+	[data-space='on'] { font-size: clamp(11px,3vh,16px); }
+	[data-space='on'] .funds { margin-bottom: .65em; }
+	[data-space='on'] article .row { padding: .28em 0; }
+	[data-page='title'] nav:has(button:nth-child(8)) { font-size: .78em; }
+}
+@media (max-aspect-ratio: 4/5) {
+	[data-space='on'] { font-size: clamp(12px, min(3.65vw,1.93vh),23px); }
+	[data-space='on'] #menu { padding-bottom: 8vh; }
+	[data-space='on'] .body { gap: 1.8vh; }
+	[data-space='on'] h2 { font-size: min(8.4vw,4.5vh); margin: .15em 0 .3em; }
+	[data-space='on'] .funds { margin-bottom: .56em; }
+	[data-space='on'] button { font-size: 1.09em; min-height: 2.04em; padding-block: .38em; }
+	[data-space='on']:is([data-page='bridge'],[data-page='register'],[data-page='routes'],[data-page='board'],[data-page='stations'],[data-page='purchase'],[data-page='lantern'],[data-page='retire']) article {
+		position: static;
+		width: 100%;
+		max-height: 26vh;
+		padding: .78em 1em;
+	}
+	[data-space='on'][data-page='bridge'] article { max-height: 19vh; }
+	[data-space='on'] footer { bottom: 2.4vh; }
+	[data-page='title'] nav:has(button:nth-child(8)) { font-size: .91em; }
+}
+@media (max-aspect-ratio: 4/5) and (max-height: 650px) {
+	[data-space='on'] button { min-height: 1.8em; padding-block: .26em; }
+	[data-page='bridge'] nav { gap: .16em; }
+	[data-page='bridge'] button { min-height: 1.72em; }
+	[data-space='on'][data-page='bridge'] article { max-height: 24vh; }
+}
+[data-page='shipyard'] #world {
+	display: block;
+	width: 49%;
+	left: 48%;
+	top: 3%;
+	height: 55%;
+}
+[data-page='shipyard'] .body { animation: none; }
+[data-page='shipyard'] article {
+	position: absolute;
+	width: 38vw;
+	right: 7.5vw;
+	bottom: 12%;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0,1fr));
+	column-gap: 1.3em;
+	padding: 1em 1.18em;
+}
+[data-page='shipyard'] article :is(h3,p) { grid-column: span 2; }
+[data-page='shipyard'] article p { margin: 0; line-height: 1.3; }
+[data-page='shipyard'] .row { font-size: .94em; letter-spacing: .025em; }
+@media (max-aspect-ratio: 5/4) {
+	[data-page='shipyard'] article { width: 45vw; right: 4%; font-size: .86em; }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+	[data-page='shipyard'] { font-size: clamp(10px,3vh,16px); }
+	[data-page='shipyard'] .funds { margin-bottom: .6em; }
+	[data-page='shipyard'] article { padding: .65em .85em; }
+}
+@media (max-aspect-ratio: 4/5) {
+	.plate { bottom: auto; }
+	[data-page='shipyard'] { font-size: clamp(12px,min(3.8vw,1.94vh),23px); }
+	[data-page='shipyard'] #world { width: 90%; left: 5%; top: 1%; height: 34%; }
+	[data-page='shipyard'] article { position: static; width: 100%; }
+	[data-page='shipyard'] .body { gap: 1.4vh; }
+}
+@media (max-aspect-ratio: 4/5) and (max-height: 690px) {
+	[data-page='shipyard'] #world { height: 28%; }
+	[data-page='shipyard'] button { min-height: 1.87em; padding-block: .32em; }
+	[data-page='shipyard'] h2 { font-size: 2em; margin: .15em 0 .32em; }
+	[data-page='shipyard'] article { padding: .6em; }
+	[data-page='shipyard'] .funds { margin-bottom: .3em; }
 }

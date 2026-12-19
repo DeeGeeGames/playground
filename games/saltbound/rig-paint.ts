@@ -1,20 +1,42 @@
-import type { Enemy, Gun } from './types';
+import type { Enemy, Gun, Livery } from './types';
 import { ignition, lamp, type Stamp } from './rig-stack';
 
 const seam = 0x101729, iron = 0x26314a, navy = 0x3c4b62, steel = 0x79869a;
-const bone = 0xede5c9, orange = 0xfa5919, amber = 0xffb92e;
+const amber = 0xffb92e;
 const headlamp = lamp | 0xffe9b0;
 export const sides = [-1, 1] as const;
 
+// Ceramic, identification band and recessed plates. The optics stay turquoise
+// across all company colors, including the hot orange of the furnace crews.
+export const coatings = {
+	standard: { shell: 0xede5c9, stripe: 0xfa5919, shade: 0x939da6 },
+	brine:    { shell: 0x2278c5, stripe: 0xffc724, shade: 0x194386 },
+	cinder:   { shell: 0x4e4852, stripe: 0xff661d, shade: 0x753834 },
+	rime:     { shell: 0x93eff6, stripe: 0xac8aed, shade: 0x537dbc },
+	verdant:  { shell: 0x27945e, stripe: 0xe6a630, shade: 0x155648 },
+	umbra:    { shell: 0x6e3bab, stripe: 0xff449f, shade: 0x3b2168 },
+} satisfies Record<Livery, { shell: number; stripe: number; shade: number }>;
+
+// The shoulder badges also read from the side when the wing pilot turns.
+const badges = {
+	brine:   ['..#..', '.###.', '..#..', '#.#.#', '.###.'],
+	cinder:  ['..#..', '..##.', '.###.', '##.##', '.###.'],
+	rime:    ['#.#.#', '.###.', '#####', '.###.', '#.#.#'],
+	verdant: ['..###', '.##.#', '##.##', '#.##.', '#....'],
+	umbra:   ['.###.', '##...', '##..#', '##...', '.###.'],
+} satisfies Record<Exclude<Livery, 'standard'>, string[]>;
+
 // The rescue fleet wears salt-white ceramic with port-side orange markings.
 // The blockade wears red iron. The command chassis reverses its colors.
-export const livery = function (kind: Enemy, player: boolean) {
+export const livery = function (kind: Enemy, player: boolean, finish: Livery = 'standard') {
 	const scout = kind === 'light';
 	const boss = kind === 'boss';
 	const siege = kind === 'heavy' || boss;
-	const shell = player ? bone : boss ? amber : scout ? 0xef6735 : 0xc52e2c;
-	const stripe = player ? orange : boss ? 0x981d28 : amber;
-	const shade = player ? 0x939da6 : boss ? 0x974020 : 0x7f2835;
+	const coat = coatings[finish];
+	const shell = player ? coat.shell : boss ? amber : scout ? 0xef6735 : 0xc52e2c;
+	const stripe = player ? coat.stripe : boss ? 0x981d28 : amber;
+	const shade = player ? coat.shade : boss ? 0x974020 : 0x7f2835;
+	const company = player && finish !== 'standard';
 	const glass = player ? 0x21496a : 0x491426;
 	const glow = lamp | (player ? 0x19eade : 0xff1433);
 	const optic = lamp | (player ? 0x9affff : 0xff9b75);
@@ -45,6 +67,7 @@ export const livery = function (kind: Enemy, player: boolean) {
 		}
 		p(0, -10, -5, w, 19, 11, shell, 3, -4);
 		p(0, -13, -10, w - 4, 4, 3, stripe, 1);
+		if (company) p(0, -17, -10, w - 4, 1, 3, stripe);
 		p(0, -1, 0, w + 3, 11, 11, seam, 3);
 		p(0, -1, 0, w + 5, 7, 7, steel, 2);
 		p(0, 1, -9, w - 1, 13, 10, shell, 3, 3);
@@ -136,7 +159,17 @@ export const livery = function (kind: Enemy, player: boolean) {
 		p(0, 7, -16, w - 5, 3, 2, s < 0 ? shell : stripe);
 		p(s * w / 2, 0, 1, 5, 19, 21, c, 2);
 		p(s * (w / 2 + 2), 1, 0, 2, 12, 15, iron, 1);
-		for (let i = 0; i < 3; i++) p(s * (w / 2 + 3), 4 - i * 3, 0, 2, 2, 10, steel);
+		if (company) {
+			const x = s * (w / 2 + 3);
+			p(x, 1, 0, 2, 13, 14, seam, 1);
+			badges[finish].forEach(function (row, j) {
+				for (let i = 0; i < row.length; i++) {
+					if (row[i] === '#') p(x + s, 5 - j * 2, (i - 2) * 2 * s, 2, 2, 2, stripe);
+				}
+			});
+		} else {
+			for (let i = 0; i < 3; i++) p(s * (w / 2 + 3), 4 - i * 3, 0, 2, 2, 10, steel);
+		}
 		if (siege || (!scout && s > 0)) {
 			const columns = siege ? 4 : 3;
 			p(0, 16, 3, w, 15, 26, iron, 3);

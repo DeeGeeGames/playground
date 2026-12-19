@@ -1,8 +1,10 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { weapons } from './arsenal';
+import { frames, weapons } from './arsenal';
 import { aimPoint, angle, bearing, clamp, distance, visible } from './field';
 import { names } from './career';
+import { deadline, meetsBonus, type Posting } from './company';
 import { remainingHostiles } from './sim';
+import type { Seat } from './suspension';
 import type { Input, Point, Sim, SimEvent } from './types';
 
 const mint = '#69ffdd',
@@ -14,7 +16,7 @@ const tau = Math.PI * 2;
 const percent = function (n: number) {
 	return Math.ceil(n * 100) + '%';
 };
-export const hud = function (canvas: HTMLCanvasElement) {
+export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 	const ctx = canvas.getContext('2d');
 	if (!ctx) throw new Error('No dashboard');
 	const c = ctx;
@@ -30,6 +32,10 @@ export const hud = function (canvas: HTMLCanvasElement) {
 		score = '',
 		scoreUntil = 0;
 	const effect = function (e: SimEvent, s: Sim) {
+		if (e.kind === 'repair') {
+			message = 'Pip   /   Emergency patch applied. Restored 25% of your core.';
+			until = s.time + 3;
+		}
 		if (e.kind === 'hit') {
 			if (e.unit === s.player) {
 				flash = 1;
@@ -82,6 +88,28 @@ export const hud = function (canvas: HTMLCanvasElement) {
 		c.strokeStyle = color;
 		c.stroke();
 	};
+	// Keep the brass rims from the canopy art. The left gauge measures road
+	// speed, the right one the temperature of the coolant loop.
+	const dial = function (x: number, value: number, hot: boolean) {
+		c.save();
+		c.translate(x, 821);
+		c.beginPath();
+		c.arc(0, 0, 41, 0, tau);
+		c.fillStyle = hot ? '#400f16' : '#0a1424';
+		c.fill();
+		c.save();
+		c.rotate(-Math.PI * 0.75);
+		for (let i = 0; i <= 16; i++) {
+			const major = i % 4 === 0;
+			rect(major ? -2 : -1, -39, major ? 4 : 2, major ? 9 : 5, hot ? red : '#d78b40');
+			c.rotate((Math.PI * 1.5) / 16);
+		}
+		c.restore();
+		c.rotate((clamp(value, 0, 1) - 0.5) * Math.PI * 1.5);
+		rect(-2, -33, 4, 44, hot ? ivory : gold);
+		rect(-5, -5, 10, 10, hot ? red : '#e4781e');
+		c.restore();
+	};
 	const radar = function (sim: Sim, x: number, y: number, r: number) {
 		const { player, stage } = sim;
 		c.save();
@@ -113,7 +141,7 @@ export const hud = function (canvas: HTMLCanvasElement) {
 	};
 	const draw = function (
 		s: Sim,
-		camera: PerspectiveCamera,
+		camera: PerspectiveCamera & { seat: Seat },
 		device: Input['device'],
 		dt: number,
 		drop: number,
@@ -212,7 +240,27 @@ export const hud = function (canvas: HTMLCanvasElement) {
 			c.globalAlpha = 1;
 			for (let i = -4; i <= 4; i++) if (i) rect(X + i * 33, Y - 3, 2, 7, mint);
 		}
-		if (frame.naturalWidth) c.drawImage(frame, 0, 0, W, H);
+		// Overscan covers the maximum seat travel plus the rotated corners.
+		// Only the canopy and physical instruments ride on the suspension.
+		const fit = ratio * 9 / 16;
+		const { seat } = camera;
+		const cockpit = function () {
+			c.translate(X + seat.x * Math.min(1, fit), Y + seat.y);
+			c.rotate(seat.roll * Math.min(fit, 1 / fit));
+			c.scale(1.021, 1.052);
+			c.translate(-X, -Y);
+		};
+		if (frame.naturalWidth) {
+			c.save();
+			cockpit();
+			c.drawImage(frame, 0, 0, W, H);
+			if (!portrait) {
+				c.scale(W / frame.naturalWidth, H / frame.naturalHeight);
+				dial(277, Math.abs(player.speed) / frames[s.loadout.frame].speed, false);
+				dial(1395, s.heat / 100, s.heat > 80);
+			}
+			c.restore();
+		}
 		if (flash > 0) {
 			const v = c.createRadialGradient(X, Y, 55, X, Y, Math.max(355, X));
 			v.addColorStop(0, '#ff220000');
@@ -254,6 +302,11 @@ export const hud = function (canvas: HTMLCanvasElement) {
 			label(names[target.kind].toUpperCase() + '   ' + Math.round(distance(player, target)) + ' M', X, Y - 66, 20, ivory);
 			label(s.section.toUpperCase() + '  ' + percent(s.section === 'core' ? target.hp / target.maxHp : target[s.section]), X, Y - 45, 17, gold);
 			if (s.lock === 1) label('LOCK   ' + (pad ? 'RB' : touch ? '' : 'Q'), X, Y + 48, 18, gold);
+			s.mounts.forEach(function (m, i) {
+				if (!m.warning) return;
+				const dx = (i === 0 ? -1 : 1) * (portrait ? 74 : 102);
+				label(m.warning, X + dx, Y, portrait ? 14 : 17, gold, 'center', portrait ? 61 : 90);
+			});
 		}
 		if (time < scoreUntil && !portrait) label(score, X, Y + 75, 19, ivory);
 		const a = angle(player.hull - player.yaw);
@@ -293,6 +346,11 @@ export const hud = function (canvas: HTMLCanvasElement) {
 				'left',
 				width
 			);
+		if (job) {
+			const active = meetsBonus(job.job,s);
+			const goal = job.job === 'strike' ? Math.ceil(deadline-time) + ' S LEFT' : job.bonus.toUpperCase();
+			label(active ? 'BONUS   /   ' + goal : 'BONUS MISSED', start + 6, ally ? 131 : 111, 16, active ? gold : ivory, 'left', width - 10);
+		}
 		// Individual limb lamps open as damage accumulates. The center shows drive health.
 		if (!portrait) {
 			const conditions = [player.left, player.legs, player.right];
@@ -369,6 +427,8 @@ export const hud = function (canvas: HTMLCanvasElement) {
 			if (bottom) label(bottom.trim(), l + 74, y + 42, font, ivory, 'left', w - 85);
 		}
 		// Match the physical CRT apertures of the dashboard art.
+		c.save();
+		cockpit();
 		const panel = function (x: number, y: number, w: number, value: number, title: string, color: string) {
 			label(title, x, y, 20, color, 'center', w);
 			rect(x - w / 2, y + 16, w, 7, '#283344');
@@ -380,7 +440,7 @@ export const hud = function (canvas: HTMLCanvasElement) {
 			right = W - left;
 		const span = (portrait ? 0.27 : 0.08) * W;
 		if (portrait) rect(0, 594, W, 126, dark);
-		panel(left, 620, span, hp, 'CORE ' + percent(hp), hp < 0.35 ? red : mint);
+		panel(left, 620, span, hp, (s.kitReady ? '+ ' : '') + 'CORE ' + percent(hp), hp < 0.35 ? red : mint);
 		panel(right, 620, span, s.heat / 100, 'HEAT ' + Math.floor(s.heat), s.heat > 75 ? red : gold);
 		label(legSpeed + ' KM/H', left, 654, 18, ivory, 'center', span);
 		label('DRIVE ' + Math.round(s.throttle * 100) + '%', right, 654, 18, mint, 'center', span);
@@ -389,14 +449,11 @@ export const hud = function (canvas: HTMLCanvasElement) {
 			const y = 599 + i * 28;
 			const ready = !m.warning && s.vent === 0 && m.cooldown === 0 && (i !== 2 || s.lock === 1);
 			const icon = (pad ? ['RT', 'LT', 'RB'] : touch ? ['1', '2', '3'] : ['L', 'R', 'Q'])[i];
-			if (m.warning) {
-				const dx = (i === 0 ? -1 : 1) * (portrait ? 74 : 102);
-				label(m.warning, X + dx, Y, portrait ? 14 : 17, gold, 'center', portrait ? 61 : 90);
-			}
 			label(icon + '  ' + m.weapon.toUpperCase(), X - middle, y, 18, m.warning ? gold : ready ? mint : ivory, 'left', middle * 1.16);
 			label(m.ammo === Infinity ? '∞' : m.ammo === 0 ? 'R' : String(m.ammo), X + middle, y, 18, ready ? gold : ivory, 'right', middle * 0.48);
 			rect(X - middle, y + 11, middle * 2 * Math.max(0, 1 - m.cooldown / weapons[m.weapon].cooldown), 2, ready ? mint : '#697987');
 		});
+		c.restore();
 		if (player.legs === 0 || player.left === 0 || player.right === 0)
 			label(
 				[player.legs === 0 ? 'LEGS' : null, player.left === 0 ? 'LEFT' : null, player.right === 0 ? 'RIGHT' : null].filter(Boolean).join(' + ') +

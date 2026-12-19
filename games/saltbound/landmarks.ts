@@ -1,6 +1,72 @@
-import type { Contract } from './campaign';
+import { rng, type Contract } from './campaign';
 
 type Block = (x: number, y: number, z: number, w: number, h: number, d: number, color: string, tilt?: number) => void;
+
+// Keep the geological features on the other side of the playable boundary.
+// Their shared instance buffer adds detail and parallax without extra passes.
+const outerBank = function ({ planet, size, seed }: Contract, box: Block) {
+	const random = rng(seed + 77);
+	if (!planet || planet === 'brine') return;
+	const out = size + 96;
+	for (const side of [-1, 1]) {
+		for (let i = -5; i <= 5; i++) {
+			for (const along of [false, true]) {
+				if (along && side < 0 && Math.abs(i) < 2 && planet !== 'umbra') continue;
+				const x = along ? i * 85 : side * out;
+				const z = along ? side * out : i * 85;
+				const h = 46 + random() * 87;
+				switch (planet) {
+					case 'rime': {
+						// Stepped ice shelves with a blue cleft under the snow.
+						for (let j = 0; j < 5; j++) {
+							const w = 108 - j * 15;
+							box(x, h * (j + 0.5) / 5, z, w, h / 5, w, j % 2 ? '#86b4d0' : '#4783a7');
+							box(x, h * (j + 1) / 5, z, w + 2, 4, w + 2, '#e6f6ff');
+						}
+						break;
+					}
+					case 'verdant': {
+						for (let j = 0; j < 5; j++) {
+							const tx = x + random() * 84 - 42, tz = z + random() * 84 - 42;
+							const high = h * (random() * .48 + .62);
+							box(tx, high * 0.5, tz, 7, high, 6, '#354241');
+							box(tx, high - 12, tz, 51, 22, 43, '#165940');
+							box(tx, high + 1, tz, 38, 12, 33, '#388a43');
+							box(tx, high + 8, tz, 19, 8, 20, '#95bb50');
+						}
+						break;
+					}
+					case 'umbra': {
+						const height = h * (i === 0 ? 1.4 : 0.98);
+						for (let j = -1; j <= 1; j++) {
+							const a = .27 * j + .08;
+							const length = height * (j === 0 ? 1 : .58);
+							const width = length / 6;
+							const section = function (t: number, w: number, spacing: number, tint: string) {
+								const bx = x + 17 * j - length * t * Math.sin(a);
+								box(bx, length * t * Math.cos(a), z, w, length * spacing, w, tint, a);
+							};
+							section(.32, width, .73, '#5d37a2');
+							section(.57, width + 1, .23, '#a151ce');
+							for (let k = 0; k < 6; k++) section(.705 + k * .056, width * (1 - .16 * k), .06, k < 3 ? '#ce73ff' : '#ffd8ff');
+						}
+						break;
+					}
+					case 'cinder': {
+						box(x, h * .28, z, 94, h * .56, 94, '#482632');
+						for (let j = 0; j < 3; j++) {
+							const tx = x - 30 + j * 30;
+							const high = h * (.64 + random() * .4);
+							box(tx, high / 2, z, 26, high, 90, '#2e2331');
+							box(tx, high, z, 27, 2, 91, '#ff7823');
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+};
 
 // Grounded on the far shore beyond the whole playable square. The innermost
 // face stays outside the border, including the bows and crane counterweights.
@@ -162,6 +228,75 @@ export const farShore = function (site: Contract, box: Block) {
 		}
 		belfry(-232);
 	};
+	outerBank(site, box);
+	switch (site.planet) {
+		case 'brine':
+			if (site.location === 'Breakwater Point' || site.location === 'North Pier') {
+				ship(63);
+				const final = site.location === 'North Pier';
+				// Each band on the old lighthouse marks one active station.
+				for (let i = 0; i < 9; i++) {
+					const width = 52 - i * 3;
+					box(-139, i * 14 + 7, z, width, 14, width, i % 2 ? red : white);
+					if (i % 2 === 0) box(-139, i * 14 + 10, z + width / 2, 10, 6, 2, final ? lamp : dark);
+				}
+				box(-139, 128, z, 50, 5, 50, dark);
+				box(-139, 142, z, 31, 24, 31, final ? lamp : iron);
+				box(-139, 157, z, 40, 6, 40, red);
+				mast(-139, 159, z, 15);
+				return;
+			}
+			break;
+		case 'rime':
+			// Suspended drill with a toothed, tapering bit.
+			gantry(0);
+			for (let j = 0; j < 7; j++) {
+				box(-16, 83 - j * 10, z + 12, 40 - j * 5, 11, 40 - j * 5, j % 2 ? dark : roof);
+				box(-16, 82 - j * 10, z + 12, 42 - j * 5, 4, 42 - j * 5, j % 2 ? sea : white, -0.21);
+			}
+			mast(53, 101, z, 45);
+			return;
+		case 'cinder':
+			foundry();
+			for (const s of sides) {
+				box(s * 170, 58, z, 18, 116, 29, dark);
+				box(s * 170, 96, z + 18, 120, 12, 12, iron, s * 0.54);
+				box(s * 170, 98, z + 25, 120, 4, 3, '#ff9a22', s * 0.54);
+				mast(s * 170, 112, z, 29);
+			}
+			return;
+		case 'verdant':
+			for (let i = 0; i < 8; i++) {
+				const w = 290 - i * 26;
+				box(0, i * 12 + 6, z, w, 12, w * .42, '#bac28b');
+				box(0, i * 12 + 12, z, w + 2, 4, w * .42 + 2, '#5e8c43');
+				box(0, i * 12 + 6, z + w * .21 + 1, 24, 16, 8, '#89dfcf');
+			}
+			for (const side of sides) {
+				box(side * 21, 121, z, 17, 57, 23, white);
+				box(side * 21, 121, z + 12, 5, 41, 2, '#247870');
+				box(side * 21, 145, z, 24, 8, 30, '#a6b678');
+				for (let i = 0; i < 5; i++) {
+					const x = side * (40 + i * 24);
+					box(x, 72 - i * 11, z, 7, 145 - i * 22, 13, '#265d3e');
+					for (let j = 0; j < 3; j++) {
+						const y = 143 - i * 22 + j * 4;
+						box(x, y, z, 26 - j * 6, 5, 25 - j * 5, j === 2 ? '#efbd58' : '#56893e');
+					}
+				}
+			}
+			box(0, 154, z, 77, 11, 33, white);
+			box(0, 161, z, 84, 8, 35, '#547e38');
+			return;
+		case 'umbra':
+			for (const s of sides) {
+				box(s * 82, 42, z + 36, 24, 90, 29, dark, s * .31);
+				box(s * 82, 42, z + 51, 6, 88, 2, '#ffa9ff', s * .31);
+				box(s * 70, 87, z + 36, 28, 10, 36, roof);
+				box(s * 70, 94, z + 36, 21, 5, 22, '#ffa9ff');
+			}
+			return;
+	}
 	switch (site.location) {
 		case 'Pilgrim flats':
 			ship(20, true);

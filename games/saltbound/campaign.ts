@@ -2,7 +2,9 @@ import type { Building, Enemy, Mission, Spawn, Stage } from './types';
 
 export const crew = ['Capt. Edda Moss', 'Pip Solis', 'Aya Ren', 'Marshal Venn'];
 export type Sky = 'amber' | 'storm' | 'night' | 'haze' | 'dawn';
+export type Planet = 'brine' | 'cinder' | 'rime' | 'verdant' | 'umbra';
 export interface Contract extends Mission {
+	planet?: Planet;
 	title: string;
 	location: string;
 	sky: Sky;
@@ -35,16 +37,16 @@ export const choices = new Map<number, Decision>([
 	}],
 ]);
 
-const wave = function(...units: [Enemy, number, number, number?][]): Spawn[] {
+export const wave = function(...units: [Enemy, number, number, number?][]): Spawn[] {
 	return units.map(function([kind, x, z, delay = 0]) { return { kind, x, z, delay }; });
 };
-const objective = function(kind: Stage['kind'], label: string, x: number, z: number, radio: string, units: Spawn[] = [], duration = 0): Stage {
+export const objective = function(kind: Stage['kind'], label: string, x: number, z: number, radio: string, units: Spawn[] = [], duration = 0): Stage {
 	return { kind, label, x, z, radio, wave: units, ...(duration ? { duration } : {}) };
 };
-const exit = function(x: number, z: number, radio: string, units: Spawn[] = []) {
+export const exit = function(x: number, z: number, radio: string, units: Spawn[] = []) {
 	return objective('extract', 'Reach extraction', x, z, radio, units);
 };
-type Operation = [string, string, Sky, number, string, string, Stage[]];
+export type Operation = [string, string, Sky, number, string, string, Stage[]];
 const story = function([clinic = true, radio = true, docks = true]: readonly boolean[]): Operation[] {
 	return [
 		['Low water', 'Saint Elmo Reach', 'amber', 0,
@@ -148,7 +150,7 @@ export const rng = function(seed: number) {
 		return value / 4294967296;
 	};
 };
-const buildSite = function(op: Operation, seed: number): Contract {
+export const buildSite = function(op: Operation, seed: number): Contract {
 	const [title, location, sky, voice, brief, result, stages] = op;
 	const random = rng(seed + 57);
 	const start = { x: 0, z: 238, yaw: 0 };

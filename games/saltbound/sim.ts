@@ -63,7 +63,7 @@ export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 	const player = unitAt(0, loadout.frame, 'player', start, start.yaw,
 		Math.round(frames[loadout.frame].hp * (1 + loadout.armor * .12)));
 	const sim: Sim = {
-		mission, loadout, player, eye: { x: start.x, y: player.height * .78, z: start.z },
+		mission, loadout, player, kitReady: !!loadout.kit, eye: { x: start.x, y: player.height * .78, z: start.z },
 		units: [player], projectiles: [], events: [], time: 0, status: 'active', reason: '',
 		stage, index: 0, elapsed: 0, progress: 0, order: 'follow',
 		mounts: [mount(loadout.guns[0]), mount(loadout.guns[1]), mount('missiles')],
@@ -72,10 +72,11 @@ export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 		guard: start, tower: null, pending: [], total: 0,
 	};
 	if (loadout.ally) {
-		const wing = unitAt(sim.nextId++, 'medium', 'ally', along(start, start.yaw - Math.PI / 2, 19), start.yaw, 285);
+		const wing = unitAt(sim.nextId++, 'medium', 'ally', along(start, start.yaw - Math.PI / 2, 19), start.yaw, loadout.wingVeteran ? 370 : 285);
 		move(sim, wing, wing);
 		sim.units.push(wing);
 	}
+	if (mission.conditions === 'stores') for (const m of sim.mounts) m.ammo = Math.round(m.ammo * 1.25);
 	begin(sim, stage);
 	return sim;
 };
@@ -153,7 +154,8 @@ const objectives = function (sim: Sim, dt: number) {
 	} else {
 		const inside = distance(stage, player) <= (stage.radius ?? 30);
 		const seconds = stage.duration ?? (stage.kind === 'hold' ? 12 : stage.kind === 'extract' ? 2 : 3);
-		sim.progress = Math.max(0, sim.progress + (inside ? 1 : -1) * dt / seconds);
+		const rate = stage.kind === 'scan' && sim.mission.conditions === 'roots' ? 2 : 1;
+		sim.progress = Math.max(0, sim.progress + (inside ? 1 : -1) * rate * dt / seconds);
 	}
 	if (sim.progress < 1 - 1e-8) return;
 	sim.progress = 1;

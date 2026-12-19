@@ -1,7 +1,9 @@
 import { WebGLRenderer } from 'three';
 import { html } from 'lit-html';
 import { mountGame } from '../../shared/lifecycle';
-import { chapter, chapterCount, choices, dispatch, drill, epilogue } from './campaign';
+import { chapter, chapterCount, choices, crew, dispatch, drill, epilogue } from './campaign';
+import { meetsBonus, operatorFit, ports, settleJob, staff, type Posting } from './company';
+import { createCompanyConsole, cr, jobLine } from './company-console';
 import { available, chassis, decide, levels, logbook, names, newCareer, payout, pending, reward, upgrades } from './career';
 import { chart } from './chart';
 import { createAudio } from './audio';
@@ -9,7 +11,7 @@ import { controls, type Action } from './controls';
 import { createConsole, instructions, line, person, type Display, type Page, type Row } from './console';
 import { angle, bearing, distance } from './field';
 import { createSim, frames, stepSim, weapons } from './sim';
-import type { Sim, SimEvent } from './types';
+import type { Livery, Sim, SimEvent } from './types';
 import { showroom, sizeView, sortieView } from './view';
 import { hud } from './hud';
 
@@ -26,8 +28,14 @@ const clock = function (t: number) {
 const start = async function (root: HTMLElement) {
 	const world = root.querySelector('#world'),
 		overlay = root.querySelector('#hud'),
+		space = root.querySelector('#orbit'),
 		menu = root.querySelector('#menu');
-	if (!(world instanceof HTMLCanvasElement && overlay instanceof HTMLCanvasElement && menu instanceof HTMLElement))
+	if (!(
+		world instanceof HTMLCanvasElement &&
+		overlay instanceof HTMLCanvasElement &&
+		space instanceof HTMLCanvasElement &&
+		menu instanceof HTMLElement
+	))
 		throw new Error('Missing flight deck');
 	const renderer = new WebGLRenderer({ canvas: world, antialias: false, alpha: true });
 	const life = new AbortController();
@@ -44,7 +52,13 @@ const start = async function (root: HTMLElement) {
 	let page: Page = 'title',
 		origin: Page = 'title';
 	let save = log.data.campaign ?? newCareer();
-	let mode: 'story' | 'patrol' | 'training' | 'replay' = 'story';
+	let mode: 'story' | 'patrol' | 'training' | 'replay' | 'company' = 'story';
+	let bayFrom: Page = 'brief';
+	let job: Posting | undefined;
+	let receipt: ReturnType<typeof settleJob>;
+	const employer = function () {
+		return mode === 'company' ? log.data.company : undefined;
+	};
 	let seed = 0,
 		score = 0,
 		leg = 0,
@@ -68,6 +82,8 @@ const start = async function (root: HTMLElement) {
 		report: Sim | undefined,
 		sim: Sim | undefined;
 	let view: ReturnType<typeof sortieView> | undefined, model: ReturnType<typeof showroom> | undefined;
+	let previewFrame = -1;
+	let previewPaint: Livery | undefined;
 	let panel = hud(overlay);
 	let drop = 0,
 		finish = 0,
@@ -79,6 +95,7 @@ const start = async function (root: HTMLElement) {
 		return page === 'battle';
 	};
 	const change = function (a: Action) {
+		if (page === 'jump') return;
 		if (a === 'map') {
 			if (page === 'map') open(origin);
 			else if ((live() && sim?.status === 'active') || page === 'pause' || page === 'brief') open('map');
@@ -91,11 +108,12 @@ const start = async function (root: HTMLElement) {
 	const input = controls(root, settings, live, change, audio.unlock, () => refresh(), signal);
 	const refresh = function (reset = false) {
 		if (live()) return;
-		const notice = log.warning() || fullscreenNotice || (input.device() === 'pad' && audio.locked() ? 'Press a key or click for sound' : '');
+		const notice =
+			log.warning() || fullscreenNotice || (input.device() === 'pad' && audio.locked() ? 'Press a key or click for sound' : '');
 		deck.draw(page, input.device(), display, notice, reset);
 	};
 	const resize = function () {
-		if (live() || page === 'bay') sizeView(renderer);
+		if (live() || page === 'bay' || page === 'shipyard') sizeView(renderer);
 	};
 	const release = function () {
 		view?.dispose();
@@ -109,26 +127,64 @@ const start = async function (root: HTMLElement) {
 	const open = function (next: Page) {
 		fullscreenNotice = '';
 		if (next === 'guide' || next === 'settings' || next === 'map') origin = page;
+		if (next === 'title') mode = 'story';
 		if (next === 'title' || next === 'brief' || next === 'report') release();
 		if (next === 'ending') ending = 0;
-		if (next === 'bay') model = showroom(renderer, save.fit.frame, save.fit.guns);
-		else {
-			model?.dispose();
-			model = undefined;
+		const fit = (employer() ?? save).fit;
+		model?.dispose();
+		model = undefined;
+		previewFrame = -1;
+		if (next === 'bay') {
+			bayFrom = page;
+			model = showroom(renderer, fit.frame, fit.guns, fit.livery);
 		}
 		page = next;
 		root.dataset['page'] = page;
-		root.dataset['wing'] = save.fit.ally ? 'ren' : 'solo';
+		root.dataset['wing'] = fit.ally ? 'ren' : 'solo';
+		space.hidden = mode !== 'company' || !!sim || page === 'bay' || page === 'shipyard';
+		root.dataset['space'] = space.hidden ? 'off' : 'on';
 		sceneArt();
 		audio.pause(!!sim && !live());
 		input.clear();
 		if (live()) input.lock();
 		else if (document.pointerLockElement === root) document.exitPointerLock();
-		if (!sim) audio.setScene(page === 'report' ? (report?.status === 'won' ? 'win' : 'loss') : page === 'ending' ? 'ending' : 'menu');
+		if (!sim)
+			audio.setScene(
+				page === 'report'
+					? report?.status === 'won'
+						? 'win'
+						: 'loss'
+					: page === 'ending' || page === 'lantern'
+						? 'ending'
+						: mode === 'company'
+							? 'orbit'
+							: 'menu'
+			);
 		resize();
 		refresh(true);
 	};
+	const office = createCompanyConsole(space, {
+		profile: log.data,
+		persist: log.save,
+		go: open,
+		refresh,
+		brief(contract, offer) {
+			site = contract;
+			job = offer;
+			open('brief');
+		},
+		feedback(cue) {
+			if (cue === 'jump') {
+				audio.jump();
+				input.rumble(0.55, 490);
+			} else audio.play(cue);
+		},
+	});
 	const load = function () {
+		if (mode === 'company') {
+			open('brief');
+			return;
+		}
 		if (mode === 'replay') {
 			selectReplay();
 			open('brief');
@@ -153,13 +209,14 @@ const start = async function (root: HTMLElement) {
 	const launch = function () {
 		release();
 		const difficulty = mode === 'patrol' ? 1 + leg * 0.12 : ([0.56, 1, 1.55][settings.difficulty] ?? 1);
-		sim = createSim(site, { ...save.fit, difficulty });
+		const company = employer();
+		sim = createSim(site, { ...(company ? operatorFit(company) : save.fit), difficulty });
 		view = sortieView(renderer, site, sim);
-		panel = hud(overlay);
+		panel = hud(overlay, company ? job : undefined);
 		drop = 1;
 		finish = 0;
 		open('battle');
-		audio.setScene('sortie', mode === 'patrol' ? undefined : save.index);
+		audio.setScene('sortie', company ? (job?.job === 'finale' ? 9 : undefined) : mode === 'patrol' ? undefined : save.index);
 		audio.play('deploy');
 	};
 	const home = function () {
@@ -192,9 +249,11 @@ const start = async function (root: HTMLElement) {
 	};
 	const changeRig = function () {
 		model?.dispose();
-		model = showroom(renderer, save.fit.frame, save.fit.guns);
+		const fit = (employer() ?? save).fit;
+		model = showroom(renderer, fit.frame, fit.guns, fit.livery);
 	};
 	const stageLabel = function () {
+		if (mode === 'company' && job) return ports[job.planet].name + '   /   ' + ports[job.planet].employer;
 		return mode === 'replay'
 			? 'Replay   /   Free port'
 			: mode === 'training'
@@ -204,7 +263,9 @@ const start = async function (root: HTMLElement) {
 					: 'Operation ' + number(save.index + 1) + ' / 10';
 	};
 	const display = function (): Display {
-		const fit = save.fit;
+		const company = employer();
+		const pilot = company ?? save;
+		const fit = pilot.fit;
 		const patrol = mode === 'patrol',
 			training = mode === 'training',
 			replay = mode === 'replay';
@@ -220,8 +281,17 @@ const start = async function (root: HTMLElement) {
 		switch (page) {
 			case 'title': {
 				const campaign = log.data.campaign;
-				const rows: Row[] = [{ name: campaign ? (campaign.index === chapterCount ? 'Epilogue' : 'Continue') : 'Campaign', run: () => normal() }];
+				const rows: Row[] = [
+					{ name: campaign ? (campaign.index === chapterCount ? 'Epilogue' : 'Continue') : 'Campaign', run: () => normal() },
+				];
 				rows.push(
+					{
+						name: log.data.company ? 'Company' : 'Found company',
+						run() {
+							mode = 'company';
+							office.start();
+						},
+					},
 					{
 						name: 'Endless patrol',
 						run() {
@@ -265,13 +335,18 @@ const start = async function (root: HTMLElement) {
 					detail: html`<h3>This erases your campaign</h3><p>Your choices, upgrades and mission progress will be replaced. Settings and patrol record stay on this device.</p>`,
 				};
 			case 'brief': {
+				const leave = company
+					? function () {
+							open('board');
+						}
+					: home;
 				const rows: Row[] = [
 					{ name: 'Deploy', run: launch },
 					{ name: 'Rig bay', value: names[fit.frame], run: () => open('bay') },
 					to('Tactical map', 'map'),
 					guide,
 					options,
-					back(home, patrol && leg ? 'End patrol' : 'Main menu'),
+					back(leave, company ? 'Contracts' : patrol && leg ? 'End patrol' : 'Main menu'),
 				];
 				if (replay)
 					rows.splice(
@@ -287,22 +362,23 @@ const start = async function (root: HTMLElement) {
 					tag: stageLabel(),
 					title: site.title,
 					rows,
-					back: home,
+					back: leave,
 					detail: html`
 					${person(site.voice, site.brief)}
 					<h3>${site.location}  /  ${training ? 'Training' : patrol ? 'Survival' : levels[settings.difficulty]}</h3>
 					${site.stages.map((s, i) => line(number(i + 1) + '   ' + s.label, s.kind))}
 					${mode === 'story' && !save.index ? html`<p><em>Hold your aim for a missile lock. Stop in the gold rings to complete objectives.</em></p>` : ''}
 					${patrol ? line('Personal best', log.data.best) : ''}
+					${company && job ? html`${line(ports[company.planet].season, ports[company.planet].effect)}${jobLine(job)}` : ''}
 				`,
 				};
 			}
 			case 'bay': {
-				const guns = available(mode === 'story' ? save.index : 10);
+				const guns = available(company?.wins ?? (mode === 'story' ? save.index : 10));
 				const heavy = mode !== 'story' || save.index >= 4 || save.path[0] === false;
 				const rows: Row[] = [
 					dial('Frame', names[fit.frame], (dir) => {
-						fit.frame = cycle(heavy ? chassis : chassis.slice(0, 2), fit.frame, dir);
+						fit.frame = cycle(company?.fleet ?? (heavy ? chassis : chassis.slice(0, 2)), fit.frame, dir);
 						changeRig();
 					}),
 					...fit.guns.map((gun, i) =>
@@ -321,8 +397,8 @@ const start = async function (root: HTMLElement) {
 							name: key + '   ' + n + '/3',
 							value: n === 3 ? 'Max' : cost + ' scrap',
 							run() {
-								if (n < 3 && save.scrap >= cost) {
-									save.scrap -= cost;
+								if (n < 3 && pilot.scrap >= cost) {
+									pilot.scrap -= cost;
 									fit[key]++;
 									log.save();
 									refresh();
@@ -331,20 +407,28 @@ const start = async function (root: HTMLElement) {
 						});
 					}
 				const go = function () {
-					open('brief');
+					open(bayFrom);
 				};
-				rows.push(back(go, 'Return to briefing'));
+				rows.push(back(go, bayFrom === 'brief' ? 'Return to briefing' : bayFrom === 'shipyard' ? 'Fleet yard' : 'Bridge'));
 				const gun = fit.guns[selection - 1],
 					stats = frames[fit.frame];
 				const key = upgrades[selection - 3];
-				const shortfall = key && fit[key] < 3 ? 4 + fit[key] * 2 - save.scrap : 0;
-				const title = gun ? gun + '   ·   ' + weapons[gun].cooldown + ' s cycle'
-					: shortfall > 0 && mode === 'story' ? 'Need ' + shortfall + ' more scrap' : names[fit.frame];
+				const shortfall = key && fit[key] < 3 ? 4 + fit[key] * 2 - pilot.scrap : 0;
+				const title = gun
+					? gun + '   ·   ' + weapons[gun].cooldown + ' s cycle'
+					: shortfall > 0 && (company || mode === 'story')
+						? 'Need ' + shortfall + ' more scrap'
+						: names[fit.frame];
 				const hint =
 					(training || replay) && selection > 2
 						? 'All frames and weapons available'
 						: selection === 0
-							? fit.frame + '   ·   ' + Math.round(stats.hp * (1 + 0.12 * fit.armor)) + ' HP   /   ' + Math.round(stats.speed * 3.6) + ' km/h'
+							? fit.frame +
+								'   ·   ' +
+								Math.round(stats.hp * (1 + 0.12 * fit.armor)) +
+								' HP   /   ' +
+								Math.round(stats.speed * 3.6) +
+								' km/h'
 							: gun
 								? Math.round(weapons[gun].damage * (10 + fit.power)) / 10 +
 									' DMG   /   ' +
@@ -361,7 +445,7 @@ const start = async function (root: HTMLElement) {
 							? 'Practice   /   Full arsenal'
 							: patrol
 								? 'Patrol   /   Full arsenal'
-								: save.scrap + ' scrap available',
+								: pilot.scrap + ' scrap available',
 					title: 'Rig bay',
 					rows,
 					back: go,
@@ -372,7 +456,7 @@ const start = async function (root: HTMLElement) {
 				const rows: Row[] = [];
 				if ((!sim && !patrol && !training) || origin === 'title')
 					rows.push(
-						dial('Campaign', levels[settings.difficulty] ?? 'Pilot', (d) => {
+						dial('Difficulty', levels[settings.difficulty] ?? 'Pilot', (d) => {
 							settings.difficulty = (settings.difficulty + 3 + d) % 3;
 						})
 					);
@@ -425,7 +509,7 @@ const start = async function (root: HTMLElement) {
 					title: 'Pilot manual',
 					rows,
 					back: previous,
-					detail: instructions(Math.min(3, selection), input.device()),
+					detail: instructions(Math.min(3, selection), input.device(), !!company),
 				};
 			}
 			case 'map': {
@@ -446,6 +530,7 @@ const start = async function (root: HTMLElement) {
 					back: resume,
 					detail: html`<h3>${site.location}</h3>
 					${site.stages.map((s, i) => line(s.label, i === (sim?.index ?? 0) ? 'Active' : i < (sim?.index ?? 0) ? 'Done' : number(i + 1)))}
+					${company && job && sim ? html`${line('Time', clock(sim.time))}${line(job.bonus, meetsBonus(job.job, sim) ? 'Bonus active' : 'Missed')}` : ''}
 					<p>${sim?.stage.radio}</p>`,
 				};
 			}
@@ -464,6 +549,34 @@ const start = async function (root: HTMLElement) {
 			case 'report': {
 				if (!report) throw new Error('Missing pilot report');
 				const won = report.status === 'won';
+				if (company && job) {
+					const done = function () {
+						open(job?.job === 'finale' && won ? 'lantern' : 'bridge');
+					};
+					const rows: Row[] = won ? [] : [back(launch, 'Retry'), back(load, 'Change loadout')];
+					rows.push(back(done, won && job.job === 'finale' ? 'The Lantern Line' : 'Bridge'));
+					return {
+						tag: site.title,
+						title: report.reason,
+						rows,
+						back: done,
+						detail: html`
+						${receipt ? person(site.voice, site.result) : html`<p>Your crew recovered the rig. The contract is still open. Repairs are covered.</p>`}
+						${line('Time   /   hostiles down', clock(report.time) + '   /   ' + report.kills)}
+						${
+							receipt
+								? html`${line('Total payout', cr(receipt.credits) + '   /   ' + receipt.scrap + ' scrap')}
+							${line(job.bonus, receipt.earned ? 'Bonus paid' : 'Missed')}
+							${line('Crew & stations included', cr(receipt.income.credits) + ' / ' + receipt.income.scrap + ' scrap')}
+							${job.job === 'charter' ? line('Station permit', ports[company.planet].name) : ''}
+							${job.job === 'mayday' && company.rescues[company.planet] === 1 ? line('Fleet yard', ports[company.planet].name + ' colors unlocked') : ''}
+							${company.wins === 1 || company.wins === 3 ? line('Rig bay', company.wins === 1 ? 'Railgun unlocked' : 'Plasma unlocked') : ''}
+							${receipt.promoted.map((id) => line(crew[staff[id].id] ?? id, 'Veteran'))}`
+								: ''
+						}
+						${line('Balance', cr(company.credits))}`,
+					};
+				}
 				const rows: Row[] =
 					training || replay
 						? [{ name: 'Run again', run: load }]
@@ -528,12 +641,19 @@ const start = async function (root: HTMLElement) {
 						${ending === pages.length - 1 ? html`${line('Operations', 10)}${line('Hostiles down', save.kills)}<p>Saltbound   ·   DeeGee Games</p>` : ''}`,
 				};
 			}
-			default:
+			case 'battle':
 				throw new Error('No console in battle');
+			default:
+				return office.display(page, selection);
 		}
 	};
 	const settle = function (s: Sim) {
 		report = s;
+		const company = employer();
+		if (company && job) {
+			receipt = settleJob(company, job, s);
+			if (receipt) log.save();
+		}
 		if (s.status === 'won' && (mode === 'story' || mode === 'patrol')) {
 			if (mode === 'patrol') {
 				score += Math.round(500 + s.kills * 80 + (300 * s.player.hp) / s.player.maxHp + Math.max(0, 200 - s.time));
@@ -551,6 +671,15 @@ const start = async function (root: HTMLElement) {
 			return Math.sin(angle(bearing(s.player, p) - s.player.yaw));
 		};
 		switch (e.kind) {
+			case 'repair': {
+				const c = employer();
+				if (c) {
+					c.kit = false;
+					log.save();
+				}
+				audio.play('objective');
+				break;
+			}
 			case 'fire': {
 				const own = e.source === s.player;
 				audio.play(e.weapon === 'missiles' ? 'missile' : e.weapon, own ? (e.mount ? 0.26 : -0.26) : pan(e.source), own ? 1 : 0.33);
@@ -592,7 +721,17 @@ const start = async function (root: HTMLElement) {
 		last = now;
 		if (!contextLost && !document.hidden) {
 			input.poll(now);
-			if (page === 'bay') model?.draw(now / 1000);
+			office.draw(page, deck.index(), now / 1000, dt);
+			if (page === 'shipyard' && (previewFrame !== deck.index() || previewPaint !== employer()?.fit.livery)) {
+				const company = employer();
+				if (company) {
+					model?.dispose();
+					previewFrame = deck.index();
+					previewPaint = company.fit.livery;
+					model = showroom(renderer, chassis[previewFrame] ?? company.fit.frame, company.fit.guns, previewPaint);
+				}
+			}
+			model?.draw(now / 1000);
 			if (live() && sim && view) {
 				if (drop > 0) {
 					drop = Math.max(0, drop - dt * 0.72);
@@ -615,7 +754,7 @@ const start = async function (root: HTMLElement) {
 					input.device(),
 					dt,
 					drop,
-					mode === 'training' || (mode === 'story' && save.index === 0),
+					mode === 'training' || (mode === 'story' && save.index === 0) || employer()?.wins === 0,
 					site.sky === 'storm',
 					finish
 				);
@@ -627,7 +766,15 @@ const start = async function (root: HTMLElement) {
 	for (let i = 0; i < 54; i++) {
 		const spark = document.createElement('b');
 		spark.style.cssText =
-			'width:' + (2 + (i % 4)) + 'px;height:2px;left:' + ((i * 37) % 100) + '%;top:' + ((i * 83) % 118) + '%;animation-delay:-' + i * 0.77 + 's';
+			'width:' +
+			(2 + (i % 4)) +
+			'px;height:2px;left:' +
+			((i * 37) % 100) +
+			'%;top:' +
+			((i * 83) % 118) +
+			'%;animation-delay:-' +
+			i * 0.77 +
+			's';
 		root.querySelector('#embers')?.append(spark);
 	}
 	window.addEventListener('resize', resize, { signal });
@@ -670,6 +817,7 @@ const start = async function (root: HTMLElement) {
 		cancelAnimationFrame(raf);
 		life.abort();
 		audio.dispose();
+		office.dispose();
 		release();
 		model?.dispose();
 		renderer.dispose();
