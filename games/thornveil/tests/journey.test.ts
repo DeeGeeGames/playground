@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { begin, empty, readBook } from '../src/journey';
+import { at, begin, empty, readBook, type Journey } from '../src/journey';
+import { puzzles } from '../src/puzzles';
 import { Weave } from '../src/weave';
 
 test('a damaged journey does not cost other couples their autosaves or endings', function () {
@@ -11,6 +12,16 @@ test('a damaged journey does not cost other couples their autosaves or endings',
 	expect(book.journeys[2]).toBeNull();
 	expect(book.endings[0]).toEqual([1, 2]);
 	expect(book.endings[1]).toEqual([]);
+});
+
+test('a discovery survives closing the game before the date and requires a finished board', function () {
+	const saved: Journey = { ...begin(7, [2]), stage: 'cleared', assisted: true, paths: at(puzzles, 7).solution };
+	const unfinished = { ...saved, paths: empty(7) };
+	const book = readBook({ journeys: [saved, unfinished] });
+	expect(book.journeys[0]).toEqual(saved);
+	expect(book.journeys[1]).toBeNull();
+	const board = new Weave(saved.level, saved.paths, saved.assisted, { play: () => {} });
+	expect(board.solved).toBe(true);
 });
 
 test('undoing a reset restores the hint penalty along with the thread', function () {

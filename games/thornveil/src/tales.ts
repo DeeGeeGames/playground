@@ -1,6 +1,13 @@
+interface Road {
+	readonly objective: string;
+	readonly discovery: string;
+	readonly whistle?: boolean;
+}
+
 export interface Grove {
 	readonly name: string;
 	readonly intro: string;
+	readonly paths: readonly [Road, Road, Road, Road];
 	readonly creature: string;
 	readonly lore: string;
 }
@@ -9,6 +16,7 @@ export interface Choice {
 	readonly text: string;
 	readonly hearts: 0 | 1 | 2;
 	readonly reply: string;
+	readonly nextIntro: string | undefined;
 }
 
 export interface DateScene {
@@ -31,44 +39,152 @@ export interface Companion {
 export const groves: readonly Grove[] = [
 	{
 		name: 'Foxglove Gate',
-		intro: 'For the first time in a hundred years, the Dawn Bell fails to ring. Every bird in Thornveil falls silent. By tomorrow the hush will reach your village. A fox brings you a silver needle to mend the flower roads to the bell.',
+		intro: 'For the first time in a century, the Dawn Bell fails to ring. Your little sister Nell puts two fingers to her lips to whistle you home. Her two notes come out of a foxglove instead. A fox lays a silver needle at your feet.',
+		paths: [
+			{
+				objective: 'Stitch the flowers', whistle: true,
+				discovery: 'Your last stitch draws Nell’s whistle into the next flower. You whistle back, one low note. Two high notes answer from farther up the hill.',
+			},
+			{
+				objective: 'Follow her whistle',
+				discovery: 'You hear the baker calling his prices, then a baby crying. Through the gate you see the baker shouting after you. His voice is already halfway up the hill.',
+			},
+			{
+				objective: 'Trace the voices',
+				discovery: 'Every stem bends towards the belfry oak. High above you the great bronze bell swings empty. Something has bitten through the cord that held its silver tongue.',
+			},
+			{
+				objective: 'Examine the cord',
+				discovery: 'Ginger fur in the frayed end. Below, your fox bolts for the lake. In the still water his reflection stays behind, gnawing at a rope.',
+			},
+		],
 		creature: 'Spindle fox',
-		lore: 'A spindle fox grows a tail for each promise it keeps. This one has three white tips. In the old wedding tapestries you can just make him out under the high table, two tails curled around his paws.',
+		lore: 'A spindle fox grows a white-tipped tail for each promise he makes. Until he keeps it, that tail won’t let him sleep. In the old wedding tapestries you can just make him out under the high table.',
 	},
 	{
 		name: 'The Glassmere',
-		intro: 'A swan fans her crystal wings. In a hundred little mirrors you watch last night’s theft. A fox gnaws through the cord that holds the silver tongue of the bell. Three tails, each dipped in white. Your guide.',
+		intro: 'A swan lifts one glass wing. A century of nights flickers across the water. Every night the fox tries to climb the oak and falls. Last night someone built him a ladder.',
+		paths: [
+			{
+				objective: 'Find his accomplice',
+				discovery: 'A hundred birds stand on one another’s backs, from a firebird at the foot of the tree to a wren at the top. The wren holds the cord steady for the fox.',
+			},
+			{
+				objective: 'Watch the theft',
+				discovery: 'The silver drops. The birds open their beaks to sing. All their music comes from inside the metal. A black thread still joins it to a knot high in the oak.',
+			},
+			{
+				objective: 'Listen again', whistle: true,
+				discovery: 'The vision clears. A foxglove by your boot gives two sharp whistles and withers. Across the lake the stolen silver whistles twice.',
+			},
+			{
+				objective: 'Look closer',
+				discovery: 'The black thread pulls taut. The silver starts to roll uphill, back to the bell, with Nell inside. The fox throws his weight against it and tips it into a dragon’s fire.',
+			},
+		],
 		creature: 'Mirror swan',
-		lore: 'The lake remembers everything that happens beneath the moon. A swan can show you any night you please for the price of a silver fish. Never pay her in coins. She knows the difference and she bites.',
+		lore: 'A swan can show you any night you please for the price of a silver fish. Never pay her in coins. She knows the difference and she bites.',
 	},
 	{
 		name: 'Lantern Hollow',
-		intro: 'You catch the fox feeding the bell’s tongue to a dragon the size of your fist. You draw steel. Then the silver begins to melt. From inside it, a hundred tiny voices beg to be let out.',
+		intro: 'You knock the silver out of the flames. The fox sinks his teeth into your sleeve. From a crack in the hot metal a very small voice says, “Please. Put us back in.”',
+		paths: [
+			{
+				objective: 'Hear the prisoner',
+				discovery: 'You hold the crack to your ear. A wren’s trill. A blackbird. A hundred birds, each missing one note. Something is crowding them out.',
+			},
+			{
+				objective: 'Find Nell', whistle: true,
+				discovery: 'Two thin whistles. For a moment the silver clears like glass. You see Nell on the other side, beating on it with her fists.',
+			},
+			{
+				objective: 'Pull her free',
+				discovery: 'You hook her whistle with the needle. The black thread jerks it back. The knot in the oak starts drawing the breath out of your lungs. The little dragon opens her jaws.',
+			},
+			{
+				objective: 'Give her the silver',
+				discovery: 'The drake spins the silver into wire. You gasp for air. The voices dangle from a single black thread. On its way up to the oak it loops down into the lake.',
+			},
+		],
 		creature: 'Gilt drake',
 		lore: 'In autumn the drakes spin molten metal into fine wire for their nests. As winter draws in, the villagers hang those nests from the trees. A single ember will keep one alight till spring.',
 	},
 	{
 		name: 'The Drowned Chapel',
-		intro: 'An old wedding flickers across the water. The birds lend the king one note apiece to cast a singing bell. “One day of music for my bride,” he vows. “At sunrise I’ll send every note home.”',
+		intro: 'You follow the black thread to a stag standing chest deep in the lake. He kneels. The water sinks with him, down past the windows of a chapel. Inside, a wedding is just beginning.',
+		paths: [
+			{
+				objective: 'Witness the vow',
+				discovery: 'A young king holds out a silver cup. One by one the birds drop a note into it. “One day of music for my bride. At sunrise I’ll send every note home.”',
+			},
+			{
+				objective: 'Follow the cup',
+				discovery: 'The cup goes into the forge. Out comes the silver tongue. At its first stroke the queen walks down the aisle, lifting her skirts to clear a loose flagstone.',
+			},
+			{
+				objective: 'Wait for sunrise',
+				discovery: 'Before dawn the same flowers lie on her coffin. The king ties a knot in the bell cord. “Just once more,” he says. Once more she lifts her skirts over the stone.',
+			},
+			{
+				objective: 'Stay for the next day',
+				discovery: 'A century of mornings rushes past. Today the bell hangs empty. The knot reaches into the village for a new choir. At dawn Nell will sing the bride down the aisle. Every dawn.',
+			},
+		],
 		creature: 'Candle stag',
 		lore: 'When a vow is broken, a light goes out on the stag’s antlers. Follow him into the water and he’ll show you the moment it was made. There’s a dark spot on his left tine where a king once laid his hand.',
 	},
 	{
 		name: 'Briar Crown',
-		intro: 'The gryphon lifts a wing from the queen’s grave. She died on her wedding night. A knot in the spell, tied by the grieving king, has kept the bell singing her down the aisle every morning since.',
+		intro: 'Every morning, at the loose flagstone, the bride looks straight at the fox. Now he leads you up to her grave. A silver gryphon spreads her wings across the stone.',
+		paths: [
+			{
+				objective: 'Approach the grave',
+				discovery: 'The gryphon lifts a wing. Under it lies a letter addressed to “My little thief”. The fox holds the paper flat with both front paws.',
+			},
+			{
+				objective: 'Read her letter',
+				discovery: '“He’s made me a present of the birds’ voices. If he forgets to give them back, steal them for me.” Beside a muddy paw print, two more lines in a shaky hand.',
+			},
+			{
+				objective: 'Read the last lines',
+				discovery: '“I’ve stitched a road home for every note. You’ll find the pattern on my veil.” The fox digs out a scrap of lace. You know those crossings. They’re the flower roads you’ve been sewing all night.',
+			},
+			{
+				objective: 'Unfold the veil',
+				discovery: 'One corner is unfinished. A hundred roads for a hundred birds. None for the village. Down the hill a lamp goes on in Nell’s kitchen.',
+			},
+		],
 		creature: 'Silver gryphon',
-		lore: 'Beneath the gryphon’s wing lies a scrap of the queen’s last letter. “Little fox, my husband would keep this day forever. Promise me you’ll find a way to give the birds their morning back.”',
+		lore: 'The gryphon has slept on one side for so long that the mason’s grandson carved a hollow for her elbow. Visitors bring her roses. She eats the heads and leaves the stems in a tidy pile.',
 	},
 	{
 		name: 'The Heartwood',
-		intro: 'Torn open, the king’s knot is swallowing every sound in the wood. The fox brings you the stolen silver, spun into thread by dragonfire. Before the sun clears the oak, stitch each captive note a road home.',
+		intro: 'The firebird lifts your wire to the knot. Under the oak, the bride takes her first step. You have the length of an aisle to get everyone home.',
+		paths: [
+			{
+				objective: 'Free the birds',
+				discovery: 'Your silver stitches catch the first light. A hundred notes race down the flower roads into a hundred waiting throats. The wren sings. The bride keeps walking.',
+			},
+			{
+				objective: 'Reach the village',
+				discovery: 'You sew past the edge of the lace. The road forks and forks again. A baby cries. The baker swears. One small house is still quiet.',
+			},
+			{
+				objective: 'Call to Nell', whistle: true,
+				discovery: 'One low whistle. Two notes answer from the heart of the knot. The bride reaches the loose flagstone. This time she stops and holds out her hand for the needle.',
+			},
+			{
+				objective: 'Give her the needle', whistle: true,
+				discovery: 'One tug of the needle. The knot comes loose. The bell splits. The bride steps off the aisle and the fox, at last, falls asleep. From the kitchen window, two clear notes.',
+			},
+		],
 		creature: 'Dawn firebird',
 		lore: 'The smallest note in the bell belonged to the largest bird. For a century the firebird waited to finish a tune. When at last she did, a sleepy finch on the next branch sang it straight back to her.',
 	},
 ];
 
-const answer = function (text: string, hearts: Choice['hearts'], reply: string): Choice {
-	return { text, hearts, reply };
+const answer = function (text: string, hearts: Choice['hearts'], reply: string, nextIntro?: string): Choice {
+	return { text, hearts, reply, nextIntro };
 };
 
 const elara: Companion = {
@@ -78,29 +194,32 @@ const elara: Companion = {
 	bio: 'Elara has mapped every road in the realm. Ask about the little red house she draws in the margins and watch her blush.',
 	dates: [
 		{
-			title: 'Naming rights',
-			scene: 'Elara lands beside you on the gatepost. Behind her, the first flower road unfurls like a ribbon.',
-			line: 'I get to name it, Rowan. My last one was the Duke’s Excellent Turnpike. Took him straight into a bog. Any suggestions?',
+			title: 'A road in fresh ink',
+			scene: 'Elara flattens a map against your back. A wet silver line runs from the gate to the lake.',
+			line: 'Rowan, I haven’t touched the pen. Every stitch you make puts a road on my map. Shall we name the first one?',
 			choices: [
-				answer('The place I first made Elara laugh.', 2, 'Ha! Oh, you cheat. Give me your hand. I need something steady to write on.'),
-				answer('East Road. Saves ink.', 0, 'You rangers. Always saving ink. I once saw a whole marriage proposal scratched on the head of a pin.'),
-				answer('Three Tails Way, after our fox.', 1, 'He’d like that. Look at him posing for his portrait already.'),
+				answer('The place I met Elara.', 2, 'I was hoping for something shorter. Oh, stop smiling. I’ll write smaller.',
+					'At the end of “The place I met Elara”, a white feather lies across the ink.'),
+				answer('East Road. Saves ink.', 0, 'Very economical. Just one small objection. We’re going west.',
+					'At the west end of East Road, Elara draws a small and pointed compass rose.'),
+				answer('Three Tails Way, after our thief.', 1, 'I’ll pencil it in. Oh, look. The ink’s running. Rowan, it’s pulling the map towards the water.',
+					'Three Tails Way ends in a cold splash. A beak closes on the corner of the map.'),
 			],
 		},
 		{
-			title: 'The long way round',
-			scene: 'A wave soaks Elara’s wings. Between your little island and the shore lie thirty yards of waist-deep water.',
-			line: 'A wet fairy flies about as well as a wet hen. How strong are those shoulders of yours?',
+			title: 'A shortcut',
+			scene: 'Elara dives for the black thread. She comes up sputtering, wings plastered to her back.',
+			line: 'I saw him brace his feet, Rowan. He’s trying to keep that thing away from the bell. How fast can you get me across?',
 			choices: [
-				answer('Strong enough. Up you go.', 1, 'Oh! You weren’t boasting. Mind the reeds to your left, my gallant ferry.'),
-				answer('We could wait in the sun till you dry.', 0, 'Sensible. I’ll spread my wings if you’ll keep that wretched swan off my lunch.'),
-				answer('May I carry you? I know a lovely long way round.', 2, 'Yes. And if we happen to get lost, I’ll try very hard to forget what I do for a living.'),
+				answer('Strong shoulders. Up you go.', 1, 'Oh! You weren’t boasting. Bear left at the reeds. I can see the bottom from here.'),
+				answer('Wait here. I’ll go ahead.', 0, 'You’ll want your guide. I’ll just have to swim.'),
+				answer('Hold me tight. I know a shortcut.', 2, 'Round your neck, then. If we live through this I want the long way back.'),
 			],
 		},
 		{
 			title: 'A house in the margin',
-			scene: 'By lantern light Elara shows you a corner of her map. Three willows lean over a cottage with a red door.',
-			line: 'I put this house on every map. The court sent a whole expedition to find it. I couldn’t bear to tell them I made it up.',
+			scene: 'The hot wire sets Elara’s map alight. She beats out the flames with her palm, saving a little red door.',
+			line: 'Of all the things to save. A house I made up. I put it on every map. The court sent a whole expedition to find it.',
 			choices: [
 				answer('You’d best warn the next expedition.', 0, 'Oh, I did. I marked the whole valley ‘Here be tax collectors.’'),
 				answer('What can you see from the kitchen window?', 2, 'Blue water. A little boat. Someone coming home with trout for supper. Funny, I can almost see his face tonight.'),
@@ -109,7 +228,7 @@ const elara: Companion = {
 		},
 		{
 			title: 'The missing mile',
-			scene: 'Elara scrapes moss off a sunken milestone. The king’s seal sits above lettering in her own fine hand.',
+			scene: 'Below the royal seal on a stone map, someone has scraped away a road. Elara’s pen fits the groove exactly.',
 			line: 'My first royal commission. He paid me to erase the road to the bell. I was so proud of that seal, Rowan. I helped him hide it.',
 			choices: [
 				answer('He fooled a whole kingdom, Elara.', 1, 'He did. Still, I wish I’d asked why. I was very young and he knew exactly what to say.'),
@@ -118,18 +237,21 @@ const elara: Companion = {
 			],
 		},
 		{
-			title: 'A waltz above the thorns',
-			scene: 'High on the broken tower, Elara steps out over thin air. She holds out both hands.',
-			line: 'I’ve heard that wedding waltz every morning for a century. I’d like one good memory of it. Do you trust me?',
+			title: 'A blank corner',
+			scene: 'Elara lays her map over the veil. Three willows by a bend in the river line up exactly.',
+			line: 'The road I erased ran past your village. I can draw it back. Only, the paper’s burnt away. What can I draw on?',
 			choices: [
-				answer('I’ll hum it for you from here.', 0, 'Keep a good three beats for me, then. The wind always wants to lead.'),
-				answer('One foot off the edge. Let’s see how that goes.', 1, 'There. Feel that? The air can hold you if you ask it sweetly enough.'),
-				answer('Take me up, Elara. All the way to the stars.', 2, 'Arms around my waist, then. Oh, Rowan. If you keep looking at me like that we’ll miss the stars entirely.'),
+				answer('The tower wall. I’ll hold the lamp.', 0, 'Then keep it low. I can use the cracks in the stone for the lanes.',
+					'Elara takes a rubbing of the wall. Between two cracks, in charcoal, you find Nell’s kitchen.'),
+				answer('My cloak. Plenty of room on the lining.', 1, 'And if it rains I’ll have to walk under it with you. Terrible inconvenience.',
+					'Elara tacks your cloak to the veil. The road on its lining runs straight to Nell’s door.'),
+				answer('My hand. Start here and follow the scar.', 2, 'Hold still, Rowan. I can feel your heart racing under my pen.',
+					'You lay your palm on the lace. Elara’s ink runs from your scar to the lane where you grew up.'),
 			],
 		},
 		{
 			title: 'A bend in the river',
-			scene: 'The bell cracks. Birdsong pours over the valley. Beyond the oak, a river turns beneath three willows.',
+			scene: 'You whistle back. “Breakfast!” Nell shouts. Elara laughs so hard she has to sit down. Across the river stand three willows.',
 			line: 'Look at that little shelf of land above the bend. My hands are shaking. Rowan, what shall I draw there?',
 			choices: [
 				answer('A red door. Room for two pairs of muddy boots.', 2, 'Two pairs. I’ve drawn this place a thousand times and never thought to put anything on the doorstep.'),
@@ -142,8 +264,8 @@ const elara: Companion = {
 		'That crooked star I drew beside the gate means “worth a second visit”. I put it there just after you introduced yourself.',
 		'The lake is seven fathoms deep. You have eleven freckles on the bridge of your nose. A good survey takes time, Rowan.',
 		'Look closely at the red door on this little scrap. That’s the first time I’ve ever drawn it open.',
-		'I made a rubbing of the old milepost. Hold this page up to the moon and you’ll see the name of the road I erased. Kingfisher Lane.',
-		'Those dots round the tower are the steps of the waltz. I’ve marked where to put your feet if the floor happens to end.',
+		'I made a rubbing of the stone map. Hold this page up to the moon and you’ll see the name of the road I erased. Kingfisher Lane.',
+		'I can draw that scar on your hand from memory now. You’ve never told me how you got it. I hope there’s a story.',
 		'I tried to put a crooked star by every place I’d go back to with you. Rowan, the whole map looks like the night sky.',
 	],
 	endings: [
@@ -160,19 +282,22 @@ const nyx: Companion = {
 	bio: 'In Nyx’s orchard, memories ripen inside silver pears. She knows a thousand love stories. She’s still waiting for her own.',
 	dates: [
 		{
-			title: 'The first bite',
-			scene: 'Nyx splits a silver pear with her thumb. A warm smell of bread and woodsmoke drifts from the fruit.',
-			line: 'My first winter in a human house. There’s a snowball coming through the window any minute. What would you give me in trade, Rowan?',
+			title: 'The fox’s memory',
+			scene: 'A silver pear ripens in the fox’s paw print. Nyx splits it. You taste bark and blood.',
+			line: 'His memory. A whole night trying to reach that cord. I can find the rest at the lake, if you’ll give me a memory to follow back, Rowan.',
 			choices: [
-				answer('The day I earned my ranger’s cloak.', 1, 'Oh, the weight of it on your shoulders. And who’s that cheering loudest? I see where you get your smile.'),
-				answer('My worst attempt at baking bread. Come closer.', 2, 'You put out a chimney fire with it! I can taste the smoke. Here, take the other half. I want to hear you laugh again.'),
-				answer('I’d pay in coin if that’s all right.', 0, 'Keep your purse. First taste is free. Duck!'),
+				answer('The day I earned my ranger’s cloak.', 1, 'Oh, the weight of it on your shoulders. Is that Nell cheering? I’d know that whistle anywhere.',
+					'Nyx follows the sound of Nell cheering until it gives way to the beating of wings.'),
+				answer('The time I tried to bake. Come closer.', 2, 'You put out a chimney fire with the loaf! There. I could follow that laugh of yours through a thousand other lives.',
+					'Nyx is still laughing about the loaf when you hear the first wingbeat.'),
+				answer('Can’t we follow the paw prints?', 0, 'They stop at the water. Never mind. I’ll hold on to the taste of this morning’s rain.',
+					'Nyx catches a drop of rain on her tongue. “Someone’s coming.”'),
 			],
 		},
 		{
 			title: 'A private reflection',
-			scene: 'Nyx bends over the mirror lake. In the water a dozen faces take the place of hers, one after another.',
-			line: 'I keep so many memories for people that even the water gets confused. Quick, tell me something you’ve noticed about me.',
+			scene: 'Nyx comes out of the fox’s memory trembling. In the lake a dozen faces take the place of hers.',
+			line: 'He was afraid for those birds. I can still feel his heart running away with me. Quick, Rowan. Tell me something that’s mine.',
 			choices: [
 				answer('You tuck your hair back before you tell a joke.', 2, 'I do no such thing. I just… oh. There goes my hand. You have been watching me rather closely.'),
 				answer('There’s a leaf stuck to your cheek.', 0, 'It grows there, actually. In spring I get a little white flower.'),
@@ -180,18 +305,18 @@ const nyx: Companion = {
 			],
 		},
 		{
-			title: 'A small catastrophe',
-			scene: 'The drake sneezes sparks over your supper. Nyx fishes a pair of blackened apples out of the ashes.',
-			line: 'In three hundred years I’ve kept twenty-seven perfect banquets. All of them a dreadful bore. What shall we call this one?',
+			title: 'Kindling',
+			scene: 'Nyx snaps a living twig from her wrist and winds the hot wire round it. A bead of sap wells up.',
+			line: 'Don’t look so stricken. I’ll grow it back by spring. Could you tie something round that for me?',
 			choices: [
-				answer('Dinner for two, well done.', 1, 'With a little charcoal on the side. Here, I saved you the bit that still tastes of apple.'),
-				answer('A waste of good apples.', 0, 'Waste? The drake thinks they’re delicious. Mind your fingers.'),
-				answer('The night I got to kiss the cook. May I?', 2, 'On the cheek, just here. Gently. Good heavens. Now I’ve gone and grown a flower out of season.'),
+				answer('I’ve got a clean handkerchief.', 1, 'Little blackbirds in the corners. Did Nell sew those? I think I’ll keep it.'),
+				answer('Will a strip of bark do?', 0, 'I’d rather you left the rest of me intact. Try the ribbon in my hair.'),
+				answer('My best silk. May I kiss it better, too?', 2, 'Just there. Gently. Good heavens. Now I’ve grown a flower out of season.'),
 			],
 		},
 		{
 			title: 'The last pear',
-			scene: 'Beneath the chapel arch, Nyx takes a wrinkled pear from a silk pouch. Her hand closes around it.',
+			scene: 'The king asks for one more morning. Nyx takes a wrinkled pear from a silk pouch. Her hand closes around it.',
 			line: 'My mother’s last summer. If I eat it I’ll hear her sing once more. Then it’s gone. I’ve been carrying it for eighty years.',
 			choices: [
 				answer('Keep it for another summer.', 0, 'There’s always another summer. That’s what makes it so hard.'),
@@ -200,19 +325,22 @@ const nyx: Companion = {
 			],
 		},
 		{
-			title: 'An honest answer',
-			scene: 'In the shelter of a broken stair, Nyx leans her silver head against your shoulder.',
-			line: 'I used to envy the lovers in those wedding memories. Even the sad ones. Tell me something you’d be afraid to put in a pear.',
+			title: 'A taste of home',
+			scene: 'Nyx presses the bare corner of the veil to her lips. The smell of hot bread rises from it.',
+			line: 'Every house in the village has fed me. I can stitch the kitchens from memory. Give me one thing I’d find in yours.',
 			choices: [
-				answer('Sometimes I hope the road home is a long one.', 2, 'Oh. I’ve been walking half my usual pace since the lake. I thought you’d surely noticed by now.'),
-				answer('I’m afraid I’ll forget the people I’ve lost.', 1, 'Some days you will. Then you’ll catch yourself stirring your tea just the way they did.'),
-				answer('A ranger has to keep a few secrets.', 0, 'Fair enough. I have a locked gate or two myself.'),
+				answer('Two cups. I keep hoping you’ll come by.', 2, 'The blue ones? I’ve stood outside that window so often I know the chip in the rim.',
+					'Blue stitches bloom in the shape of two teacups. Nyx has found your house among a hundred others.'),
+				answer('Mother’s spoon, worn thin on one side.', 1, 'From stirring left to right. My mother did it the other way. Isn’t it odd what stays?',
+					'Nyx embroiders a crooked wooden spoon. From its worn edge a road runs to your kitchen.'),
+				answer('Ashes. I never sweep the hearth.', 0, 'The fox will be glad to hear it. He likes to sleep with his tail in warm ashes.',
+					'Nyx rubs hearth ash into the lace. Your kitchen door stands out black against the morning.'),
 			],
 		},
 		{
 			title: 'Wild fruit',
-			scene: 'The bell splits open. A blackbird sings above you. A small gold pear ripens in Nyx’s palm.',
-			line: 'Well, that’s new. A memory of my very own. I wonder what part of this morning I’ll find inside.',
+			scene: 'You whistle back. “Breakfast!” Nell yells. A blackbird pipes an answer. A gold pear ripens in Nyx’s palm.',
+			line: 'A memory of my own, growing here, with both my feet out of the soil. I wonder what part of this morning I’ll find inside.',
 			choices: [
 				answer('The moment the bell broke, surely.', 0, 'I hope it left out the part where we both got a mouthful of bark.'),
 				answer('Shall we find out together?', 2, 'Half each, then. Oh, Rowan. It’s the way you looked at me just now, when you thought I was watching the bird.'),
@@ -221,12 +349,12 @@ const nyx: Companion = {
 		},
 	],
 	keepsakes: [
-		'I threw that snowball. I’d only had hands for a week and I was wild to find out what they could do.',
+		'There was one sweet thing in that bitter pear. Somebody used to scratch that fox behind the ears. I could feel her wedding ring.',
 		'I went back for one last look in the water. There I was, all by myself, grinning like a fool.',
-		'Two pips survived the fire. I’ve planted them by the path. In seven years we can come back and see if the apples taste of smoke.',
+		'Two new leaves this morning. I’m going to have to cut a slit in my favourite sleeve.',
 		'Mother used to leave a gap in the last verse for me to sing my name. Some days I made up a new one. Nyx was her favourite.',
 		'Here’s a secret for a rainy day. Knock twice on the orchard gate and ask for summer. I keep a whole July in the cellar.',
-		'The gold pear left a little gold stain on my thumb. I’ve pressed it here for you. My very first harvest, Rowan.',
+		'The gold pear left a little gold stain on my thumb. I’ve pressed it here for you. Our first harvest, Rowan.',
 	],
 	endings: [
 		'The rangers give Nyx a key to the village hall. Once a month she brings a basket of pears and the whole valley takes turns telling stories. Your seat by the fire is always saved.',
@@ -242,72 +370,78 @@ const aurel: Companion = {
 	bio: 'The heir to the fairy court can fence with either hand and bow in seven languages. He’s come to the woods in a borrowed cloak.',
 	dates: [
 		{
-			title: 'A poor disguise',
-			scene: 'Aurel pulls his crown out of a bramble. The fox has already made off with one of the sapphires.',
-			line: 'I got all the way through the gate before anyone bowed. Be honest, Mira. What gave me away?',
+			title: 'The royal seal',
+			scene: 'In the lake you see the fox nip a sapphire out of the cord. Aurel touches its twin in his crown.',
+			line: 'Someone in my family put that bell up there. I was hoping to keep the family part quiet. What gave me away, Mira?',
 			choices: [
-				answer('Your face is on every coin I own, Your Highness.', 0, 'Ah. That would explain the trouble I had tipping the ferryman.'),
-				answer('The wings are a little conspicuous.', 1, 'I tried tucking them in once. Cost me a fine jacket and most of my dignity.'),
-				answer('You thanked a hedge for letting you pass.', 2, 'And I nearly knighted it. Aurel, please. If you’ll keep my secret, I’ll let you invent my occupation.'),
+				answer('Your face is on every coin I own, Your Highness.', 0, 'Ah. That explains the trouble I had tipping the ferryman.',
+					'Aurel skips a coin across the lake. His own face stares up at him from the shallows.'),
+				answer('Only royalty can afford to lose a stone that size.', 1, 'I’d happily lose the other one too if it would get your sister’s voice back.',
+					'Aurel dips his crown in the lake. Something under the surface strikes at the stone.'),
+				answer('You thanked a hedge for letting you pass.', 2, 'And I nearly knighted it. Aurel, please. Let’s see what else the lake remembers about my family.',
+					'The prince thanks the lake for its hospitality. To your surprise, it bows back.'),
 			],
 		},
 		{
 			title: 'The royal wave',
-			scene: 'Aurel strips off his boots and wades into the shallows. A swan matches his stately stride, step for step.',
-			line: 'Beautiful posture. Excellent manners. I think we’ve found someone to take my place at the summer council.',
+			scene: 'Aurel wades in. The swan bars his way. He bows to her, one hand over his heart.',
+			line: 'She thinks I’m here to arrest the fox. She won’t let me pass till I swear him a pardon. You’ll have to witness it.',
 			choices: [
-				answer('I’ll teach her which fork to use.', 2, 'Excellent. I’ll teach her to nod gravely when the treasurer speaks. That frees up my whole summer. How’s yours looking?'),
-				answer('She does have your nose.', 1, 'Mira! Well, perhaps a little in profile. Don’t you dare tell my sisters.'),
-				answer('Your people need you there.', 0, 'I know. They’ve been telling me so since I was tall enough to see over the table.'),
+				answer('I swear I saw a prince take orders from a swan.', 2, 'And like it. If you’ll come to council with me I might even survive the summer.'),
+				answer('Shall I bow too?', 1, 'Please. Lower. She’s very particular about these things.'),
+				answer('Swear it quickly. That’s my sister in there.', 0, 'On my crown, he goes free. Take my arm, Mira. There’s a current here.'),
 			],
 		},
 		{
 			title: 'Sugar on his sleeve',
-			scene: 'Aurel unfolds a parcel of crooked apricot buns. A little flour still clings to the gold hairs on his wrist.',
-			line: 'My first batch without the palace cook. There’s a law against lying to a prince, by the way.',
+			scene: 'Aurel empties his supper tin to carry the hot wire. A lopsided apricot bun rolls into your lap.',
+			line: 'Take it. I need both hands for this. My first batch without the palace cook. There’s a law against lying to a prince, by the way.',
 			choices: [
 				answer('A feast worthy of the throne.', 0, 'A flawless court answer. You haven’t even taken a bite.'),
 				answer('Burnt outside, heaven inside. Give me another.', 2, 'You’ve no idea how good that sounds. Here, take the one with all the sugar. I was hoping you’d ask for it.'),
-				answer('I like the apricot. A little less fire next time?', 1, 'Less fire. I’ll have a word with our scaly friend. I suspect she took ‘golden brown’ as a challenge.'),
+				answer('I like the apricot. A little less fire next time?', 1, 'I kept opening the oven to see if they were done. Then I got distracted trying to get flour out of my wings.'),
 			],
 		},
 		{
 			title: 'A family likeness',
-			scene: 'The phantom king turns to kiss his bride. For one sharp instant you think you see Aurel at the altar.',
-			line: 'My grandfather. They say I have his smile. I used to think that was the loveliest thing anyone could say to me.',
+			scene: 'The phantom king turns. For one sharp instant you think you see Aurel at the altar. The same blue stone sits in his crown.',
+			line: 'My grandparents. That’s my father holding the train. They say I have the king’s smile. I used to love hearing that.',
 			choices: [
-				answer('He loved her. I can see that much.', 1, 'He did. All the songs end just here. I’m beginning to be afraid of what comes next.'),
+				answer('He loved her. I can see that much.', 1, 'He did. That’s what frightens me. I’ve been singing his wedding song all my life.'),
 				answer('You’ll have to tell the council what we saw.', 0, 'Yes. And for once I suspect they’ll all be listening.'),
 				answer('Yours goes crooked when you’re up to something.', 2, 'Like this? You know, I’ve sat for eleven portraits. Nobody’s ever caught that. I wish I could see myself the way you do.'),
 			],
 		},
 		{
 			title: 'The price of a promise',
-			scene: 'Aurel kneels before the queen’s grave and lays down his crown. He stays there long after the light has gone.',
-			line: 'I could swear right here that I’d never do what he did. But my grandfather meant every word he said, too.',
+			scene: 'The fox returns the sapphire. Aurel sets the twin stones against the bare corner of the lace.',
+			line: 'Her stitches will get the birds home. We need a new one for your village. Mira, what can I swear that I can keep?',
 			choices: [
-				answer('Promise me one small thing you can do tomorrow.', 2, 'Breakfast. Hot bread and apricots, wherever we wake up. You have my word, Mira. You can hold me to it.'),
-				answer('Let the court write a law against it.', 0, 'They will, if I ask. I wonder who’d be brave enough to enforce it.'),
-				answer('I’d trust you with my voice.', 1, 'Thank you. I’d miss it terribly, you know. Especially when you’re making fun of me.'),
+				answer('Breakfast. Tomorrow. You and me and Nell.', 2, 'Hot bread and apricots. At your table, wherever it is. Will you show me the way?',
+					'Aurel’s breakfast invitation takes shape in the lace. A crooked line of apricot trees leads to your door.'),
+				answer('Give everyone the right to go home.', 0, 'I can put that into law. Hold the corner steady. You’re my witness again.',
+					'Aurel lifts the stones. A hundred tiny doorways open in the lace, each with a name above it.'),
+				answer('Lend us your voice till they get theirs back.', 1, 'You’ll have to do the talking for a while. That should please my sisters no end.',
+					'Aurel mouths your name without a sound. A gold thread runs from his lips to your village.'),
 			],
 		},
 		{
 			title: 'An invitation',
-			scene: 'The bell bursts into a thousand trills. Under the oak, Aurel breaks open a steaming apricot bun.',
-			line: 'I’ll have to go back today. There’s a kingdom to wake up. But I get to choose who walks in beside me.',
+			scene: 'You whistle back. “Breakfast!” Nell calls. Aurel tries out his voice. A very passable imitation of the swan comes out.',
+			line: 'I’ll have to go back to court today. I’ve got some explaining to do. But first, shall we take these buns down to your sister?',
 			choices: [
-				answer('I could stay for breakfast at the palace.', 1, 'The kitchen door is round the back. Best view of the sunrise in the whole place.'),
-				answer('At your side, Aurel. Muddy boots and all.', 2, 'Especially the boots. Let them see just how far we walked to bring that song home. Here, take my arm.'),
-				answer('Take the fox. He’s earned a royal welcome.', 0, 'So he has. And I know a jeweller who’d like a quiet word with him.'),
+				answer('I could walk you to the palace after.', 1, 'The kitchen door is round the back. Best view of the sunrise in the whole place.'),
+				answer('And then to court with you. Muddy boots and all.', 2, 'Especially the boots. Let them see just how far we walked to bring that song home. Here, take my arm.'),
+				answer('Take the fox along. He’s earned his share.', 0, 'So he has. And I know a jeweller who’d like a quiet word with him.'),
 			],
 		},
 	],
 	keepsakes: [
-		'I saw him take the sapphire. He bowed so beautifully afterwards that I bowed back. By the time I looked up he was gone.',
+		'The lake showed me who tied that stone to the cord. His sleeve hid his face, but I’d know that crooked little finger anywhere. I have one too.',
 		'My sisters and I used to race paper boats in the palace fountain. Fold along these creases and you’ll have the reigning champion.',
 		'The cook says to knead the dough till it feels like the lobe of your ear. That explains the flour on my face. Most of it.',
 		'The songs leave out the bit where my grandmother stepped on his foot. I saw her wink, Mira. I think she did it on purpose.',
-		'I found my sapphire on her grave, tucked into the stone rose above her heart. I think we’ll leave that place in the crown empty.',
+		'My grandmother wore that stone first. In the portraits it hangs at her throat. I’m glad it was hers that sealed the promise.',
 		'I’ve given the kitchen your name. If ever the guards say I’m too busy to see you, ask the cook for two apricot buns. I’ll be right down.',
 	],
 	endings: [
@@ -325,37 +459,40 @@ const torren: Companion = {
 	dates: [
 		{
 			title: 'Finders keepers',
-			scene: 'Torren opens a huge fist. There on his palm is the little bone whistle you lost on your first patrol.',
-			line: 'Mira of the south watch. Six years and four months I’ve had this. Would you play me something before you put it away?',
+			scene: 'Torren fishes your old bone whistle from his pocket. Two high notes sound inside it. He nearly drops it.',
+			line: 'Six years I’ve carried this. First time it’s ever played itself. What’s the answer to that call, Mira?',
 			choices: [
-				answer('A travelling tune. Tap the beat on my knee.', 2, 'Like this? It’s been a while. Slower, please. I want to remember it once you’ve gone.'),
-				answer('A few bars of the ranger’s march.', 1, 'I know that one. On a clear day I can hear your company coming from three hills off.'),
-				answer('Best save my breath for the climb.', 0, 'Aye. There’s a steep bit coming. Mind the loose stone on the left.'),
+				answer('One low note. Here, put your hands round mine.', 2, 'I can feel it in my palms. There. Feel that second one? An echo from the lake.',
+					'The echo runs back through your hands. Torren’s fingers tighten over yours.'),
+				answer('One long note, like the end of the march.', 1, 'Aye. And there it goes across the water. Your whole company could follow that.',
+					'Your march comes back from the lake with a hundred wings keeping time.'),
+				answer('She’ll want to hear it from me.', 0, 'Then take it. Point the mouth of it towards the water. I can hear her there.',
+					'You blow across the water. Something white breaks the surface.'),
 			],
 		},
 		{
-			title: 'The sound of the sea',
-			scene: 'You wash the dust from your feet. Torren takes the shell from his pocket and holds it to one ear.',
-			line: 'I’ve never seen the sea. They tell me you can hear it in here. All I get is the sound of my own blood.',
+			title: 'A voice in a shell',
+			scene: 'Torren raises his seashell to your ear. A tiny voice inside it is pleading with the fox to hurry.',
+			line: 'A wren. He’s trying to help her. I’ve listened for the sea in this shell every day for eighty years. How did I miss a wren?',
 			choices: [
-				answer('Try holding it a little farther away.', 0, 'Ah. Now I can hear my blood and a very large swan having a bath.'),
-				answer('It sounds like breathing. Here, close your eyes.', 2, 'In… and out. A whole world breathing beside you. Stay there a moment, Mira. I think I can hear it now.'),
+				answer('Try holding it a little farther away.', 0, 'Ah. Now I can hear the wren and a very large swan having a bath.'),
+				answer('Close your eyes. I’ll listen with you.', 2, 'There. You breathing in one ear and the wren in the other. I’ll know her song now.'),
 				answer('I could bring you a shell from the coast.', 1, 'I’d like that. A blue one, if there are blue ones. I’ve only ever seen this one.'),
 			],
 		},
 		{
 			title: 'A dangerous tangle',
-			scene: 'The little dragon curls up between Torren’s antlers. One claw has caught in a lock of his black hair.',
-			line: 'If I move, she wakes. If she wakes, she sneezes. I’m fond of my eyebrows, Mira.',
+			scene: 'Torren winds the wire round his antlers to keep it clear of the water. The drake climbs up to help and gets a claw stuck in his hair.',
+			line: 'She’s wound the silver right up to my scalp. If I pull, she sneezes. I’m fond of my eyebrows, Mira.',
 			choices: [
 				answer('I can snip that lock with my knife.', 1, 'Go on, then. Keep it if you like. I’m told that’s quite the fashion in the south.'),
 				answer('Hold still. I’ll fetch a bucket of water.', 0, 'For me or the drake? Come back, ranger. That’s a serious question.'),
-				answer('Put your head in my lap. I’ll work it loose.', 2, 'Your fingers are cool. That feels… If I should fall asleep too, could you let me have a few minutes?'),
+				answer('Put your head in my lap. I’ll work it loose.', 2, 'Your fingers are cool. That feels… I could almost forget there’s a dragon on my head.'),
 			],
 		},
 		{
 			title: 'A hundred lost things',
-			scene: 'Torren draws a waterlogged ledger from a niche in the chapel. A hundred entries bear the date of the wedding. Each reads “One note”.',
+			scene: 'Torren opens a sodden ledger. A hundred entries dated the day of the wedding. Each reads “One note”.',
 			line: 'I swore to stay in Thornveil till I’d given back everything in this book. Those are the only lines I’ve never crossed out.',
 			choices: [
 				answer('You must be a very patient man.', 1, 'Some days. Other days I stand at the edge of the wood and throw stones as far as I can.'),
@@ -365,21 +502,24 @@ const torren: Companion = {
 		},
 		{
 			title: 'What the warden lost',
-			scene: 'Above the thorns, Torren turns out the pockets of his coat. One bears a neat patch of blue sailcloth.',
-			line: 'I’ve spent a century planning to leave. Now I’m afraid I’ll get to the edge of the wood and find I’ve forgotten how.',
+			scene: 'New names fill the book. Torren unpicks the blue patch on his coat and lays it over the hole in the veil.',
+			line: 'Sailcloth. The last of my first sail. I can copy every name onto it, but the road has to start somewhere. Where shall we begin?',
 			choices: [
-				answer('Just take the first step. I’ll take the next.', 2, 'And then it’s my turn again. I can manage that. Would it be all right if we held hands for the first mile?'),
-				answer('There’s honour in staying at your post.', 0, 'Aye. I know a good deal about staying.'),
-				answer('I felt that way on my first patrol.', 1, 'You? I’ve seen you walk into a den of wolves to get a boot back. That helps more than you know.'),
+				answer('Here. Our names, side by side.', 2, 'One step each, then. You write the M. I’ll write the T. Would it be all right if we held hands for the first mile?',
+					'Two initials share the first stitch. Torren follows the road from your name all the way to your front gate.'),
+				answer('The south watch. It’s my post.', 0, 'Aye. We’ll start where the patrol starts. I know the round as well as you do.',
+					'Torren’s blue sail fills with wind. The stitches trace your patrol, door by door, from the south watch to home.'),
+				answer('My first patrol ended at the orchard.', 1, 'You went in after a wolf cub and came out with one boot. I’ll start with that tree.',
+					'Torren picks out the orchard in blue. Between the trees a line of little houses comes into view.'),
 			],
 		},
 		{
 			title: 'The last entry',
-			scene: 'The bell breaks. A hundred birds sing out. Torren strikes the last line from his book and turns to a blank page.',
+			scene: 'You whistle back. “Breakfast!” Nell calls. Torren crosses out her name, his last entry. For the first time in a century he can leave the wood.',
 			line: 'I’ve got a boat, a very old map and exactly two apples. What else does a man need for a voyage?',
 			choices: [
 				answer('More apples. It’s a long trip.', 0, 'A practical woman. I’ll call at the orchard on my way down.'),
-				answer('A good sail. I’ll help you rig one.', 1, 'There’s a roll of blue cloth in the boathouse. Come on. I’ll race you down the hill.'),
+				answer('A good sail. I’ll help you rig one.', 1, 'There’s a fresh roll of cloth in the boathouse. Come on. I’ll race you down the hill.'),
 				answer('A ranger who knows the way. I’m free till winter.', 2, 'Till winter. I like the sound of that. I’ve been saving the seat in the bow for you since the lake.'),
 			],
 		},

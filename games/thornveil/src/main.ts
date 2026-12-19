@@ -8,8 +8,8 @@ import { burst, flourish, icon, sparks, type Icon } from './ornaments';
 import { companions, groves } from './tales';
 import { Weave } from './weave';
 
-type Page = 'title' | 'rangers' | 'companions' | 'story' | 'journal' | 'cleared' | 'practice' | 'memory' | 'gallery' | 'epilogue';
-type Overlay = 'settings' | 'help' | 'pause' | 'restart' | 'credits' | 'slot' | 'note';
+type Page = 'title' | 'rangers' | 'companions' | 'story' | 'journal' | 'practice' | 'memory' | 'gallery' | 'epilogue';
+type Overlay = 'settings' | 'help' | 'pause' | 'restart' | 'credits' | 'slot' | 'note' | 'trail';
 const roman = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 const endings = ['Kindred spirits', 'First blush', 'True love'];
 const heroes = [
@@ -78,7 +78,7 @@ class Thornveil {
 	get run() { return this.book.journeys[this.route] ?? begin(); }
 	get grove() { return chapter(this.run.level); }
 	get overlay() { return this.layers.at(-1); }
-	get weaving() { return this.page === 'practice' || this.page === 'cleared' || (this.page === 'story' && this.run.stage === 'puzzle'); }
+	get weaving() { return this.page === 'practice' || (this.page === 'story' && (this.run.stage === 'puzzle' || this.run.stage === 'cleared')); }
 
 	save() {
 		try {
@@ -112,7 +112,7 @@ class Thornveil {
 		this.layers = [];
 		this.flash = '';
 		if (page === 'journal') this.leaf = Math.min(this.leaf, groves.length - 1);
-		if (page === 'story' && this.run.stage === 'puzzle') {
+		if (page === 'story' && this.weaving) {
 			const { level, paths, assisted } = this.run;
 			this.board = new Weave(level, paths, assisted, this.audio);
 		}
@@ -181,6 +181,10 @@ class Thornveil {
 			if (board.count > before && !board.solved) this.spray(board.cursor);
 			return;
 		}
+		if (this.overlay === 'trail' && (cmd === 'up' || cmd === 'down')) {
+			this.root.querySelector('.veil')?.scrollBy(0, cmd === 'up' ? -100 : 100);
+			return;
+		}
 		const items = this.buttons();
 		const current = items.findIndex(el => el === document.activeElement);
 		const active = items[current] ?? this.preferred(items);
@@ -240,12 +244,12 @@ class Thornveil {
 	afterMove(board: Weave) {
 		const { level, paths, assisted } = board;
 		if (board.solved) {
-			this.audio.play('solved');
+			const road = at(at(groves, chapter(level)).paths, level % perGrove);
+			this.audio.play(this.page === 'story' && road.whistle ? 'whistle' : 'solved');
 			this.book.roads[level] = Math.max(at(this.book.roads, level), assisted ? 1 : 2);
 			if (this.page === 'story') {
-				this.page = 'cleared';
-				this.book.journeys[this.route] = (level + 1) % perGrove === 0
-					? { ...this.run, stage: 'date', paths, assisted } : begin(level + 1, this.run.choices);
+				// Keep the discovery on screen across reloads until the player follows the lead.
+				this.book.journeys[this.route] = { ...this.run, stage: 'cleared', paths, assisted };
 			}
 			this.save();
 			this.paint(true);
@@ -324,6 +328,13 @@ class Thornveil {
 		return html`<div class="pause">${round('pause', 'Menu', () => this.open('pause'))}</div>`;
 	}
 
+	introduction(index: number) {
+		const previous = this.run.choices[index - 1];
+		const lead = previous === undefined ? undefined : at(at(this.partner.dates, index - 1).choices, previous).nextIntro;
+		const intro = at(groves, index).intro;
+		return lead ? `${lead} ${intro}` : intro;
+	}
+
 	intro() {
 		const grove = at(groves, this.grove);
 		const start = this.run.level;
@@ -331,8 +342,8 @@ class Thornveil {
 		return html`<div class="narrative">
 			${title(grove.name, `Grove ${roman[this.grove]}`)}
 			${flourish}
-			<p>${grove.intro}</p>
-			${action('Weave the paths', () => this.travel({ ...this.run, stage: 'puzzle' }))}
+			<p>${this.introduction(this.grove)}</p>
+			${action(grove.paths[0].objective, () => this.travel({ ...this.run, stage: 'puzzle' }))}
 			${passed ? html`<button class="link" @click=${() => this.travel({
 				...this.run, stage: 'date', level: start + perGrove - 1, paths: empty(start + perGrove - 1),
 			})}>Take the mended road to your date ${icon('next')}</button>` : null}
@@ -373,7 +384,7 @@ class Thornveil {
 					<p class="said">${partner.hero} · “${choice.text}”</p>
 					<blockquote>“${choice.reply}”</blockquote>
 					${this.noteLink(i)}
-					${action(memory ? 'Journal' : i === groves.length - 1 ? 'Epilogue' : 'Travel onward', () => {
+					${action(memory ? 'Journal' : i === groves.length - 1 ? 'Epilogue' : at(groves, i + 1).name, () => {
 						if (memory) this.back();
 						else if (i === groves.length - 1) this.travel({ ...this.run, stage: 'ending' });
 						else this.travel(begin(this.run.level + 1, this.run.choices));
@@ -407,19 +418,25 @@ class Thornveil {
 		const { level, solved, assisted } = board;
 		const practice = this.page === 'practice';
 		const grove = chapter(level);
-		const last = level % perGrove === perGrove - 1;
+		const item = at(groves, grove);
+		const step = level % perGrove;
+		const { objective, discovery } = at(item.paths, step);
+		const next = item.paths[step + 1];
+		const finale = grove === groves.length - 1 && !next;
+		const lead = next?.objective ?? (finale ? 'Whistle back' : `Turn to ${this.partner.name}`);
 		const guide = this.device === 'keys' ? 'Arrows to move · Enter to weave or release'
 			: this.device === 'pad' ? 'Stick to move · A to weave or release' : 'Drag between matching flowers';
 		const hints = this.device === 'keys' ? ['Z', 'R', 'H'] : this.device === 'pad' ? ['X', 'LB', 'Y'] : [];
-		return html`<div class="puzzle">
+		return html`<div class="puzzle ${solved && !practice ? 'discovery' : ''}">
 			<div class="puzzle-copy">
 				<div class="heading">
-					${title(at(groves, grove).name, `${practice ? 'Replay' : 'Grove ' + roman[grove]} · Path ${level % perGrove + 1} of 4`)}
+					${title(practice ? item.name : objective, `${practice ? 'Replay' : item.name} · Path ${step + 1} of ${perGrove}`)}
 				</div>
 				${flourish}
 				<div class="progress">
-					${solved && last && !practice ? html`<img class="cameo" src=${portrait(this.route+2)} alt="">` : null}
-					${solved ? html`<h2>Path restored</h2><small>${assisted ? 'Silver bloom' : 'Golden bloom'}</small>`
+					${solved ? html`
+						${practice ? html`<h2>Path restored</h2>` : html`<p>${discovery}</p>`}
+						<small>${assisted ? 'Silver bloom' : 'Golden bloom'}</small>`
 						: html`<div class="flowers">${board.board.pairs.map((_, i) =>
 							html`<img alt="" class=${board.connected(i) ? 'lit' : ''} src=${`./flower${i}.webp`}>`)}
 						</div>
@@ -428,8 +445,14 @@ class Thornveil {
 							: html`${guide}. <span>Cover every open tile without crossing.${board.board.thorns.length ? ' Avoid thorns.' : ''}</span>`}</p>`}
 				</div>
 				<div class="tools">
-					${solved ? action(practice ? 'Journal' : last ? `Meet ${this.partner.name}` : 'Next path',
-						() => this.show(practice ? 'journal' : 'story')) : html`
+					${solved ? action(practice ? 'Journal' : lead, () => {
+						if (practice) this.show('journal');
+						else if (next) this.travel(begin(level + 1, this.run.choices));
+						else {
+							if (finale) this.audio.play('answer');
+							this.travel({ ...this.run, stage: 'date' });
+						}
+					}) : html`
 						<button ?disabled=${!board.history.length} @click=${() => { board.undo(); this.afterMove(board); }}>
 							${icon('undo')} Undo ${hints[0]}</button>
 						<button @click=${() => { board.reset(); this.afterMove(board); }}>${icon('reset')} Reset ${hints[1]}</button>
@@ -461,6 +484,7 @@ class Thornveil {
 						${round('next', 'Next grove', () => page(1))}
 					</div>
 					<p>${cleared ? item.lore : 'Mend all four paths in this grove to discover its guardian and record its story.'}</p>
+					${known ? html`<button class="link" @click=${() => this.open('trail')}>${icon('book')} Read the journey</button>` : null}
 					<small>Replay a path</small>
 					<div class="medals">${this.book.roads.slice(first, first + perGrove).map((rank, n) =>
 						html`<button class=${rank === 2 ? 'gold' : ''} ?disabled=${!rank} @click=${() => {
@@ -522,6 +546,13 @@ class Thornveil {
 
 	panel(layer: Overlay) {
 		switch (layer) {
+			case 'trail': {
+				const grove = at(groves, this.leaf);
+				return html`<h1>${grove.name}</h1>${flourish}
+					<p><i>${this.introduction(this.leaf)}</i></p>
+					${grove.paths.map(({ discovery }, i) => this.book.roads[this.leaf * perGrove + i] ? html`<p>${discovery}</p>` : null)}
+					${action('Journal', () => this.back())}`;
+			}
 			case 'note': return html`<small>${at(groves, this.leaf).name} · Golden blooms</small>
 				<img class="pressed" src=${`./flower${this.leaf}.webp`} alt="">
 				<blockquote><i>${at(this.partner.keepsakes, this.leaf)}</i></blockquote>

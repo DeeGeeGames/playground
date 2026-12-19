@@ -46,7 +46,7 @@ export class Weave {
 	selected = -1;
 	cursor: number;
 	assisted: boolean;
-	solved = false;
+	solved: boolean;
 	pointer: number | null = null;
 
 	constructor(level: number, paths: Paths, assisted: boolean, audio: Pick<ReturnType<typeof createAudio>, 'play'>) {
@@ -54,6 +54,7 @@ export class Weave {
 		this.board = at(puzzles, level);
 		this.cursor = at(this.board.pairs, 0)[0];
 		this.paths = paths;
+		this.solved = isSolved(this.board, paths);
 		this.assisted = assisted;
 		this.audio = audio;
 	}
