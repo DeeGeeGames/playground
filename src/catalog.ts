@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Thornveil',
+		thumbnail: './games/thornveil/cover.webp',
+		thumbnailAlt: 'A ranger and a winged fairy at sunset in the enchanted wood.',
+		href: './games/thornveil/',
+		description: 'Weave flower roads through six bewitched groves, uncover the secret of the Dawn Bell and fall in love along the way.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Puzzle romance',
+		status: 'Full game',
+	},
+	{
 		title: 'Sunderlight',
 		thumbnail: './games/sunderlight/cover.webp',
 		thumbnailAlt: 'Asha gathers blue fire above the flooded temples under an eclipse.',
