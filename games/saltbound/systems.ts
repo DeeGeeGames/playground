@@ -13,12 +13,13 @@ export const nextMode = function (mode: FireMode = 'split'): FireMode {
 	return modes[modes.indexOf(mode) + 1] ?? 'split';
 };
 
-// Bearings in radians, slew in radians/sec, acceleration in metres/sec².
+// Twist in radians, slew in rad/s, slewAccel and steering in rad/s².
+// Acceleration and emergency braking are in m/s².
 // A Petrel can keep its sights on a crossing target longer than a Leviathan.
 export const drives = {
-	light:  { twist: 1.88, slew: 2.36, acceleration: 15, stop: 29, steering: 6.4 },
-	medium: { twist: 1.66, slew: 1.86, acceleration: 9, stop: 20, steering: 4.2 },
-	heavy:  { twist: 1.48, slew: 1.44, acceleration: 5.4, stop: 13, steering: 2.8 },
+	light:  { twist: 1.88, slew: 1.32, slewAccel: 4.2,  steering: 2.65, acceleration: 9,   stop: 19 },
+	medium: { twist: 1.66, slew: 1.03, slewAccel: 2.9,  steering: 1.80, acceleration: 5.4, stop: 12.5 },
+	heavy:  { twist: 1.48, slew: .80,  slewAccel: 1.95, steering: 1.22, acceleration: 3.4, stop: 8 },
 };
 
 export const designate = function (sim: Sim) {
@@ -43,22 +44,51 @@ export const designate = function (sim: Sim) {
 	for (const u of sim.units) if (u.team === 'ally') u.repath = 0;
 };
 
+// Brake harder than we wind up. A reversal has to shed the current
+// rotation first, but letting go shouldn't leave the cockpit drifting.
+const brakeRatio = 1.6;
+const pitchScale = .78;
+const spin = function (rate: number, demand: number, acceleration: number, dt: number) {
+	const slowing = rate * (demand - rate) < 0;
+	return approach(rate, demand, acceleration * (slowing ? brakeRatio : 1) * dt);
+};
+
+const slew = function (current: number, target: number, rate: number, max: number, acceleration: number, dt: number) {
+	const gap = target - current;
+	const direction = Math.sign(gap);
+	// Budget this tick's travel as well as the braking distance after it:
+	// (rate + next) * dt / 2 + next² / (2 * brake) must fit in the gap.
+	const brake = brakeRatio * acceleration;
+	const halfStep = brake * dt * .5;
+	const remaining = Math.max(0, Math.abs(gap) - direction * rate * dt * .5);
+	const stoppingSpeed = Math.sqrt(2 * brake * remaining + halfStep ** 2) - halfStep;
+	const demand = direction * Math.min(max, stoppingSpeed);
+	const next = spin(rate, demand, acceleration, dt);
+	const travel = (rate + next) * .5 * dt;
+	// A reversing command can cross the motor's path at speed. Only
+	// settle if the motor can actually stop during this tick.
+	if (Math.abs(rate) <= brake * dt && direction * travel >= Math.abs(gap) - 1e-7) {
+		return { position: target, rate: 0 };
+	}
+	return { position: current + travel, rate: next };
+};
+
 const steer = function (sim: Sim, input: Input, dt: number, legs: number) {
 	const { player, loadout } = sim;
 	const rig = drives[loadout.frame];
 	const offset = angle(sim.sightYaw - player.hull);
 	const cruising = Math.abs(player.speed) / frames[loadout.frame].speed;
 	const turn = frames[loadout.frame].turn * legs * (1 - .29 * cruising);
-	// Decelerate into alignment. Clipping the final step prevents oscillation
-	// at low frame rates and on the wrap from 359 back to north.
-	const stopRate = Math.sqrt(2 * rig.steering * Math.abs(offset));
-	const demand = sim.aligning ? Math.sign(offset) * Math.min(turn, stopRate) : input.steer * turn;
-	sim.turnRate = approach(sim.turnRate, demand, rig.steering * dt);
-	if (sim.aligning && Math.abs(offset) <= Math.abs(sim.turnRate) * dt + .0002) {
-		player.hull = sim.sightYaw;
-		sim.turnRate = 0;
-		sim.aligning = false;
-	} else player.hull = angle(player.hull + sim.turnRate * dt);
+	if (sim.aligning) {
+		const aligned = slew(0, offset, sim.turnRate, turn, rig.steering, dt);
+		player.hull = angle(player.hull + aligned.position);
+		sim.turnRate = aligned.rate;
+		if (aligned.position === offset) sim.aligning = false;
+		return;
+	}
+	const next = spin(sim.turnRate, input.steer * turn, rig.steering, dt);
+	player.hull = angle(player.hull + (sim.turnRate + next) * .5 * dt);
+	sim.turnRate = next;
 };
 
 const traverse = function (sim: Sim, input: Input, dt: number, legs: number) {
@@ -76,8 +106,10 @@ const traverse = function (sim: Sim, input: Input, dt: number, legs: number) {
 	const rig = drives[sim.loadout.frame];
 	const scale = 1 / (1 + 1.6 * sim.zoom);
 	const fine = input.device === 'pad' && target ? .63 : 1;
-	const dx = (input.dx + input.lookX * dt * 2.6 * fine) * scale;
-	const dy = (input.dy + input.lookY * dt * 1.6 * fine) * scale;
+	// Sticks and keys command a rate. Don't queue up seconds of extra
+	// travel while held. Mouse and touch still request a precise displacement.
+	const dx = (input.dx + clamp(input.lookX * fine, -1, 1) * dt * rig.slew) * scale;
+	const dy = (input.dy + clamp(input.lookY * fine, -1, 1) * dt * rig.slew * pitchScale) * scale;
 	if (Math.abs(dx) + Math.abs(dy) > .0001) sim.centering = false;
 	let requested = angle(sim.sightYaw - player.hull);
 	if (sim.centering) {
@@ -94,26 +126,47 @@ const traverse = function (sim: Sim, input: Input, dt: number, legs: number) {
 		requested += dx;
 		sim.sightPitch += dy;
 	}
-	// Discard excess mouse travel at the stops. The first opposite input
-	// then immediately pulls the sight away from the stop.
+	// Discard excess mouse travel at the stops.
 	sim.sightYaw = angle(player.hull + clamp(requested, -rig.twist, rig.twist));
 	steer(sim, input, dt, legs);
 	const twist = sim.centering ? 0 : clamp(angle(sim.sightYaw - player.hull), -rig.twist, rig.twist);
 	sim.sightYaw = angle(player.hull + twist);
 	// Keep the sight inside reachable arm travel, including when zoomed or fixed.
-	const swivel = input.lockArms ? 0 : .18 * scale;
+	const swivel = input.lockArms ? 0 : .105 * scale;
 	const minPitch = -.48;
 	const maxPitch = .62;
 	sim.sightPitch = clamp(sim.sightPitch, Math.max(-.6, minPitch - swivel), Math.min(.75, maxPitch + swivel));
-	const current = clamp(angle(sim.torsoYaw - player.hull), -rig.twist, rig.twist);
-	const rotation = approach(current, twist, rig.slew * dt);
-	sim.torsoYaw = angle(player.hull + rotation);
-	const elevation = clamp(sim.sightPitch, minPitch, maxPitch);
-	sim.torsoPitch = approach(sim.torsoPitch, elevation, rig.slew * .78 * dt);
-	// Arm servos lead the cockpit, with less independent travel through the scope.
-	player.yaw = angle(sim.torsoYaw + clamp(twist - rotation, -swivel, swivel));
-	player.pitch = sim.torsoPitch + clamp(sim.sightPitch - sim.torsoPitch, -swivel, swivel);
-	if (sim.centering && Math.abs(angle(sim.torsoYaw - player.hull)) < .001 && Math.abs(sim.torsoPitch) < .001) sim.centering = false;
+	const aim = function (axis: 'yaw' | 'pitch', torso: number, arm: number, goal: number) {
+		const horizontal = axis === 'yaw';
+		const rates = horizontal ? sim.yawRates : sim.pitchRates;
+		const min = horizontal ? -rig.twist : minPitch;
+		const max = horizontal ? rig.twist : maxPitch;
+		const factor = horizontal ? 1 : pitchScale;
+		const speed = rig.slew * factor;
+		const acceleration = rig.slewAccel * factor;
+		const body = slew(torso, clamp(goal, min, max), rates.torso, speed, acceleration, dt);
+		const position = clamp(body.position, min, max);
+		// Rates are world-relative. A turning hull carries both motors
+		// with it at the twist stop, so they can accelerate away from it.
+		const stopRate = horizontal ? sim.turnRate : 0;
+		rates.torso = position === body.position ? body.rate : stopRate;
+		// Both motors pursue the same bearing. At the shoulder stop the
+		// arm rides with the torso instead of storing speed against it.
+		const gun = slew(arm, goal, rates.arm, speed * 1.35, acceleration * 2, dt);
+		const lead = clamp(gun.position, position - swivel, position + swivel);
+		rates.arm = swivel > 0 && lead === gun.position ? gun.rate : rates.torso;
+		const sight = horizontal ? clamp(lead, min, max) : lead;
+		if (sight !== lead) rates.arm = stopRate;
+		return { torso: position, arm: sight };
+	};
+	// Work in hull space so a long traverse never cuts through the rear stop.
+	const yaw = aim('yaw', angle(sim.torsoYaw - player.hull), angle(player.yaw - player.hull), twist);
+	const pitch = aim('pitch', sim.torsoPitch, player.pitch, sim.sightPitch);
+	sim.torsoYaw = angle(player.hull + yaw.torso);
+	player.yaw = angle(player.hull + yaw.arm);
+	sim.torsoPitch = pitch.torso;
+	player.pitch = pitch.arm;
+	if (sim.centering && yaw.torso === 0 && pitch.torso === 0) sim.centering = false;
 };
 
 export const drive = function (sim: Sim, input: Input, dt: number) {
@@ -123,7 +176,11 @@ export const drive = function (sim: Sim, input: Input, dt: number) {
 	const legs = player.legs > 0 ? 1 : .52;
 	sim.zoom = approach(sim.zoom, input.zoom ? 1 : 0, dt * 6);
 	if (!sim.shutdown) traverse(sim, input, dt, legs);
-	else sim.turnRate = 0;
+	else {
+		sim.turnRate = 0;
+		sim.yawRates.torso = sim.yawRates.arm = 0;
+		sim.pitchRates.torso = sim.pitchRates.arm = 0;
+	}
 	const brake = input.brake || sim.shutdown;
 	const setting = input.holdThrottle ? input.throttle : sim.throttle + input.throttle * 1.12 * dt;
 	sim.throttle = brake ? 0 : clamp(setting, -1, 1);

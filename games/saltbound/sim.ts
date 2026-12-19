@@ -66,6 +66,7 @@ export const createSim = function (mission: Mission, loadout: Loadout): Sim {
 		stage, index: 0, elapsed: 0, progress: 0, order: 'follow',
 		mounts: [createMount(loadout.guns[0]), createMount(loadout.guns[1]), createMount('missiles', loadout.rack)],
 		turnRate: 0, torsoYaw: start.yaw, torsoPitch: 0, sightYaw: start.yaw, sightPitch: 0, centering: false,
+		yawRates: { torso: 0, arm: 0 }, pitchRates: { torso: 0, arm: 0 },
 		designated: null, markHeld: false, groupHeld: false, shutdown: false, nextArm: 0, chainDelay: 0,
 		throttle: 0, heat: 0, vent: 0, zoom: 0, gait: 0, target: null, section: 'core', lock: 0,
 		kills: 0, shots: 0, hits: 0, damage: 0, gunnery: new Map(), stalledTime: 0, seed: 2743, nextId: 1, commandHeld: false, lastCall: -10, aligning: false,

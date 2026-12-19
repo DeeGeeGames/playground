@@ -125,6 +125,10 @@ export type SimEvent =
 	| { kind: 'kill'; unit: Unit; source: Unit }
 	| { kind: 'radio'; text: string }
 	| { kind: 'step' | 'lock' | 'vent' | 'overheat' | 'objective' | 'repair' };
+export interface AimRates {
+	torso: number; // radians/sec
+	arm: number;
+}
 export interface Sim {
 	mission: Mission;
 	loadout: Loadout;
@@ -147,6 +151,8 @@ export interface Sim {
 	turnRate: number;
 	torsoYaw: number;
 	torsoPitch: number;
+	yawRates: AimRates;
+	pitchRates: AimRates;
 	sightYaw: number; // requested bearing, before mechanical limits
 	sightPitch: number;
 	centering: boolean;

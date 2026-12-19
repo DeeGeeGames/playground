@@ -97,13 +97,17 @@ test('unguided rockets fire on the torso bearing without a lock, spread in fligh
 		return createSim(mission, { ...loadout, rack: 'rockets' });
 	};
 	const sim = make(30);
-	// The arm servos swing well past the narrow pod cone before the torso catches up.
-	stepSim(sim, { ...idleInput(), missiles: true, dx: .7 }, .01);
+	// Fire mid-turn, once the arm has built up a lead over the pod.
+	stepSim(sim, { ...idleInput(), dx: .7 }, .01);
+	run(sim, .3);
+	stepSim(sim, { ...idleInput(), missiles: true }, .01);
 	expect(sim.lock).toBe(0);
 	expect(sim.projectiles).toHaveLength(1);
 	const first = sim.projectiles[0];
 	if (!first) throw new Error('No rocket in flight');
-	expect(Math.abs(Math.atan2(first.vx, -first.vz))).toBeLessThan(sim.player.yaw / 2);
+	const lead = sim.player.yaw - sim.torsoYaw;
+	expect(lead).toBeGreaterThan(.08);
+	expect(Math.abs(Math.atan2(first.vx, -first.vz) - sim.torsoYaw)).toBeLessThan(lead / 2);
 	run(sim, .5);
 	expect(sim.shots).toBe(6);
 	expect(sim.damage).toBeGreaterThan(0);
