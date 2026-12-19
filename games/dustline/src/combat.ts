@@ -9,9 +9,12 @@ export type Ship = Point & {
 };
 export type Shot = {
 	from: Point; hostile: boolean; type: Weapon['type'] | 'pod'; hit: number;
-	mult: number; age: number; time: number; index: number;
+	mult: number; age: number; time: number; index: number; side: number; impact?: Point & { height: number };
 };
-type Blast = Point & { age: number; color: string; size: number; text: string };
+export type Blast = Point & {
+	age: number; kind: 'hull' | 'shield' | 'brace' | 'wreck';
+	size: number; height: number; seed: number;
+};
 export type Power = [number, number, number];
 export type Battle = {
 	run: Run; player: Ship; enemy: Ship; time: number; threat: number;
@@ -110,7 +113,7 @@ const volley = function (b: Battle, hostile: boolean) {
 	for (let i = 0; i < count; i++) {
 		const from = type === 'rail' ? local(a, 150, 0) : local(a, count > 1 ? i * 40 - 60 : 0, a.side * 64);
 		b.shots.push({
-			from, hostile, type, hit: hits / count,
+			from, hostile, type, hit: hits / count, side: a.side,
 			mult: hostile ? type === 'plasma' ? 1.5 : 1 : w.shield,
 			age: -i * (type === 'scatter' ? .045 : .105),
 			time: type === 'beam' || type === 'rail' ? .12 : d / (type === 'torpedo' || type === 'pod' ? 345 : 690), index: i,
@@ -121,15 +124,28 @@ const volley = function (b: Battle, hostile: boolean) {
 	b.cue(type === 'pod' ? 'torpedo' : type);
 };
 
+// Both the projectile and its burst meet the same surface, even if the
+// defender turns a different shield toward the shot while it is in flight.
+export const contact = function (b: Battle, s: Shot) {
+	const t = s.hostile ? b.player : b.enemy;
+	const shield = (t.shields[face(t, s.from)] ?? 0) >= s.hit * s.mult || (s.hostile && b.brace > 0);
+	const spread = s.type === 'cannon' || s.type === 'scatter' ? (s.index - 1.5) * .115 : 0;
+	const theta = bearing(t, s.from) + spread;
+	const x = Math.cos(theta), z = Math.sin(theta);
+	const radius = 1 / Math.hypot(x / (shield ? 171 : 147), z / (shield ? 84 : 47));
+	return { ...local(t, radius * x, radius * z), height: t.size * (shield ? 4 : 9) };
+};
+
 const impact = function (b: Battle, s: Shot) {
 	const t = s.hostile ? b.player : b.enemy;
 	const f = face(t, s.from);
-	const point = local(t, Math.cos(f * Math.PI / 2) * 135 + (s.index - 1) * 18, Math.sin(f * Math.PI / 2) * 51);
-	const burst = function (text: string, color: string, size: number) {
-		b.blasts.push({ ...point, age: 0, color, size, text });
+	const point = contact(b, s);
+	s.impact = point;
+	const burst = function (kind: Blast['kind'], size: number) {
+		b.blasts.push({ ...point, kind, age: 0, size, seed: s.index + b.volley * 7 });
 	};
 	if (s.hostile && b.brace > 0) {
-		burst(s.index === 0 ? 'BRACED' : '', '#87ffff', 27);
+		burst('brace', 27);
 		if (!s.index) b.cue('shield');
 		return;
 	}
@@ -143,7 +159,7 @@ const impact = function (b: Battle, s: Shot) {
 	t.shields[f] = before - absorbed;
 	const loss = Math.max(0, s.hit - absorbed / s.mult);
 	t.hp = Math.max(0, t.hp - loss);
-	t.flash = .3;
+	t.flash = loss > .01 ? 0 : .3;
 	b.shake = Math.max(b.shake, loss > 0 ? 7 : 3);
 	if (s.index === 0 || s.index === 3) b.cue(loss > 0 ? 'hit' : 'shield');
 	if (s.hostile && loss > .01) {
@@ -154,8 +170,7 @@ const impact = function (b: Battle, s: Shot) {
 			b.until = b.time + 3;
 		}
 	}
-	burst('',
-		loss > .01 ? '#ff964a' : '#56ede6', 22 + Math.min(22, s.hit));
+	burst(loss > .01 ? 'hull' : 'shield', 22 + Math.min(22, s.hit));
 };
 
 const helm = function (s: Ship, yaw: number, throttle: number, dt: number, speed: number, turn: number) {
@@ -238,7 +253,7 @@ export const tick = function (b: Battle, dt: number, yaw: number, throttle: numb
 		b.shake = 16;
 		for (let i = 0; i < 13; i++) {
 			b.blasts.push({ ...local(t, Math.sin(i * 4) * 125, Math.cos(i * 7) * 48),
-				age: -i * .06, color: i % 2 ? '#ffb332' : '#ff5030', size: 54, text: '' });
+				age: -i * .06, kind: 'wreck', height: 16, size: 54, seed: i });
 		}
 		b.cue('explode');
 	}

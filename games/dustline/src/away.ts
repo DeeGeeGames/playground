@@ -1,3 +1,4 @@
+import type { WebGLRenderer } from 'three';
 import { makeBoard, tileAt } from './away-art';
 import { hands } from './frontier';
 
@@ -133,7 +134,7 @@ export const createAway = function(kind: Expedition, squad: Hand[], difficulty: 
 		const armored = (kind === 'boarding' && !i) || (difficulty >= 3 && i === 1);
 		spawn(at, armored ? 'warden' : (i + seed) % 3 === 1 ? 'blade' : 'gunner');
 	}
-	const paint = makeBoard(kind, map, seed);
+	let paint: ReturnType<typeof makeBoard> | undefined;
 	const effects: Effect[] = [];
 	const cues: Cue[] = [];
 	let active = crew.find(ready);
@@ -360,13 +361,19 @@ export const createAway = function(kind: Expedition, squad: Hand[], difficulty: 
 		info() {
 			return { title: site.title, objective: objective(), hint: hint(), turn, active: active?.index ?? 0 };
 		},
-		draw(ctx: CanvasRenderingContext2D, time: number) {
+		draw(renderer: WebGLRenderer, time: number) {
 			lastFrame = time;
-			paint(ctx, time, {
+			paint ??= makeBoard(kind, map, seed);
+			paint.draw(renderer, time, {
 				crew, raiders, targets, kits, carrier, effects, cursor, active, reach,
 				inRange: function(at: number) { return !!active && inReach(active, at); },
 			});
 			effects.length = 0;
+		},
+		overlay(ctx: CanvasRenderingContext2D) { paint?.overlay(ctx); },
+		dispose() {
+			paint?.dispose();
+			paint = undefined;
 		},
 		result() { return outcome; },
 		sounds() { return cues.splice(0); },

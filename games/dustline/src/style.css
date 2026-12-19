@@ -6,6 +6,7 @@ html,body,main,#ui,#sky,#space { position:absolute; inset:0; margin:0; width:100
 body { user-select:none; overscroll-behavior:none }
 #sky { background:center / cover no-repeat; transition:filter .35s }
 #space { pointer-events:none }
+#arena,.globes,.viewport { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 #ui { display:grid; place-items:center }
 #toast,.warning { position:absolute; z-index:9; pointer-events:none; text-align:center; inset:auto 50% 8% auto; transform:translateX(50%); width:max-content; max-width:90%; padding:.54em 1em; background:#061621f5; color:var(--cream); border:1px solid var(--gold); box-shadow:0 4px 24px #0006 }
 .warning { top:1%; bottom:auto; font-size:.78rem }
@@ -77,7 +78,9 @@ footer b { color:var(--gold); font-size:inherit }
 .visual:empty { display:none }
 .visual:not(:empty)+.detail { grid-area:2/1/3/2 }
 .visual>.portrait { width:auto; height:90%; border:3px solid #e9b76e; box-shadow:0 10px 0 #08131c,0 15px 30px #040e15b0 }
-.shipArt { width:95%; max-height:100%; object-fit:contain }
+.shipArt { position:relative; width:100%; height:100%; touch-action:none; cursor:grab }
+.shipArt:active { cursor:grabbing }
+.shipArt small { position:absolute; bottom:0; left:0; font-size:.82rem; text-shadow:1px 1px 2px #04121e }
 .chart { grid-template-columns:58% 39%; grid-template-rows:auto auto; align-content:center }
 .chart>.visual { grid-area:1/1/3/2; height:100%; min-height:min(52vh,52vw) }
 .chart>.visual+.detail { grid-area:1/2/2/3; align-self:end }
@@ -91,8 +94,7 @@ footer b { color:var(--gold); font-size:inherit }
 .map line { stroke:#9cdce369; stroke-width:.33; stroke-dasharray:1 1 }
 .map line.plotted { stroke:var(--gold); stroke-width:.58 }
 .planet { position:absolute; transform:translate(-50%,-50%); display:block; padding:0; border:0; background:none; width:clamp(34px,4.2vw,84px); aspect-ratio:1 }
-.planet i { display:block; position:absolute; inset:6%; border-radius:50%; background:radial-gradient(circle at 25% 16%, #fff2d5,transparent 30%),radial-gradient(circle at 28% 28%,transparent 30%,#03172cd4 69%,#29314e 83%),repeating-linear-gradient(-22deg,var(--planet) 2%,var(--planet) 12%,#141e39 19%); box-shadow:inset 2px 2px 0 var(--planet),0 0 16px #76a0b852 }
-.planet:nth-child(3n) i:after { content:''; position:absolute; inset:35% -35%; border-radius:50%; border-bottom:4px solid var(--planet); transform:rotate(-24deg) }
+.planet i { display:block; position:absolute; inset:6%; border-radius:50% }
 .planet span { position:absolute; top:110%; left:50%; transform:translateX(-50%); color:var(--cream); white-space:nowrap; text-shadow:1px 1px 3px #050c13; background:#061521d9; padding:.18em .38em; font-size:1rem }
 .planet.here i:before { content:'▼'; position:absolute; bottom:110%; left:50%; transform:translateX(-50%); color:var(--mint); text-shadow:0 0 10px var(--mint) }
 .planet.target i { outline:2px dashed var(--gold); outline-offset:5px }
@@ -100,7 +102,8 @@ footer b { color:var(--gold); font-size:inherit }
 .arsenal .choice:nth-child(even) { min-height:1.95em; padding-block:.35em; margin-top:-.26em; font-size:1rem }
 .arsenal .choice:nth-child(even):not(.active) { background:#0a1b26; color:#b5c8d2 }
 .expedition { display:flex; align-items:center; justify-content:center; padding:2vh 3vw; gap:3vw }
-#deck { width:min(60vw,134vh); touch-action:none; box-shadow:0 15px 45px #05141c }
+#deck { position:relative; display:block; width:100%; touch-action:none }
+.landing { position:relative; width:min(60vw,134vh); aspect-ratio:840/580; flex:none; box-shadow:0 15px 45px #05141c }
 .orders { flex:1; max-width:27em }
 .orders h2 { font-size:2.4rem }
 .orders .row { gap:.35em }
@@ -128,8 +131,8 @@ footer b { color:var(--gold); font-size:inherit }
 .threat,.frozen,.callout { position:absolute; text-align:center; text-shadow:1px 2px 3px #040b14 }
 .threat { top:calc(2vh + 2.6rem); padding:.33em .64em; background:#04121edb; color:var(--cream); font-size:1.06rem; letter-spacing:.07em; border-bottom:2px solid #dc7450 }
 .threat.danger { background:#ac3623; border-color:#ffde83 }
-.callout { bottom:calc(3vh + 8.45rem); color:var(--gold); background:#061521ca; padding:.2em .65em; font-size:1rem }
-.callout:empty { display:none }
+.callout { display:grid; align-items:center; min-height:2.18rem; bottom:calc(3vh + 8.45rem); color:var(--gold); background:#061521ca; padding:.2em .65em; font-size:1rem }
+.callout:empty { visibility:hidden }
 .bottomHud { inset:auto 0 0; padding:1.3vh 3vw 2vh; background:linear-gradient(transparent,#041420da 14%,#06141f); gap:1.2vw; justify-content:center; height:calc(3vh + 8rem) }
 .bottomHud button { font-size:1.08rem; white-space:nowrap; padding:.2em .42em; min-width:0 }
 .bottomHud button,.steer { touch-action:none }
@@ -211,7 +214,7 @@ footer b { color:var(--gold); font-size:inherit }
 	.team { margin:0; gap:.2em }
 	.team>div { flex-direction:row; font-size:.95rem; padding:.2em }
 	.team b { font-size:.95rem }
-	#deck { width:min(97vw,84vh) }
+	.landing { width:min(97vw,84vh) }
 	.topHud { padding:1vh 2vw }
 	.hull { width:39% }
 	.helmMenu { flex-direction:column; gap:.2rem }

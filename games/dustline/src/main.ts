@@ -6,9 +6,10 @@ import { battle, boardable, brace, cycle, fire, power, tick, type Battle } from 
 import { complete, frame, level, location, milestone, newRun, opponent, person, saveKey, siteKind, sites, skill, travel, validRun, type Crew, type Run } from './frontier';
 import { bind, type Command, type Device } from './input';
 import { manual } from './manual';
-import { drawBattle, drawStars } from './paint';
+import { drawStars } from './paint';
 import { contract, credits, page, status, tabs, type Page, type Tab } from './port';
-import { drawShip } from './ships';
+import { WebGLRenderer } from 'three';
+import { createSpace } from './space';
 import { choices, cockpit, crewCard, icon, key, portrait, type Choice, type Content } from './ui';
 
 type Screen = 'title' | 'reset' | 'intro' | 'guide' | 'settings' | 'port' | 'squad' | 'away' | 'fight' | 'menu' | 'report' | 'toll';
@@ -17,10 +18,19 @@ const start = async function (root: HTMLElement) {
 	const ui = document.getElementById('ui');
 	const toast = document.getElementById('toast');
 	const canvas = document.getElementById('space');
+	const arena = document.getElementById('arena');
 	const sky = document.getElementById('sky');
-	if (!ui || !toast || !sky || !(canvas instanceof HTMLCanvasElement)) throw new Error('Missing bridge');
+	if (!arena || !ui || !toast || !sky || !(canvas instanceof HTMLCanvasElement)) throw new Error('Missing bridge');
 	const ctx = canvas.getContext('2d');
 	if (!ctx) throw new Error('No canvas');
+	const surface = document.createElement('canvas');
+	const context = surface.getContext('webgl2', { alpha: true, antialias: true });
+	if (!context) {
+		ui.textContent = 'Dustline needs WebGL 2. Enable hardware acceleration or try another browser.';
+		return function () {};
+	}
+	const renderer = new WebGLRenderer({ canvas: surface, context, alpha: true, antialias: true });
+	const space = createSpace(renderer);
 	const life = new AbortController();
 	const { signal } = life;
 	const audio = createAudio();
@@ -46,6 +56,7 @@ const start = async function (root: HTMLElement) {
 	let victory = false, quick = false, freeze = false;
 	let duel: Battle | undefined;
 	let away: ReturnType<typeof createAway> | undefined;
+	const leaveAway = function () { away?.dispose(); away = undefined; };
 	let kind: Expedition = 'planet';
 	let team: Party[] = [];
 	let picks: number[] = [];
@@ -76,9 +87,9 @@ const start = async function (root: HTMLElement) {
 			screen === 'menu' || ((screen === 'guide' || screen === 'settings') && returnTo === 'menu') ? 'pause' :
 			screen === 'report' ? victory ? 'win' : 'loss' : bg === 'sky' ? 'title' : 'chart');
 	};
-	const title = function () { duel = undefined; away = undefined; quick = false; go('title'); };
+	const title = function () { duel = undefined; leaveAway(); quick = false; go('title'); };
 	const port = function (name: Tab = 'Chart') {
-		duel = undefined; away = undefined;
+		duel = undefined; leaveAway();
 		tab = name;
 		if (r.ambush) go('toll');
 		else go('port');
@@ -89,6 +100,7 @@ const start = async function (root: HTMLElement) {
 	};
 	const fight = function () {
 		freeze = false;
+		space.reset();
 		duel = battle(r, audio.cue, r.ambush ? Math.min(2, location(r.port).threat) : location(r.port).threat);
 		go('fight');
 	};
@@ -101,7 +113,7 @@ const start = async function (root: HTMLElement) {
 			items: quick ? [{ title: 'Fight again', run: practice }, { title: 'Title screen', run: title }] :
 				[{ title: 'Keep flying', run: () => port() }, { title: 'Crew report', run: () => port('Crew') }],
 		};
-		target = r.port; duel = undefined; away = undefined; save(); go('report');
+		target = r.port; duel = undefined; leaveAway(); save(); go('report');
 	};
 	const train = function (crew: Crew[], xp: number) {
 		const names: string[] = [];
@@ -167,7 +179,7 @@ const start = async function (root: HTMLElement) {
 	};
 	const finishAway = function (won: boolean) {
 		syncTeam();
-		away = undefined;
+		leaveAway();
 		const crew = r.crew.filter(c => picks.includes(c.id));
 		const xp = won ? train(crew, 75) : '';
 		if (duel) {
@@ -335,6 +347,7 @@ const start = async function (root: HTMLElement) {
 		index = i; dirty = true; audio.cue('move');
 	};
 	const send = function (cmd: Command) {
+		if (ui.inert) return;
 		dirty = true;
 		if (screen === 'fight' && duel) {
 			if (duel.status !== 'live') return;
@@ -386,8 +399,25 @@ const start = async function (root: HTMLElement) {
 		if (device !== mode) { device = mode; dirty = true; }
 	}, audio.unlock, function () {
 		if (screen === 'fight' && duel?.status === 'live' && !freeze) send('pause');
-		if (screen === 'away' && !away?.result()) menu();
-	}, () => screen === 'fight');
+		if (!ui.inert && screen === 'away' && !away?.result()) menu();
+	}, () => screen === 'fight', () => !ui.inert && (screen === 'fight' || (screen === 'port' && tab === 'Shipyard')),
+	(dx, dy, reset) => space.orbit(dx,dy,screen === 'port',reset));
+	surface.addEventListener('webglcontextlost', function () {
+		input.clear();
+		if (screen === 'fight' && duel?.status === 'live' && !freeze) send('pause');
+		paint();
+		ui.inert = true;
+		// Detach resources from the lost context. Three re-uploads the model
+		// and texture data on the first frame after restoration.
+		space.release();
+		away?.dispose();
+		tell('Graphics interrupted · Waiting for recovery');
+	}, { signal });
+	surface.addEventListener('webglcontextrestored', function () {
+		input.clear();
+		ui.inert = false;
+		tell('Graphics restored');
+	}, { signal });
 
 	const userInterface = function () {
 		if (screen === 'fight' && duel) return cockpit(duel, device, freeze, send);
@@ -400,7 +430,7 @@ const start = async function (root: HTMLElement) {
 				awayCues();
 			};
 			return html`<div class="expedition">
-				<canvas id="deck" width=${awayWidth} height=${awayHeight} @click=${tap}></canvas>
+				<div class="landing"><canvas id="deck" width=${awayWidth} height=${awayHeight} @click=${tap}></canvas></div>
 				<div class="orders"><small>Round ${info.turn} / ${kind}</small><h2>${info.title}</h2>
 				<strong class="gold">${info.objective}</strong>
 				<div class="team">${team.map((c,i) => html`<div class=${info.active === i ? 'acting' : ''}>
@@ -463,9 +493,13 @@ const start = async function (root: HTMLElement) {
 	const frameStep = function (now: number) {
 		const dt = Math.min(.08, (now - then) / 1000);
 		then = now;
+		if (ui.inert || context.isContextLost()) {
+			raf = requestAnimationFrame(frameStep);
+			return;
+		}
 		time += dt;
 		if (!toast.hidden && now >= messageUntil) toast.hidden = true;
-		input.poll(now);
+		input.poll(now,dt);
 		if (screen === 'fight' && duel && !freeze) {
 			const steps = Math.ceil(dt * 60);
 			for (let i = 0; i < steps; i++) tick(duel, dt / steps, input.yaw(), input.thrust());
@@ -485,25 +519,30 @@ const start = async function (root: HTMLElement) {
 		}
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		if (width && height) drawStars(ctx, width, height, time, screen === 'fight' ? duel : undefined);
-		if (screen === 'fight' && duel) {
-			const top = ui.querySelector('.topHud')?.getBoundingClientRect().bottom ?? 0;
-			const bottom = ui.querySelector('.bottomHud')?.getBoundingClientRect().top ?? height;
-			ctx.translate(0, top);
-			drawBattle(ctx, duel, width, Math.max(bottom - top, 1));
-		}
-		if (screen === 'away' && away) {
-			const c = ui.querySelector<HTMLCanvasElement>('#deck')?.getContext('2d');
-			if (c) away.draw(c, time);
-		}
-		if (screen === 'port' && tab === 'Shipyard') {
-			const art = ui.querySelector<HTMLCanvasElement>('.shipArt');
-			const c = art?.getContext('2d');
-			if (c && art) {
-				c.clearRect(0, 0, 840, 370); c.save(); c.translate(450, 188); c.scale(2.35, 2.35);
-				drawShip(c, Number(art.dataset['hull']), false, time, .25, 0, 0, 1); c.restore();
+		const active = screen === 'fight' ? duel : undefined;
+		if (width && height) drawStars(ctx, width, height, active?.time ?? time, active);
+		if (active) {
+			const top = Math.max(ui.querySelector('.topHud')?.getBoundingClientRect().bottom ?? 0,
+				ui.querySelector('.threat')?.getBoundingClientRect().bottom ?? 0);
+			const bottom = ui.querySelector('.callout')?.getBoundingClientRect().top ?? height;
+			space.fight(arena,ctx,active,top,bottom);
+		} else if (screen === 'away' && away) {
+			const deck = ui.querySelector<HTMLCanvasElement>('#deck');
+			const c = deck?.getContext('2d');
+			if (deck?.parentElement && c) {
+				space.mount(deck.parentElement);
+				away.draw(renderer,time);
+				c.clearRect(0,0,awayWidth,awayHeight);
+				away.overlay(c);
 			}
-		}
+		} else if (screen === 'port' && tab === 'Shipyard') {
+			const art = ui.querySelector<HTMLElement>('.shipArt');
+			if (art) space.yard(art, Number(art.dataset['hull']), time);
+		} else if (screen === 'port' && tab === 'Chart') {
+			const chart = ui.querySelector<HTMLElement>('.globes');
+			const marker = ui.querySelector('.planet i');
+			if (chart && marker) space.chart(chart, marker.getBoundingClientRect().width, time);
+		} else space.hide();
 		raf = requestAnimationFrame(frameStep);
 	};
 	ui.replaceChildren();
@@ -512,7 +551,8 @@ const start = async function (root: HTMLElement) {
 	paint();
 	raf = requestAnimationFrame(frameStep);
 	return function () {
-		cancelAnimationFrame(raf); life.abort(); audio.dispose(); render(null, ui);
+		cancelAnimationFrame(raf); life.abort(); leaveAway(); space.release();
+		surface.remove(); renderer.dispose(); audio.dispose(); render(null, ui);
 	};
 };
 void mountGame('game', start);

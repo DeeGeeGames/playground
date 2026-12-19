@@ -47,8 +47,8 @@ const chart = function (d: Dock): Page {
 		art: html`<div class="map">
 			<svg viewBox="0 0 100 100" preserveAspectRatio="none">
 				${sites.map((a, n) => svg`<line x1=${location(r.port).x} y1=${location(r.port).y} x2=${a.x} y2=${a.y} class=${n === i ? 'plotted' : ''}/>`)}
-			</svg>
-			${sites.map((p, n) => html`<button style="left:${p.x}%;top:${p.y}%;--planet:${p.color}"
+			</svg><div class="globes"></div>
+			${sites.map((p, n) => html`<button style="left:${p.x}%;top:${p.y}%"
 				class="planet ${i === n ? 'target' : ''} ${r.port === n ? 'here' : ''}" @click=${() => d.select(n)}>
 				<i></i><span>${r.job?.target === n ? '★ ' : ''}${p.name}</span>
 			</button>`)}
@@ -144,7 +144,7 @@ const yard = function (d: Dock): Page {
 		label: h.type + '   /   ' + h.hp + ' hull · ' + h.shield + ' shield',
 		title: h.name, info: html`${h.slots} guns · ${h.bays} kit${h.bays === 1 ? '' : 's'} · ${h.hold} t · ${Math.round(h.speed * 100)}% thrust
 			<p>${required > clears ? 'Clear more sites or hunt in new ports for a license (' + clears + '/' + required + ').' : 'Trade up with all your gear and crew.'}</p>`,
-		art: html`<canvas class="shipArt" width="840" height="370" data-hull=${n}></canvas>`,
+		art: html`<div class="shipArt" data-hull=${n}><small>${d.device === 'pad' ? 'R Stick' : 'Drag'} to orbit</small></div>`,
 		items: [{ title: 'Repair hull', hint: missing ? credits(Math.min(missing, r.money)) : 'Sound', run() {
 			if (!missing) return d.tell('Hull at full strength');
 			const amount = Math.min(missing, r.money);
