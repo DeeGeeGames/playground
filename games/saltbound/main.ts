@@ -106,11 +106,11 @@ const start = async function (root: HTMLElement) {
 		} else deck.action(a);
 	};
 	const input = controls(root, settings, live, change, audio.unlock, () => refresh(), signal);
-	const refresh = function (reset = false) {
+	const refresh = function (focus?: number) {
 		if (live()) return;
 		const notice =
 			log.warning() || fullscreenNotice || (input.device() === 'pad' && audio.locked() ? 'Press a key or click for sound' : '');
-		deck.draw(page, input.device(), display, notice, reset);
+		deck.draw(page, input.device(), display, notice, focus);
 	};
 	const resize = function () {
 		if (live() || page === 'bay' || page === 'shipyard') sizeView(renderer);
@@ -125,6 +125,7 @@ const start = async function (root: HTMLElement) {
 		root.style.setProperty('--scene', (scene % 2 ? '100%' : '0%') + ' ' + (scene >= 2 ? '100%' : '0%'));
 	};
 	const open = function (next: Page) {
+		const focus = office.focus(page, next, deck.index());
 		fullscreenNotice = '';
 		if (next === 'guide' || next === 'settings' || next === 'map') origin = page;
 		if (next === 'title') mode = 'story';
@@ -161,7 +162,7 @@ const start = async function (root: HTMLElement) {
 							: 'menu'
 			);
 		resize();
-		refresh(true);
+		refresh(focus);
 	};
 	const office = createCompanyConsole(space, {
 		profile: log.data,

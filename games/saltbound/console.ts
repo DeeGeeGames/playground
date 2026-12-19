@@ -58,8 +58,8 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 		cursor = i;
 		row.run(direction);
 	};
-	const draw = function (page: Page, device: Input['device'], show: () => Display, notice: string, reset = false) {
-		if (reset) cursor = 0;
+	const draw = function (page: Page, device: Input['device'], show: () => Display, notice: string, focus?: number) {
+		if (focus !== undefined) cursor = focus;
 		const paint = function () {
 			current = show();
 			const { title, tag, rows, detail, ribbon, footer } = current;
@@ -99,7 +99,7 @@ export const createConsole = function (node: HTMLElement, sound: (cue: 'navigate
 				node
 			);
 			const detailPanel = node.querySelector('article');
-			if (detailPanel && (reset || page === 'guide')) detailPanel.scrollTop = 0;
+			if (detailPanel && (focus !== undefined || page === 'guide')) detailPanel.scrollTop = 0;
 		};
 		redraw = paint;
 		paint();

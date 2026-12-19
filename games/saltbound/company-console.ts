@@ -42,6 +42,7 @@ export const cr = function (amount: number) {
 };
 const siteName = function (c: Company, planet: Planet) {
 	const value = c.branches[planet];
+	if (c.rescues[planet]) return value + '   /   Colors earned';
 	return value === 'locked' ? 'Charter open' : value === 'permit' ? 'Ready to build' : value + ' station';
 };
 const nextTask = function (c: Company) {
@@ -111,6 +112,20 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 	};
 	const current = function () {
 		return ui.profile.company ?? draft;
+	};
+	// Only remember menus with stable rows. A completed contract or jump can change the board.
+	const selections = new Map<Page, number>();
+	const focus = function (from: Page, to: Page, index: number): number {
+		if (to === 'title' || to === 'register' || to === 'jump' || to === 'report') {
+			selections.clear();
+			return 0;
+		}
+		if (from === 'bridge' || to === 'purchase' || (from === 'board' && to === 'brief') || (from === 'shipyard' && to === 'bay')) {
+			selections.set(from, index);
+		}
+		const saved = selections.get(to);
+		selections.delete(to);
+		return saved ?? (to === 'routes' ? worlds.indexOf(current().planet) : 0);
 	};
 	const start = function () {
 		draft = found();
@@ -504,5 +519,5 @@ export const createCompanyConsole = function (canvas: HTMLCanvasElement, ui: Bri
 				};
 		}
 	};
-	return { display, draw, start, dispose: orbit.dispose };
+	return { display, draw, start, focus, dispose: orbit.dispose };
 };

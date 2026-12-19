@@ -805,6 +805,7 @@ em {
 	[data-space='on'] { font-size: clamp(11px,3vh,16px); }
 	[data-space='on'] .funds { margin-bottom: .65em; }
 	[data-space='on'] article .row { padding: .28em 0; }
+	[data-space='on'][data-page='brief'] article { max-height: 83vh; }
 	[data-page='title'] nav:has(button:nth-child(8)) { font-size: .78em; }
 }
 @media (max-aspect-ratio: 4/5) {
@@ -829,6 +830,7 @@ em {
 	[data-page='bridge'] nav { gap: .16em; }
 	[data-page='bridge'] button { min-height: 1.72em; }
 	[data-space='on'][data-page='bridge'] article { max-height: 24vh; }
+	[data-space='on'][data-page='brief'] article { max-height: 50vh; padding: .65em .9em; }
 }
 [data-page='shipyard'] #world {
 	display: block;
@@ -861,13 +863,13 @@ em {
 }
 @media (max-aspect-ratio: 4/5) {
 	.plate { bottom: auto; }
-	[data-page='shipyard'] { font-size: clamp(12px,min(3.8vw,1.94vh),23px); }
-	[data-page='shipyard'] #world { width: 90%; left: 5%; top: 1%; height: 34%; }
+	[data-page='shipyard'] { font-size: clamp(12px,min(3.8vw,1.8vh),23px); }
+	[data-page='shipyard'] #world { width: 90%; left: 5%; top: 1%; height: 29%; }
 	[data-page='shipyard'] article { position: static; width: 100%; }
 	[data-page='shipyard'] .body { gap: 1.4vh; }
 }
 @media (max-aspect-ratio: 4/5) and (max-height: 690px) {
-	[data-page='shipyard'] #world { height: 28%; }
+	[data-page='shipyard'] #world { height: 25%; }
 	[data-page='shipyard'] button { min-height: 1.87em; padding-block: .32em; }
 	[data-page='shipyard'] h2 { font-size: 2em; margin: .15em 0 .32em; }
 	[data-page='shipyard'] article { padding: .6em; }
