@@ -5,6 +5,7 @@ import { missionAt, missions, type Mode } from './campaign';
 import { launch, step, type Flight } from './flight';
 import { bindInputs, type Action } from './input';
 import { loadArt, painter } from './paint';
+import { createPortrait } from './portraits';
 import { cleared, fit, loadProfile, record, storeProfile } from './profile';
 import { actionBar, endLines, menu, type Command, type Screen, type View } from './ui';
 
@@ -27,10 +28,11 @@ const mount = async function (root: HTMLElement) {
 		if (!node) throw new Error('Missing ' + id);
 		return node;
 	};
-	const canvas = root.querySelector('canvas');
+	const canvas = root.querySelector<HTMLCanvasElement>('#arena > canvas');
 	if (!canvas) throw new Error('Missing game surface');
 	const surface = canvas;
 	const screen = element('menu');
+	const speaker = createPortrait();
 	const tools = element('tools');
 	const backdrop = element('backdrop');
 	const message = element('notice');
@@ -81,7 +83,7 @@ const mount = async function (root: HTMLElement) {
 		const image = backdropFor(view, paused);
 		root.dataset['art'] = image;
 		backdrop.style.backgroundImage = 'url(./' + image + '.webp)';
-		render(menu(view, go), screen);
+		render(menu(view, go, speaker), screen);
 		render(actionBar(go, profile.muted), tools);
 		highlight(selection, false);
 	};
@@ -274,6 +276,7 @@ const mount = async function (root: HTMLElement) {
 		const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
 		last = now;
 		const f = view.flight;
+		if (speaker.face.isConnected) speaker.advance(dt);
 		if (view.page === 'flying' && f && draw) {
 			elapsed += dt;
 			const controls = input.read();
