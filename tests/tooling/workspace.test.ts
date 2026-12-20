@@ -43,6 +43,27 @@ test('discovers root and direct game entries, excluding templates and symlinked 
 	expect((await discoverEntries(root)).map(function(entry) { return entry.directory; })).toEqual(['', 'games/first', 'games/second']);
 });
 
+test('analytics covers new game pages only in configured builds and skips redirects and public assets', async function() {
+	const root = await fixture();
+	const page = '<!doctype html><html><head><title>New game</title></head><body></body></html>';
+	await write(root, 'index.html', page);
+	await write(root, 'games/new/index.html', page);
+	await write(root, 'games/moved/index.html', page.replace('</head>', '<link rel="canonical" href="https://other.example/"></head>'));
+	await write(root, 'games/new/public/help.html', page);
+
+	await expect(buildWorkspace(root, 'G-INVALID</script>')).rejects.toThrow('GA_MEASUREMENT_ID');
+	await buildWorkspace(root, 'G-TEST123456');
+	const output = function(path: string) { return Bun.file(join(root, 'dist', path)).text(); };
+	for (const path of ['index.html', 'games/first/index.html', 'games/new/index.html']) {
+		const html = await output(path);
+		expect(html.match(/googletagmanager\.com\/gtag\/js\?id=G-TEST123456/g)).toHaveLength(1);
+	}
+	expect(await output('games/moved/index.html')).not.toContain('googletagmanager');
+	expect(await output('games/new/help.html')).toBe(page);
+	await buildWorkspace(root);
+	expect(await output('games/new/index.html')).not.toContain('googletagmanager');
+});
+
 test('bundles directory entries and resolves emitted assets at custom-domain and project prefixes', async function() {
 	const root = await fixture();
 	await buildWorkspace(root);

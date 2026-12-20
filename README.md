@@ -91,12 +91,35 @@ checks. `CNAME` records the custom hostname and is included in the artifact.
 GitHub Pages uses Actions publishing with custom domain
 `experiments.deegeegames.com`. Namecheap DNS uses a CNAME with host
 `experiments` and target `deegeegames.github.io`. HTTPS is managed by GitHub.
-No wildcard DNS, service worker, analytics, desktop packaging, or Steam setup
+No wildcard DNS, service worker, desktop packaging, or Steam setup
 is part of this workspace.
 
 To graduate a game, copy its folder and tests into a new repository, take any
 explicit imports from `shared/`, and copy the root tooling and dependency
 configuration it needs. There is no launcher runtime required to run a game.
+
+## Visitor analytics
+
+The Pages build reads the public GitHub Actions variable `GA_MEASUREMENT_ID`.
+Use the same GA4 web stream ID as the homepage's `VITE_GA_MEASUREMENT_ID`.
+Clear the variable and redeploy to disable tracking. Local development and
+ordinary PR builds omit the tag. Even a configured build only loads Google
+Analytics on the HTTPS origin in `CNAME`.
+
+The tag sends one automatic `page_view` on the listing and each game page.
+The build skips redirects with an external canonical URL. Each game page also
+sends `game_open`, including direct visits and iframe loads. The DeeGee Games
+homepage sends `game_launch` when someone requests a Playground game. Neither
+event establishes that gameplay started. A reload counts as another open.
+
+In GA4 Explore, filter **Hostname** to `experiments.deegeegames.com`, use
+**Page path and screen class** for rows, and add **Total users** and **Views**.
+The listing is `/`, and each game has a path like `/games/dreadwake/`.
+For a separate comparison of launches and opens, include both hostnames and
+filter **Event name** to `game_launch` and `game_open`. Register `game_id`
+(folder slug), `game_name` (display title), and `launch_mode` (`embedded` or
+`standalone`) as event-scoped custom dimensions. Group by `game_id` to match
+games even when their display titles differ across sites.
 
 ## Gateward
 
