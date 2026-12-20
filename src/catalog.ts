@@ -12,6 +12,15 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Sundown Run',
+		thumbnail: './games/sundown/cover.webp',
+		thumbnailAlt: 'A twin-drive corvette approaches Copperhead above a ringed red world at sundown.',
+		href: './games/sundown/',
+		description: 'Fly the rim from behind the guns. Haul freight, turn a heavy broadside on outlaws and take your crew planetside to earn the deed to your ship.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Open-world space western',
+	},
+	{
 		title: 'Gunstride',
 		thumbnail: './games/gunstride/cover.webp',
 		thumbnailAlt: 'An orange Lancer mech on a launch pad beneath a broken orbital ring.',
