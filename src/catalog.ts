@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Gunstride',
+		thumbnail: './games/gunstride/cover.webp',
+		thumbnailAlt: 'An orange Lancer mech on a launch pad beneath a broken orbital ring.',
+		href: './games/gunstride/',
+		description: 'Build a tiny mech into a six-gun siege walker, an agile interceptor or a balanced assault frame. Boost through the swarm and bring down the Monarch.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: 'Mech survival',
+		status: 'Full game',
+	},
+	{
 		title: 'Dustline',
 		thumbnail: './games/dustline/cover.webp',
 		thumbnailAlt: 'A frontier captain watches a gunship sail over the red mesas at sundown.',
