@@ -1,0 +1,719 @@
+import { html, render, svg } from 'lit-html';
+import { WebGLRenderer } from 'three';
+import { mountGame } from '../../../shared/lifecycle';
+import { createAudio } from './audio';
+import { createAway, type Mission } from './away';
+import { brace, canBoard, defeat, enemies, enemy, fault, fire, shunt } from './combat';
+import { dock, manifest, person, portrait, range, roster, tabs, type Choice, type Tab } from './dock';
+import { boot, course, stop, type Screen } from './flight';
+import { buildWorld, deed, dollars, flagship, hail, heading, logbook, settle, tow, train } from './frontier';
+import { deckHud, helmHud, key, localSite, sightedSite } from './hud';
+import { bind, type Command, type Device } from './input';
+import { distance, faces, tell, type Crew, type Ship, type Site } from './model';
+import { load, save } from './save';
+import { view } from './view';
+
+const start = async function (root: HTMLElement) {
+	const canvas = root.querySelector('canvas'),
+		ui = root.querySelector<HTMLElement>('#ui');
+	if (!canvas || !ui) throw new Error('No bridge');
+	const life = new AbortController(),
+		signal = life.signal;
+	const w = load() ?? buildWorld(),
+		p = w.player,
+		c = w.captain;
+	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false });
+	const audio = createAudio();
+	const { ecs, helm } = await boot(w, audio.cue).catch(function (error: unknown) {
+		audio.dispose();
+		renderer.dispose();
+		throw error;
+	});
+	const createView = function () {
+		try {
+			return view(renderer, w);
+		} catch (e) {
+			audio.dispose();
+			void ecs.dispose();
+			renderer.dispose();
+			throw e;
+		}
+	};
+	let camera = createView();
+	let device: Device = matchMedia('(pointer:coarse)').matches ? 'touch' : 'pad';
+	let screen: Screen = 'helm',
+		tab: Tab = 'Jobs',
+		index = 0;
+	let busy = false,
+		raf = 0,
+		then = 0,
+		stopping = false,
+		lastSave = 0,
+		storage = true;
+	let tip = '',
+		until = 0,
+		focus = '',
+		volume = 0.65;
+	const volumeKey = 'experiments:sundown:v1:volume';
+	try {
+		const stored = localStorage.getItem(volumeKey);
+		if (stored && Number(stored) >= 0 && Number(stored) <= 1) volume = Number(stored);
+	} catch {
+		storage = false;
+	}
+	audio.volume(volume);
+	let mission: Mission = 'planet',
+		team: Crew[] = [],
+		site: Site | undefined,
+		prize: Ship | undefined;
+	let away: ReturnType<typeof createAway> | undefined,
+		over = 0;
+	const k = function (pad: string, keys: string) {
+		return key(device, pad, keys);
+	};
+	const checkpoint = function () {
+		storage = save(w);
+		lastSave = w.time;
+	};
+	const notify = function (message: string) {
+		tip = message;
+		until = performance.now() + 2700;
+	};
+	const go = function (next: Screen, at = 0) {
+		if (busy || stopping) return;
+		busy = true;
+		input.clear();
+		tip = '';
+		screen = next;
+		index = at;
+		focus = '';
+		void ecs.setScreen(next, {}).finally(() => {
+			busy = false;
+		});
+	};
+	const flight = function () {
+		go('helm');
+	};
+	const plot = function (id: number) {
+		course(w, id);
+		camera.center();
+		checkpoint();
+		if (screen !== 'helm') flight();
+	};
+	const launch = function (id?: number) {
+		camera.center();
+		if (id !== undefined) {
+			plot(id);
+			return;
+		}
+		checkpoint();
+		flight();
+	};
+	const lose = function () {
+		if (p.hp) audio.cue('explode');
+		tow(w);
+		camera.center();
+		checkpoint();
+		go('lost');
+	};
+	const gather = function (kind: Mission) {
+		mission = kind;
+		team = c.crew
+			.filter(h => h.hp > 0)
+			.sort((a, b) => b.hp - a.hp)
+			.slice(0, 3);
+		if (!team.length) return kind === 'defense' ? lose() : notify('No fit hands · Visit a port infirmary');
+		go('team');
+	};
+	const deploy = function () {
+		if (!team.length) return notify('Pick at least one hand');
+		away = createAway(mission, team, prize ? 1 + prize.hull : (site?.risk ?? 1), audio.cue);
+		audio.cancelCharge();
+		over = 0;
+		go('away');
+	};
+	const conclude = function (won: boolean) {
+		away?.dispose();
+		away = undefined;
+		w.invasion = false;
+		if (!won && mission === 'defense') return lose();
+		if (won && mission === 'boarding' && prize) {
+			train(team, 45);
+			defeat(w, prize, true, audio.cue);
+		} else if (won && mission === 'defense') {
+			tell(w, 'Boarders repelled' + train(team, 75));
+			p.brace = 3;
+		} else if (won && site) {
+			const repeat = c.visits.includes(site.id);
+			if (!repeat) c.visits.push(site.id);
+			settle(
+				w,
+				site.id,
+				repeat ? 70 : 135 + site.risk * 65,
+				mission === 'planet' ? 'Drill cores safe' : 'Recorder aboard',
+				team,
+			);
+		} else tell(w, 'Squad pulled out · Treat the wounded at port');
+		if (mission === 'boarding' && !won) p.brace = 2;
+		checkpoint();
+		flight();
+	};
+	const interact = function () {
+		const mark = enemy(w);
+		if (mark && canBoard(w, mark)) {
+			prize = mark;
+			site = undefined;
+			return gather('boarding');
+		}
+		site = localSite(w);
+		prize = undefined;
+		if (!site) {
+			if (w.pilot) {
+				w.pilot = w.boost = false;
+				return;
+			}
+			const offer = hail(w);
+			if (offer) {
+				c.contract = offer.job;
+				w.nav = offer.dest.id;
+				tell(w, 'Post aboard · Deliver to ' + offer.dest.name);
+				audio.cue('select');
+				checkpoint();
+				return;
+			}
+			const sighted = sightedSite(w, camera);
+			if (sighted) return plot(sighted.id);
+			if (heading(w)) return plot(w.nav);
+			return go('nav');
+		}
+		stop(w);
+		p.speed = p.turn = p.lift = 0;
+		if (site.kind !== 'port') return gather(site.kind === 'planet' ? 'planet' : 'wreck');
+		c.port = site.id;
+		const delivery = c.contract?.target === site.id && c.contract.type === 'freight';
+		if (delivery) {
+			settle(w, site.id, 0, 'Freight paid');
+			audio.cue('pay');
+		}
+		w.nav = site.id;
+		p.charge = p.salvo = 0;
+		p.shields.fill(p.cap);
+		audio.cancelCharge();
+		tab = 'Jobs';
+		checkpoint();
+		go('port');
+		if (delivery) notify(w.notice);
+	};
+	const full = function () {
+		const op = document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.();
+		if (!op) return notify('Fullscreen unavailable');
+		void op.catch(() => notify('Tap Fullscreen or press Enter for browser permission'));
+	};
+	const menuBack = function () {
+		switch (screen) {
+			case 'settings':
+				return go('pause');
+			case 'guide':
+				return go('settings', 1);
+			case 'port':
+				return launch();
+			case 'team':
+				return mission === 'defense' ? notify('Choose defenders') : flight();
+			case 'lost':
+			case 'deed':
+				return flight();
+			default:
+				return go(away ? 'away' : 'helm');
+		}
+	};
+	const stations = function () {
+		const marks: (Site | Ship)[] = [
+			...w.sites.filter(d => d.kind !== 'cache'),
+			...w.ships.filter(s => s.faction === 'raider'),
+		];
+		const top = function (id: number) {
+			return id === c.contract?.target ? -3 : id === w.nav ? -2 : id === flagship && c.jobs >= 5 ? -1 : 0;
+		};
+		return marks.sort((a, b) => top(a.id) - top(b.id) || distance(a, p) - distance(b, p));
+	};
+	const menu = function (): { label: string; title: string; items: Choice[] } {
+		const close = { title: 'Back', run: menuBack };
+		switch (screen) {
+			case 'port':
+				return { label: 'Moored · ' + dollars(c.cash), title: site?.name ?? 'Port', items: dock(w, tab, notify, launch) };
+			case 'nav':
+				return {
+					label: 'Sundown sector',
+					title: 'Set course',
+					items: stations().map(function (s) {
+						const type = 'kind' in s ? s.kind : 'outlaw';
+						return {
+							title: (c.contract?.target === s.id ? '★ ' : '') + s.name,
+							value: range(distance(p, s)),
+							detail:
+								type +
+								' · ' +
+								('kind' in s
+									? s.story
+									: s.id === flagship
+										? 'Company flagship. Defeat her and finish five jobs to own your ship.'
+										: 'Live contact · ' + Math.ceil(s.hp) + ' armor'),
+							run: () => plot(s.id),
+						};
+					}),
+				};
+			case 'team':
+				return {
+					label: 'Choose up to three · ' + team.length + '/3',
+					title:
+						mission === 'defense'
+							? 'Boarders inside'
+							: mission === 'boarding'
+								? 'Take the bridge'
+								: (site?.name ?? 'Away team'),
+					items: [
+						{
+							title: 'Deploy squad',
+							value: team.length + ' ready',
+							detail:
+								mission === 'defense'
+									? 'Repel both waves or lose the ship.'
+									: mission === 'boarding'
+										? 'Seize the helm for $275 extra. Wounds follow you home.'
+										: 'Move to gold. Hold Use to recover the objective.',
+							run: deploy,
+						},
+						...c.crew.map(h => ({
+							title: roster(h),
+							value: team.includes(h) ? '◆' : '◇',
+							portrait: h.id,
+							detail: person(h.id).role + ' · ' + faces[h.station],
+							run() {
+								if (!h.hp) return notify('Needs treatment');
+								if (team.includes(h)) team = team.filter(a => a !== h);
+								else if (team.length < 3) team.push(h);
+								else notify('Stand down another hand first');
+							},
+						})),
+						...(mission === 'defense' ? [{ title: 'Surrender', run: lose }] : []),
+					],
+				};
+			case 'lost':
+				return {
+					label: 'Rescue tug · ' + dollars(c.cash),
+					title: 'Under tow',
+					items: [
+						{
+							title: 'Back to the helm',
+							detail: 'Salvagers took a cut and patched the hull. Any freight aboard was lost. Your crew survived.',
+							run: flight,
+						},
+					],
+				};
+			case 'deed':
+				return {
+					label: 'Deed recorded · +$1,500',
+					title: 'She’s yours',
+					items: [
+						{
+							title: 'Keep flying',
+							detail:
+								'The last payment cleared. The company can’t call this ship back. Every mile from here belongs to the crew.',
+							run: flight,
+						},
+					],
+				};
+			case 'guide':
+				return {
+					label: 'Flight school',
+					title: 'Field notes',
+					items: [
+						{
+							title: 'Fly the sector',
+							detail:
+								device === 'touch'
+									? 'Drag the helm to turn and set speed. Drag space to look. Use the arrows to climb and dive.'
+									: device === 'pad'
+										? 'Left stick steers and sets throttle. Right stick looks. LB dives, RB climbs. R3 centers, B stops, L3 cruises.'
+										: 'W/S set throttle, A/D steer. Q/E dive and climb. Drag or IJKL to look, Home to center. X stops. Shift cruises.',
+							run: close.run,
+						},
+						{
+							title: 'Working a claim',
+							detail:
+								'Look at a beacon to set course. Steer to take over. Collect cargo, take mail from freighters or dock for work. Five jobs and the flagship Foreclosure earn your deed.',
+							run: close.run,
+						},
+						{
+							title: 'Fire a broadside',
+							detail:
+								'Track an outlaw. Put it abeam and hold Fire. Stay side-on through the windup. Switch to Arc Light to cut shields from any angle. Guns reload independently.',
+							run: close.run,
+						},
+						{
+							title: 'Watch your flanks',
+							detail:
+								'The radar points up your bow. Blue arcs protect each section. Change speed after the salvo warning. Brace on impact against tracking rounds and pods.',
+							run: close.run,
+						},
+						{
+							title: 'Manage the reactor',
+							detail:
+								'Route one pip at a time from the strongest other bank. Guns charge, reload and hit harder. Shields regenerate and sustain brace. Drive speeds up thrust and turns.',
+							run: close.run,
+						},
+						{
+							title: 'Board and defend',
+							detail:
+								'Close within 470 m at 38% enemy hull. Injuries follow the crew home. Deploy a marshal for extra firepower. Move through green kits for first aid.',
+							run: close.run,
+						},
+						close,
+					],
+				};
+			case 'settings':
+				return {
+					label: 'Time stopped',
+					title: 'Ship log',
+					items: [
+						{ title: away ? 'Resume mission' : 'Resume flight', detail: logbook(c), run: () => go(away ? 'away' : 'helm') },
+						{ title: 'Controls & guide', run: () => go('guide') },
+						{
+							title: 'Sound',
+							value: Math.round(volume * 100) + '%',
+							run() {
+								volume = volume >= 1 ? 0 : Math.min(1, Math.round(volume * 10 + 1) / 10);
+								audio.volume(volume);
+								try {
+									localStorage.setItem(volumeKey, String(volume));
+								} catch {
+									storage = false;
+								}
+							},
+						},
+						{ title: document.fullscreenElement ? 'Windowed' : 'Fullscreen', run: full },
+						...(away
+							? [
+									{
+										title: mission === 'defense' ? 'Surrender' : 'Recall squad',
+										detail: 'Injuries stay with the crew.',
+										run: () => conclude(false),
+									},
+								]
+							: []),
+					],
+				};
+			default:
+				return {
+					label: 'Away team',
+					title: 'Paused',
+					items: [
+						{ title: 'Resume', run: menuBack },
+						{ title: 'Settings', run: () => go('settings') },
+					],
+				};
+		}
+	};
+	const choose = function (i: number) {
+		if (busy) return;
+		const item = menu().items[i];
+		if (!item) return;
+		index = i;
+		audio.cue('select');
+		item.run();
+		if (screen === 'port') checkpoint();
+	};
+	const switchTab = function (name: Tab) {
+		tab = name;
+		index = 0;
+		focus = '';
+		audio.cue('move');
+	};
+	const piloting = function () {
+		return screen === 'helm' || (screen === 'pause' && !away);
+	};
+	const send = function (cmd: Command) {
+		if (busy || ui.inert || !p.hp) return;
+		if (piloting()) {
+			switch (cmd) {
+				case 'pause':
+					return screen === 'helm' ? go('pause') : flight();
+				case 'nav':
+					if (screen === 'helm') return go('nav');
+					return go('settings');
+				case 'left':
+				case 'right':
+				case 'up':
+				case 'down':
+					shunt(w, cmd === 'left' ? 0 : cmd === 'up' ? 1 : cmd === 'right' ? 2 : 3);
+					audio.cue('power');
+					return;
+				case 'track': {
+					if (p.charge || p.salvo) {
+						if (camera.tracking()) camera.center();
+						else camera.track();
+						return;
+					}
+					const contacts = enemies(w);
+					if (!contacts.length) return notify('No raider within 2.6 km');
+					if (!enemy(w)) p.target = contacts[0]?.id ?? -1;
+					if (camera.tracking()) {
+						const next = contacts[contacts.findIndex(s => s.id === p.target) + 1];
+						if (!next) {
+							camera.center();
+							p.target = contacts[0]?.id ?? -1;
+							return;
+						}
+						p.target = next.id;
+					}
+					camera.track();
+					return;
+				}
+				case 'center':
+					return camera.center();
+				case 'switch': {
+					if (p.charge || p.salvo) return notify('Battery committed');
+					p.weapon = c.fitted[(c.fitted.indexOf(p.weapon) + 1) % c.fitted.length] ?? 0;
+					audio.cue('move');
+					return;
+				}
+				case 'brace':
+					return brace(w, audio.cue);
+				case 'fire':
+					if (fault(w)) return notify(fault(w));
+					return fire(w, audio.cue);
+				case 'back':
+					return screen === 'pause' ? flight() : stop(w);
+				case 'boost':
+					w.pilot = false;
+					w.boost = !w.boost;
+					w.throttle = w.boost ? 1 : w.throttle;
+					return;
+				case 'ok':
+					if (screen === 'helm') interact();
+					return;
+				default:
+					return;
+			}
+		}
+		if (screen === 'away') {
+			if (away?.info().result) return;
+			if (cmd === 'pause' || cmd === 'back') go('pause');
+			return;
+		}
+		if (cmd === 'back' || cmd === 'pause' || (cmd === 'nav' && screen === 'nav')) return menuBack();
+		if (cmd === 'ok') return choose(index);
+		const direction = cmd === 'up' || cmd === 'left' || cmd === 'sink' ? -1 : 1;
+		if (screen === 'port' && (cmd === 'left' || cmd === 'right' || cmd === 'rise' || cmd === 'sink')) {
+			return switchTab(tabs[(tabs.indexOf(tab) + direction + tabs.length) % tabs.length] ?? 'Jobs');
+		}
+		if (cmd === 'down' || cmd === 'up' || cmd === 'left' || cmd === 'right') {
+			const n = menu().items.length;
+			index = (index + direction + n) % n;
+			audio.cue('move');
+		}
+	};
+	const interrupt = function () {
+		if (p.hp && (screen === 'helm' || screen === 'away')) go('pause');
+	};
+	const input = bind(
+		signal,
+		() => (screen === 'helm' || screen === 'away' ? 'play' : piloting() ? 'orders' : 'menu'),
+		send,
+		d => {
+			device = d;
+		},
+		(x, y) => {
+			if (!away) camera.orbit(x, y);
+		},
+		audio.unlock,
+		interrupt,
+	);
+	window.addEventListener(
+		'pointermove',
+		function (e) {
+			if (e.pointerType === 'mouse' && screen === 'away') away?.aim(e.clientX / innerWidth, e.clientY / innerHeight);
+		},
+		{ signal },
+	);
+	const chart = function () {
+		const list = stations();
+		const x = function (n: number) {
+			return 50 + n / 240;
+		};
+		return html`<div class="map">
+			<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#070c18ae" stroke="#f3d29c66" stroke-width=".4"/>
+				${[12, 24, 36].map(r => svg`<circle cx="50" cy="50" r=${r} fill="none" stroke="#d4bfa749" stroke-width=".25"/>`)}
+				<path stroke="#eecc8366" stroke-width=".2" d="M4 50H96M50 4V96"/>
+				<line x1=${x(p.x)} y1=${x(p.z)} x2=${x(list[index]?.x ?? p.x)} y2=${x(list[index]?.z ?? p.z)} stroke="#ffce73" stroke-width=".35" stroke-dasharray="1 1"/>
+				<path transform="translate(${x(p.x)} ${x(p.z)}) rotate(${(p.yaw * 180) / Math.PI})" d="M0 -2.4 L1.6 1.5 L0 1 L-1.6 1.5Z" fill="#58ffef"/></svg>
+			${list.map(
+				(
+					s,
+					i,
+				) => html`<button style="left:${x(s.x)}%;top:${x(s.z)}%" class="${'kind' in s ? s.kind : 'outlaw'} ${index === i ? 'lit' : ''}" @click=${() => choose(i)}
+				@pointerenter=${(e: PointerEvent) => {
+					if (e.pointerType === 'mouse') index = i;
+				}}>${'kind' in s ? (s.kind === 'port' ? '✦' : s.kind === 'planet' ? '●' : '◇') : '▴'}</button>`,
+			)}
+		</div>`;
+	};
+	const panel = function () {
+		const page = menu(),
+			list = page.items;
+		index = Math.max(0, Math.min(index, list.length - 1));
+		return html`<div class="overlay ${screen}">
+			${screen === 'nav' ? chart() : ''}
+			<section><small>${page.label}</small><h1>${page.title}</h1>
+				${screen === 'port' ? html`<nav>${k('LB', 'Q')}${tabs.map(t => html`<button class=${tab === t ? 'chosen' : ''} @click=${() => switchTab(t)}>${t}</button>`)}${k('RB', 'E')}</nav>` : ''}
+				${screen === 'port' || screen === 'nav' ? manifest(w) : ''}
+				<div class="list">${list.map(
+					(row, i) => html`<button class="row ${i === index ? 'chosen' : ''}"
+					@pointermove=${(e: PointerEvent) => {
+						if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) index = i;
+					}}
+					@click=${() => {
+						if (device === 'touch' && index !== i && (screen === 'port' || screen === 'guide' || screen === 'nav')) {
+							index = i;
+							audio.cue('move');
+						} else if (screen !== 'guide' || i === list.length - 1) choose(i);
+					}}>${row.portrait !== undefined ? portrait(row.portrait) : ''}<span>${row.title}</span><b>${row.value}</b></button>`,
+				)}</div>
+				<div class="detail">${list[index]?.detail}</div>
+				<footer>${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} <button @click=${menuBack}>${k('B', 'Esc')}${screen === 'port' ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button></footer>
+			</section></div>`;
+	};
+	const paint = function () {
+		root.dataset['device'] = device;
+		root.dataset['screen'] = screen;
+		const page = !p.hp
+			? html`<div class="status danger">Hull breached · Abandon ship</div>`
+			: piloting()
+				? helmHud(w, camera, device, send, plot, screen === 'pause')
+				: screen === 'away' && away
+					? deckHud(away, team, device, send)
+					: panel();
+		render(
+			html`${page}${tip ? html`<div class="toast">${tip}</div>` : ''}
+			${!storage || audio.locked() ? html`<span class="warning">${!storage ? 'Session only · Save unavailable' : 'Tap or press a key for audio'}</span>` : ''}`,
+			ui,
+		);
+		const id = screen + '-' + tab + index;
+		if (focus !== id) {
+			if (device !== 'touch') ui.querySelector('.row.chosen')?.scrollIntoView({ block: 'nearest' });
+			focus = id;
+		}
+	};
+	canvas.addEventListener(
+		'webglcontextlost',
+		function (e) {
+			e.preventDefault();
+			interrupt();
+			ui.inert = true;
+			camera.dispose();
+			away?.dispose();
+			notify('Signal lost · Waiting for graphics');
+			paint();
+		},
+		{ signal },
+	);
+	canvas.addEventListener(
+		'webglcontextrestored',
+		function () {
+			camera = createView();
+			ui.inert = false;
+			input.clear();
+			notify('Signal restored');
+		},
+		{ signal },
+	);
+	let breakup = 0;
+	let slow = 0,
+		budget = 1570000;
+	const update = function (now: number) {
+		raf = requestAnimationFrame(update);
+		if (ui.inert || document.hidden) return;
+		const elapsed = (now - then) / 1000,
+			dt = Math.min(0.12, elapsed);
+		then = now;
+		if (now > until) tip = '';
+		const axes = input.poll(dt, now);
+		Object.assign(helm, { yaw: axes.x, thrust: -axes.y, lift: axes.lift, fire: axes.firing });
+		if (busy) return;
+		const before = c.kills;
+		ecs.update(dt);
+		if (screen === 'helm') {
+			if (!p.hp) {
+				if (!breakup) {
+					audio.cue('explode');
+					w.pinned = false;
+					w.shots = [];
+					w.bursts = [{ x: p.x, y: p.y, z: p.z, size: p.size, age: 0, kind: 'kill' }];
+				}
+				breakup += dt;
+				for (const b of w.bursts) b.age = breakup;
+				if (breakup >= 1.55) {
+					breakup = 0;
+					w.bursts = [];
+					lose();
+				}
+			} else if (w.invasion) {
+				prize = w.ships.find(v => v.target === p.id);
+				site = undefined;
+				gather('defense');
+			} else if (deed(w)) {
+				checkpoint();
+				go('deed');
+			} else if (before !== c.kills || (w.quiet > 5 && w.time - lastSave >= 12)) checkpoint();
+		}
+		if (screen === 'away' && away) {
+			const n = Math.ceil(dt * 60);
+			for (let i = 0; i < n; i++) away.step(dt / n, axes.x, axes.y, axes.firing, axes.using);
+			const result = away.info().result;
+			if (result && (over += dt) > 1) conclude(result === 'won');
+		}
+		audio.drive(screen === 'helm' ? p.speed : 0, screen === 'helm' ? w.spool : 0);
+		audio.scene(
+			screen === 'pause' || screen === 'settings' || screen === 'guide' || screen === 'nav'
+				? 'pause'
+				: away
+					? 'away'
+					: screen === 'lost'
+						? 'loss'
+						: screen === 'deed'
+							? 'win'
+							: screen === 'helm' && w.quiet < 5
+								? 'battle'
+								: 'chart',
+		);
+		const width = root.clientWidth,
+			height = root.clientHeight;
+		if (!width || !height) return;
+		slow = elapsed > 0.049 ? slow + 1 : Math.max(0, slow - 1);
+		if (slow > 12) {
+			budget = Math.max(415000, budget * 0.7);
+			slow = 0;
+		}
+		const dpr = Math.min(devicePixelRatio, Math.sqrt(budget / (width * height)), 1.8);
+		const x = Math.round(width * dpr),
+			y = Math.round(height * dpr);
+		if (x !== canvas.width || y !== canvas.height) renderer.setSize(x, y, false);
+		if (away) away.draw(renderer);
+		else camera.draw(dt, screen === 'port');
+		paint();
+	};
+	ui.replaceChildren();
+	raf = requestAnimationFrame(update);
+	return async function () {
+		stopping = true;
+		cancelAnimationFrame(raf);
+		life.abort();
+		away?.dispose();
+		camera.dispose();
+		renderer.dispose();
+		audio.dispose();
+		render(null, ui);
+		await ecs.dispose();
+	};
+};
+void mountGame('game', start);
