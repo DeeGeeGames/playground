@@ -36,8 +36,7 @@ button {
 }
 p,
 h1,
-h2,
-h3 {
+h2 {
 	margin: 0;
 }
 .site {
@@ -60,10 +59,8 @@ h3 {
 	transform: translateY(0);
 }
 .site-header {
-	justify-content: space-between;
-	align-items: center;
-	gap: 24px;
-	display: flex;
+	margin-bottom: 24px;
+	line-height: 0;
 }
 .brand {
 	border-radius: 4px;
@@ -74,55 +71,6 @@ h3 {
 	width: 208px;
 	height: auto;
 	display: block;
-}
-.studio-note {
-	color: #b4afc3;
-	text-align: right;
-	font-size: 13px;
-}
-.intro {
-	margin-block: 56px 48px;
-}
-.eyebrow {
-	color: #bbadf7;
-	letter-spacing: 2px;
-	text-transform: uppercase;
-	font-size: 11px;
-	font-weight: 650;
-	line-height: 1.6;
-}
-h1 {
-	letter-spacing: -1.8px;
-	margin-block: 16px 20px;
-	font-size: clamp(2.25rem, 5vw, 3.5rem);
-	font-weight: 750;
-	line-height: 1.08;
-}
-h1 span {
-	color: #c4b5fd;
-}
-.intro-description {
-	color: #b4afc3;
-	font-size: 15px;
-	line-height: 1.75;
-}
-.collection:focus {
-	outline: none;
-}
-.collection-heading {
-	justify-content: space-between;
-	align-items: baseline;
-	gap: 16px;
-	margin-bottom: 20px;
-	display: flex;
-}
-.collection-heading h2 {
-	font-size: 15px;
-	font-weight: 600;
-}
-.collection-heading p {
-	color: #aaa3ba;
-	font-size: 12px;
 }
 .game-grid {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -187,7 +135,7 @@ h1 span {
 	font-size: 11px;
 	line-height: 1.5;
 }
-.game-card h3 {
+.game-card h2 {
 	letter-spacing: -0.5px;
 	font-size: 23px;
 	line-height: 1.25;
@@ -305,7 +253,7 @@ h1 span {
 	.game-grid {
 		gap: 18px;
 	}
-	.game-card h3 {
+	.game-card h2 {
 		font-size: 20px;
 	}
 	.game-description {
@@ -329,34 +277,8 @@ h1 span {
 		max-width: 540px;
 		padding: 20px;
 	}
-	.site-header {
-		gap: 16px;
-	}
 	.brand img {
 		width: 164px;
-	}
-	.studio-note {
-		font-size: 10px;
-	}
-	.intro {
-		margin-block: 40px 36px;
-	}
-	.eyebrow {
-		letter-spacing: 1.6px;
-		font-size: 9px;
-	}
-	h1 {
-		letter-spacing: -1.4px;
-		font-size: clamp(1.9rem, 8.8vw, 2.75rem);
-	}
-	.intro-description {
-		font-size: 14px;
-	}
-	.collection-heading h2 {
-		font-size: 13px;
-	}
-	.collection-heading p {
-		font-size: 11px;
 	}
 	.game-grid {
 		grid-template-columns: minmax(0, 1fr);
@@ -365,7 +287,7 @@ h1 span {
 	.game-meta {
 		margin-top: 15px;
 	}
-	.game-card h3 {
+	.game-card h2 {
 		font-size: 23px;
 	}
 	.game-description {
