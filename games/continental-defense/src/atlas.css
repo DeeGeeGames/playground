@@ -175,3 +175,51 @@ h1 span { color: var(--mint); letter-spacing: .23em; }
 	.legend span { font-size: 0; }
 	.brand h1 { font-size: 13px; }
 }
+
+.next-target, .order-fx { pointer-events: none; }
+.next-target {
+	fill: none;
+	stroke: var(--gold);
+	stroke-width: 2.5;
+	stroke-dasharray: 5 4;
+}
+.salvo {
+	display: none;
+	stroke: #ffdad1;
+	stroke-width: 9;
+	stroke-dasharray: .16 1;
+	filter: drop-shadow(0 0 6px #ff4a35);
+}
+.firing .salvo { display: block; animation: salvo .42s ease-in both; }
+@keyframes salvo { from { stroke-dashoffset: .16; } to { stroke-dashoffset: -.94; } }
+.order-fx { color: var(--mint); fill: none; stroke: currentColor; }
+.trail { stroke-width: 4; stroke-dasharray: 1; animation: trail .7s both; }
+@keyframes trail { from { stroke-dashoffset: 1; } 55% { stroke-dashoffset: 0; } to { opacity: 0; } }
+.travel { animation: travel .4s ease-in-out both; filter: drop-shadow(0 2px 3px #021522); }
+@keyframes travel { from { transform: translate(var(--dx), var(--dy)); } 80% { opacity: 1; } to { opacity: 0; } }
+.reinforce { fill: #59ffdc55; stroke-width: 2; animation: pulse .6s both; }
+.order-fx text {
+	font: 700 22px Condensed, sans-serif;
+	fill: var(--mint);
+	stroke: #071621;
+	stroke-width: 4px;
+	paint-order: stroke;
+	text-anchor: middle;
+	animation: gain .75s both;
+}
+@keyframes gain { from { opacity: 0; } 20%, 65% { opacity: 1; } to { opacity: 0; transform: translateY(-36px); } }
+.move .reinforce, .move text { animation-delay: .32s; }
+.bindings, .unlock {
+	position: absolute;
+	color: #d5e4ed;
+	font: 600 14px Barlow, sans-serif;
+	text-shadow: 0 1px 4px #000;
+}
+.bindings { bottom: var(--edge); right: calc(var(--edge) + 150px); }
+.unlock { top: calc(var(--edge) + 46px); right: var(--edge); background: #071625; padding: 4px; }
+@media (max-width: 1150px), (max-height: 560px) {
+	.bindings { display: none; }
+	.notice { font-size: 13px; padding: 5px 8px; gap: 3px 10px; }
+}
+.atlas:has(.order-fx.move) .mobile-unit { animation: arrive .4s both; }
+@keyframes arrive { from, 75% { opacity: 0; } }

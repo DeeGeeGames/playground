@@ -26,13 +26,29 @@ export const bindInputs = function (root: HTMLElement, surface: HTMLElement, con
 	const { signal } = events;
 	const pointers = new Map<number, Point>();
 	let tap: { start: Point; id: Country } | undefined;
+	let tabbing = false;
+	const release = function () {
+		pointers.clear();
+		tap = undefined;
+	};
+	const leaveTabNavigation = function () {
+		tabbing = false;
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && root.contains(active) && active.closest('aside, .overlay')) active.blur();
+	};
 	const point = function (event: MouseEvent) {
 		const rect = surface.getBoundingClientRect();
 		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 	};
 
 	root.addEventListener('pointerdown', event => {
+		tabbing = false;
+		if (event.target instanceof Node && !surface.contains(event.target)) release();
 		controls.device(event.pointerType === 'touch' ? 'touch' : 'keys');
+	}, { capture: true, signal });
+	// A touch becomes a browser activation on release, after pointerdown.
+	root.addEventListener('pointerup', event => {
+		if (event.pointerType === 'touch') controls.device('touch');
 	}, { capture: true, signal });
 	root.addEventListener('click', event => {
 		if (!(event.target instanceof Element)) return;
@@ -71,9 +87,11 @@ export const bindInputs = function (root: HTMLElement, surface: HTMLElement, con
 		if (pointers.delete(event.pointerId) && tap) controls.select(tap.id);
 		tap = undefined;
 	}, { signal });
-	surface.addEventListener('lostpointercapture', event => {
+	const cancel = function (event: PointerEvent) {
 		if (pointers.delete(event.pointerId)) tap = undefined;
-	}, { signal });
+	};
+	surface.addEventListener('lostpointercapture', cancel, { signal });
+	surface.addEventListener('pointercancel', cancel, { signal });
 	surface.addEventListener('wheel', event => {
 		event.preventDefault();
 		controls.zoom(Math.exp(-Math.sign(event.deltaY) * 0.2), point(event));
@@ -81,36 +99,82 @@ export const bindInputs = function (root: HTMLElement, surface: HTMLElement, con
 
 	window.addEventListener('keydown', event => {
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		if (event.code === 'Tab') {
+			tabbing = true;
+			controls.device('keys');
+			return;
+		}
 		const action = keys.get(event.code);
 		if (!action) return;
+		if (tabbing && (action === 'confirm' || action === 'end') && event.target instanceof HTMLElement
+			&& event.target.matches('button, a')) {
+			event.preventDefault();
+			if (!event.repeat) event.target.click();
+			return;
+		}
+		leaveTabNavigation();
 		event.preventDefault();
 		if (event.repeat && !['up', 'down', 'left', 'right'].includes(action)) return;
+		release();
 		controls.device('keys');
 		controls.action(action);
 	}, { signal });
 
 	const held = new Map<string, number>();
 	let frame = 0;
-	const readPad = function (now: number) {
-		const pad = navigator.getGamepads?.().find(p => p?.connected);
-		if (pad && !document.hidden && document.hasFocus()) {
-			const x = pad.axes[0] ?? 0;
-			const y = pad.axes[1] ?? 0;
-			const stick = Math.max(Math.abs(x), Math.abs(y)) < 0.55 ? '' :
-				Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
-			buttons.forEach(function (action, index) {
-				const repeat = held.get(action);
-				if (!pad.buttons[index]?.pressed && stick !== action) held.delete(action);
-				else if (repeat === undefined || now >= repeat) {
-					held.set(action, index >= 12 ? now + (repeat ? 160 : 360) : Infinity);
-					controls.device('pad');
-					controls.action(action);
-				}
-			});
-		} else {
-			held.clear();
+	let owner: number | undefined;
+	let neutralRequired = false;
+	const interrupt = function () {
+		release();
+		held.clear();
+		neutralRequired ||= owner !== undefined;
+	};
+	window.addEventListener('blur', interrupt, { signal });
+	window.addEventListener('gamepaddisconnected', event => {
+		if (event.gamepad.index === owner) {
+			interrupt();
+			owner = undefined;
 		}
+	}, { signal });
+	document.addEventListener('visibilitychange', interrupt, { signal });
+	const readPad = function (now: number) {
 		frame = requestAnimationFrame(readPad);
+		if (document.hidden || !document.hasFocus()) return;
+		const pads = navigator.getGamepads?.();
+		if (!pads) return;
+		const pad = owner === undefined ? pads.find(p => p?.connected && (
+			p.buttons.some(b => b.pressed) || p.axes.slice(0, 2).some(axis => Math.abs(axis) >= 0.55)
+		)) ?? pads.find(p => p?.connected) : pads[owner];
+		if (!pad?.connected) {
+			if (owner !== undefined) interrupt();
+			owner = undefined;
+			return;
+		}
+		const x = pad.axes[0] ?? 0;
+		const y = pad.axes[1] ?? 0;
+		const stick = Math.max(Math.abs(x), Math.abs(y)) < 0.55 ? '' :
+			Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+		if (neutralRequired) {
+			if (!stick && !pad.buttons.some(button => button.pressed)) neutralRequired = false;
+			return;
+		}
+		// Only dispatch one new action per frame. A chord must not confirm
+		// one screen and issue orders on the next.
+		let pressed: string | undefined;
+		buttons.forEach(function (action, index) {
+			const repeat = held.get(action);
+			if (!pad.buttons[index]?.pressed && stick !== action) held.delete(action);
+			else if (repeat === undefined || now >= repeat) {
+				held.set(action, index >= 12 ? now + (repeat ? 160 : 360) : Infinity);
+				pressed ??= action;
+			}
+		});
+		if (!pressed) return;
+		owner = pad.index;
+		leaveTabNavigation();
+		release();
+		controls.device('pad');
+		controls.action(pressed);
 	};
 	frame = requestAnimationFrame(readPad);
 
