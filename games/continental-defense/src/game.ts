@@ -15,7 +15,8 @@ export interface Attack extends Strike {
 	readonly followUp?: Strike;
 }
 
-interface Mission {
+export interface Mission {
+	readonly name: string;
 	readonly protect: readonly [Country, Country];
 	readonly reserve: Country;
 	readonly opening: readonly [Attack, Attack];
@@ -23,20 +24,24 @@ interface Mission {
 }
 
 // Each opening gives the reserve a choice of two threatened neighbors.
-const missions: readonly [Mission, ...Mission[]] = [
+export const missions: readonly [Mission, ...Mission[]] = [
 	{
+		name: 'Alpine Guard',
 		protect: ['FR', 'IT'], reserve: 'AT', gathering: 'ES',
 		opening: [{ from: 'PL', to: 'DE', power: 3 }, { from: 'RO', to: 'HU', power: 2 }],
 	},
 	{
+		name: 'Rhine Watch',
 		protect: ['DE', 'CH'], reserve: 'FR', gathering: 'CZ',
 		opening: [{ from: 'PT', to: 'ES', power: 3 }, { from: 'NL', to: 'BE', power: 2 }],
 	},
 	{
+		name: 'Adriatic Shield',
 		protect: ['PL', 'IT'], reserve: 'HU', gathering: 'BE',
 		opening: [{ from: 'BA', to: 'HR', power: 3 }, { from: 'CZ', to: 'SK', power: 2 }],
 	},
 	{
+		name: 'Western Pact',
 		protect: ['AT', 'ES'], reserve: 'DE', gathering: 'RS',
 		opening: [{ from: 'IT', to: 'CH', power: 3 }, { from: 'SK', to: 'CZ', power: 2 }],
 	},
@@ -49,6 +54,7 @@ export interface Report extends Attack {
 
 export interface Game {
 	readonly mission: Mission;
+	readonly seed: number;
 	readonly turn: number;
 	readonly supplies: number;
 	readonly levels: Readonly<Partial<Record<Country, number>>>;
@@ -61,20 +67,12 @@ export interface Game {
 	readonly result: 'playing' | 'won' | 'lost';
 }
 
-const choose = function <T>(values: readonly T[]): T | undefined {
-	return values[Math.floor(Math.random() * values.length)];
-};
-
-export const start = function (mission = missions[0]): Game {
+export const start = function (mission = missions[0], seed = Math.floor(Math.random() * 2 ** 32)): Game {
 	return {
-		mission, turn: 1, supplies: 2, levels: {}, reserve: mission.reserve, moved: false,
+		mission, seed, turn: 1, supplies: 2, levels: {}, reserve: mission.reserve, moved: false,
 		infested: [...mission.opening.map(attack => attack.from), mission.gathering],
 		attacks: mission.opening, gathering: mission.gathering, reports: [], result: 'playing',
 	};
-};
-
-export const newMission = function (game: Game): Game {
-	return start(choose(missions.filter(m => m !== game.mission)));
 };
 
 export const held = function (game: Game): number {
@@ -119,7 +117,17 @@ const attackPowers = function (turn: number): readonly number[] {
 	return [4, 3, turn === duration ? 3 : 2];
 };
 
-const planOffensive = function (game: Game, attacks: readonly Attack[]): Attack[] | undefined {
+// Each turn gets its own sequence. Retrying the same orders reproduces the
+// attack routes, while a changed front still constrains the legal targets.
+const chooser = function ({ seed, turn }: Game) {
+	let state = seed ^ Math.imul(turn, 0x9e3779b9);
+	return function <T>(values: readonly T[]): T | undefined {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		return values[Math.floor(state / 2 ** 32 * values.length)];
+	};
+};
+
+const planOffensive = function (game: Game, attacks: readonly Attack[], choose: ReturnType<typeof chooser>): Attack[] | undefined {
 	// An objective falling ends the mission. The second target must survive this wave regardless of orders.
 	const route = choose(attacks.flatMap(function (attack) {
 		if (game.mission.protect.includes(attack.to)) return [];
@@ -133,8 +141,10 @@ const planOffensive = function (game: Game, attacks: readonly Attack[]): Attack[
 	return attacks.map(attack => attack === route.attack ? { ...attack, followUp } : attack);
 };
 
-const wave = function (game: Game, offensive: Report | undefined): Pick<Game, 'attacks' | 'gathering'> {
+const wave = function (game: Game, massing: Country | undefined): Pick<Game, 'attacks' | 'gathering'> {
 	const { infested, turn } = game;
+	const choose = chooser(game);
+	const offensive = game.reports.at(-1)?.find(hit => hit.followUp);
 	const attacks: Attack[] = [];
 	const targets = function (from: Country) {
 		return neighbors(from).filter(id => !infested.includes(id) && !attacks.some(attack => attack.to === id));
@@ -146,13 +156,13 @@ const wave = function (game: Game, offensive: Report | undefined): Pick<Game, 'a
 	if (offensive?.followUp && offensive.defense < offensive.power) attacks.push(offensive.followUp);
 	const powers = attackPowers(turn);
 	for (const power of offensive ? powers.slice(0, -1) : powers) {
-		const from = attacks.length === 0 && game.gathering ? game.gathering : choose(sources());
+		const from = attacks.length === 0 && massing ? massing : choose(sources());
 		if (!from) break;
 		const to = choose(targets(from));
 		if (to) attacks.push({ from, to, power });
 	}
 	if (turn === 3 || turn === 7) {
-		const planned = planOffensive(game, attacks);
+		const planned = planOffensive(game, attacks, choose);
 		if (planned) return { attacks: planned, gathering: undefined };
 	}
 	// Never promise a source that can be liberated or lose its last neighbor this turn.
@@ -162,7 +172,7 @@ const wave = function (game: Game, offensive: Report | undefined): Pick<Game, 'a
 	return { attacks, gathering };
 };
 
-export const advance = function (game: Game, order: 'hold' | 'counterattack' = 'hold'): Game {
+export const resolve = function (game: Game, order: 'hold' | 'counterattack' = 'hold'): Game {
 	if (game.result !== 'playing') return game;
 	const counter = order === 'counterattack' ? counterattack(game) : undefined;
 	const report = game.attacks.map(attack => ({
@@ -174,12 +184,16 @@ export const advance = function (game: Game, order: 'hold' | 'counterattack' = '
 	const reserve = counter?.from ?? (game.reserve && lost.includes(game.reserve)
 		? neighbors(game.reserve).find(id => !infested.includes(id))
 		: game.reserve);
-	const resolved: Game = {
-		...game, infested, reserve, reports: [...game.reports, report], attacks: [],
+	return {
+		...game, infested, reserve, reports: [...game.reports, report], attacks: [], gathering: undefined,
 		levels: counter ? { ...game.levels, [counter.from]: 1 } : game.levels,
 		result: failed ? 'lost' : game.turn === duration ? 'won' : 'playing',
 	};
-	if (resolved.result !== 'playing') return { ...resolved, gathering: undefined };
+};
+
+export const advance = function (game: Game, order: 'hold' | 'counterattack' = 'hold'): Game {
+	const resolved = resolve(game, order);
+	if (resolved.result !== 'playing') return resolved;
 	const next = { ...resolved, moved: false, turn: game.turn + 1, supplies: game.supplies + 1 };
-	return { ...next, ...wave(next, report.find(hit => hit.followUp)) };
+	return { ...next, ...wave(next, game.gathering) };
 };

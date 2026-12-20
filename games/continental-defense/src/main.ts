@@ -1,16 +1,23 @@
 import { html, render } from 'lit-html';
 import { mountGame } from '../../../shared/lifecycle';
 import { createAudio } from './audio';
-import { countries, type Country } from './europe';
-import { advance, counterattack, destinations, fortify, move, newMission, start, type Game } from './game';
+import { begin, issue, load, save, undoOrder, type Campaign, type Sound } from './campaign';
+import { dialog, summary, type Menu } from './dialog';
+import { countries, names, type Country } from './europe';
+import { counterattack, destinations, missions, resolve, start, type Game, type Mission } from './game';
 import { bindInputs } from './input';
-import { home, layout, map, markers, navigate, type Point } from './map';
-import { dialog, panel, summary, tools, type Device, type Menu } from './panel';
+import { home, layout, map, markers, navigate, type Effect, type Point } from './map';
+import { panel, tools, type Device } from './panel';
 
 const directions = new Map(Object.entries({
 	left: { x: -1, y: 0 }, right: { x: 1, y: 0 },
 	up: { x: 0, y: -1 }, down: { x: 0, y: 1 },
 }));
+
+const initialSelection = function (game: Game) {
+	return game.attacks.find(a => game.mission.protect.includes(a.to))?.to
+		?? game.attacks.find(a => a.followUp)?.to ?? game.attacks[0]?.to ?? game.mission.opening[0].to;
+};
 
 const mount = async function (root: HTMLElement) {
 	render(html`<div class="board"><div class="surface"></div><div class="overlay"></div></div>
@@ -25,34 +32,46 @@ const mount = async function (root: HTMLElement) {
 	const sidebar = element('aside');
 	const modal = element('.modal');
 	const audio = createAudio();
-	let sound = true;
-	let game = start();
-	let selected = game.mission.opening[0].to;
-	const undo: Game[] = [];
+	let { campaign, records, sound, music, volume } = load();
+	let local = true;
+	let selected = initialSelection(campaign.game);
 	let moving = false;
 	let menu: Menu | undefined;
+	let pending: Mission | undefined;
 	let fullscreenError = false;
 	let device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 	let camera = home;
-	let notice = 0;
-	const play = function (cue: Parameters<typeof audio.play>[0]) {
-		if (sound) audio.play(cue);
-	};
+	let effect: Effect | undefined;
+	let effectTimer = 0;
+	let battleTimer = 0;
+	const parents: { menu: Menu; focus: number; scroll: number }[] = [];
 
+	const persist = function (next: Campaign) {
+		({ records, local } = save(next, records, sound, music, volume));
+	};
 	const viewport = function () {
 		return layout(surface.clientWidth || 1, surface.clientHeight || 1, camera);
 	};
 	const drawMap = function () {
-		const report = notice ? game.reports.at(-1) : undefined;
-		render(map(game, selected, moving, viewport(), report), surface);
-		render(html`${tools(sound, camera.zoom)}
-			${moving ? html`<div class="notice">Choose a highlighted neighbor</div>`
-				: report ? html`<div class="notice">${summary(report)}</div>` : ''}`, overlay);
+		const { game } = campaign;
+		render(map(game, selected, moving, viewport(), effect), surface);
+		const hits = effect?.type === 'report' && game.result === 'playing' ? effect.hits : undefined;
+		const fallen = hits?.filter(hit => hit.power > hit.defense);
+		const liberated = hits?.find(hit => hit.liberated);
+		const stalled = hits?.find(hit => hit.followUp && hit.power <= hit.defense);
+		const short = liberated ? `${names[liberated.from]} liberated`
+			: stalled ? 'Offensive stopped' : fallen?.length ? `${fallen.length} fallen` : 'All held';
+		render(html`${tools(sound, camera.zoom, device, audio.blocked)}
+			${moving ? html`<div class="notice move-prompt">Pick a marked neighbor</div>`
+				: hits ? html`<div class="notice report">${summary(hits)}</div>
+					<button class="flash-report" data-action="history">${short} · Log</button>` : ''}`, overlay);
 	};
 	const drawMenu = function () {
 		const fullscreen = document.fullscreenElement === root;
 		const label = fullscreen ? 'Exit fullscreen' : document.fullscreenEnabled ? 'Fullscreen' : undefined;
-		render(menu ? dialog(menu, game, device, fullscreenError ? 'Fullscreen failed · Retry' : label) : '', modal);
+		render(menu ? dialog(menu, campaign.game, {
+			device, sound, volume, blocked: audio.blocked, fullscreen: fullscreenError ? 'Fullscreen failed · Tap to retry' : label, records, pending, local,
+		}) : '', modal);
 	};
 	const syncFullscreen = function () {
 		fullscreenError = false;
@@ -68,8 +87,26 @@ const mount = async function (root: HTMLElement) {
 		}
 	};
 	const draw = function () {
+		const { game } = campaign;
+		audio.update(sound, volume, game.result !== 'playing' ? 'end' : menu ? 'menu' : game.turn >= 7 ? 'pressure' : 'orders');
+		const busy = !!menu || !!battleTimer;
+		sidebar.inert = busy;
+		overlay.inert = busy;
+		surface.inert = busy;
 		drawMap();
-		render(panel(game, selected, moving, device, undo.length > 0), sidebar);
+		if (game.result === 'playing') {
+			render(panel(game, selected, moving, device, campaign.undo.length > 0), sidebar);
+			const threats = element('.threats');
+			if (!busy && threats.scrollHeight > threats.clientHeight) {
+				threats.querySelector(`[data-country="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
+			}
+		} else {
+			render(html`<section class="last-wave">
+				<div class="eyebrow">${game.mission.name} · Turn ${game.turn}</div>
+				<h2>Final battles</h2>
+				<div class="results">${summary(game.reports.at(-1) ?? [], true)}</div>
+			</section>`, sidebar);
+		}
 		drawMenu();
 	};
 	const reveal = function () {
@@ -80,7 +117,7 @@ const mount = async function (root: HTMLElement) {
 		}
 	};
 	const zoom = function (factor: number, anchor?: Point) {
-		if (menu) return;
+		if (menu || battleTimer) return;
 		const view = viewport();
 		const zoom = Math.max(1, Math.min(4, camera.zoom * factor));
 		const location = anchor ? {
@@ -96,86 +133,172 @@ const mount = async function (root: HTMLElement) {
 		drawMap();
 	};
 
-	const order = function (next: Game, cue: 'build' | 'move') {
-		if (next === game) return;
-		undo.push(game);
-		game = next;
+	const animate = function (next?: Effect) {
+		window.clearTimeout(effectTimer);
+		effect = next;
+		if (effect) effectTimer = window.setTimeout(function () {
+			effect = undefined;
+			drawMap();
+		}, effect.type === 'report' ? 2600 : 1100);
+	};
+	const order = function (type: 'build' | 'move') {
+		const next = issue(campaign, { type, id: selected });
+		if (next === campaign) return audio.play('denied');
+		const from = campaign.game.reserve;
+		animate(type === 'move' && from ? { type, from, to: selected } : { type: 'build', to: selected });
+		campaign = next;
+		persist(next);
 		moving = false;
-		play(cue);
+		audio.play(type);
 		draw();
 	};
 	const select = function (id: Country, confirm = true) {
-		if (menu || (moving && !destinations(game).includes(id))) return;
+		if (menu || battleTimer) return;
+		if (moving && !destinations(campaign.game).includes(id)) return audio.play('denied');
+		if (effect?.type === 'report') animate();
 		selected = id;
 		reveal();
-		if (moving && confirm) order(move(game, id), 'move');
+		if (moving && confirm) order('move');
 		else {
-			play('select');
+			audio.play('select');
 			draw();
 		}
 	};
-	const stopNotice = function () {
-		window.clearTimeout(notice);
-		notice = 0;
+
+	const options = function () {
+		return Array.from(modal.querySelectorAll<HTMLElement>('.menu-actions > *'));
 	};
-	const open = function (next?: Menu) {
+	let focus = 0;
+	const trackFocus = function () {
+		const index = options().findIndex(option => option === document.activeElement);
+		if (index >= 0) focus = index;
+	};
+	const show = function (next?: Menu, index = 0, scroll = 0) {
 		menu = next;
 		fullscreenError = false;
-		sidebar.inert = !!menu;
-		overlay.inert = !!menu;
 		draw();
-		if (menu) {
-			element('.dialog-copy').scrollTop = 0;
-			element('.menu-actions button').focus();
+		if (next) {
+			focus = index;
+			element('.dialog-copy').scrollTop = scroll;
+			options()[focus]?.focus();
 		}
 	};
-	const end = function (order: 'hold' | 'counterattack') {
-		stopNotice();
-		game = advance(game, order);
-		undo.length = 0;
-		const loss = game.reports.at(-1)?.some(r => r.power > r.defense);
-		play(game.result === 'won' ? 'won' : loss ? 'loss' : 'held');
-		if (game.result !== 'playing') return open('result');
-		selected = game.attacks.find(attack => attack.followUp)?.to ?? game.attacks[0]?.to ?? selected;
-		reveal();
-		notice = window.setTimeout(function () {
-			notice = 0;
-			drawMap();
-		}, 3200);
-		open();
+	const open = function (next: Menu) {
+		if (menu === next) return;
+		if (menu) parents.push({ menu, focus, scroll: element('.dialog-copy').scrollTop });
+		if (effect?.type === 'report') animate();
+		const review = next === 'commit' && resolve(campaign.game, 'counterattack').result === 'lost';
+		show(next, review ? (counterattack(campaign.game) ? 2 : 1) : 0);
+		audio.play(next === 'commit' ? review ? 'denied' : 'counter' : 'select');
+	};
+	const back = function () {
+		if (menu === 'result') return;
+		const parent = parents.pop();
+		show(parent?.menu, parent?.focus, parent?.scroll);
+		audio.play('undo');
+	};
+	const restart = function () {
+		const { game } = campaign;
+		campaign = begin(pending ? start(pending) : start(game.mission, game.seed));
+		persist(campaign);
+		selected = initialSelection(campaign.game);
+		moving = false;
+		camera = home;
+		parents.length = 0;
+		animate();
+		show();
+		audio.play('move');
+	};
+	const replace = function (mission?: Mission) {
+		pending = mission;
+		if (campaign.game.result === 'playing' && campaign.orders.length) return open('restart');
+		restart();
 	};
 
+	const end = function (type: 'hold' | 'counterattack') {
+		const next = issue(campaign, { type });
+		// Commit before the visual sequence, even if the page closes mid-strike.
+		persist(next);
+		parents.length = 0;
+		animate();
+		camera = home;
+		surface.classList.add('firing');
+		audio.play('attack');
+		battleTimer = window.setTimeout(function () {
+			surface.classList.remove('firing');
+			campaign = next;
+			const { game } = next;
+			const hits = game.reports.at(-1) ?? [];
+			animate({ type: 'report', hits });
+			const loss = hits.find(hit => hit.power > hit.defense);
+			const stalled = hits.some(hit => hit.followUp && hit.power <= hit.defense);
+			audio.play(hits.some(hit => hit.liberated) ? 'liberated' : stalled ? 'stalled' : loss ? 'loss' : 'held');
+			if (game.result === 'playing') {
+				battleTimer = 0;
+				selected = initialSelection(game);
+			} else {
+				selected = loss?.to ?? selected;
+				battleTimer = window.setTimeout(function () {
+					battleTimer = 0;
+					animate();
+					show('result');
+					audio.play(game.result === 'won' ? 'won' : 'lost');
+				}, 1450);
+			}
+			draw();
+		}, 420);
+		show();
+	};
+
+	const setSound = function (next: Sound) {
+		sound = next;
+		if (sound !== 'muted') music = sound === 'full';
+		persist(campaign);
+		draw();
+		audio.unlock();
+		audio.play('select');
+	};
 	const menuAction = function (action: string) {
 		if (action === 'fullscreen') return void toggleFullscreen();
-		if (menu === 'counter' && (action === 'hold' || action === 'counterattack')) return end(action);
+		if (action === 'settings') return open('settings');
+		if (action === 'volume') {
+			volume = volume === 100 ? 40 : volume + 30;
+			return setSound(sound);
+		}
+		if (action === 'mix') return setSound(sound === 'full' ? 'effects' : sound === 'effects' ? 'muted' : 'full');
+		if (menu === 'commit' && (action === 'hold' || action === 'counterattack')) return end(action);
+		if (menu === 'operations') {
+			const mission = missions.find(m => m.reserve === action);
+			if (mission) return replace(mission);
+		}
 		const direction = directions.get(action);
 		if (direction) {
 			if (direction.x || menu === 'help' || menu === 'history') {
 				element('.dialog-copy').scrollBy({ top: (direction.y || direction.x) * 85 });
 				return;
 			}
-			const options = Array.from(modal.querySelectorAll<HTMLElement>('.menu-actions > *'));
-			const i = options.findIndex(option => option === document.activeElement);
-			options[(i + direction.y + options.length) % options.length]?.focus();
-		} else if (action === 'confirm' || (action === 'end' && menu !== 'counter')) {
-			if (document.activeElement instanceof HTMLElement && modal.contains(document.activeElement)) document.activeElement.click();
-		} else if (action === 'new' || action === 'retry') {
-			stopNotice();
-			game = action === 'new' ? newMission(game) : start(game.mission);
-			selected = game.mission.opening[0].to;
-			moving = false;
-			camera = home;
-			undo.length = 0;
-			open();
+			const buttons = options();
+			buttons[(focus + direction.y + buttons.length) % buttons.length]?.focus();
+			audio.play('select');
+		} else if (action === 'confirm') {
+			options()[focus]?.click();
+		} else if (action === 'new') {
+			open('operations');
+		} else if (action === 'retry') {
+			replace();
+		} else if (action === 'replace') {
+			restart();
 		} else if (action === 'history' || action === 'help') {
-			open(action);
+			if (menu !== 'help' && menu !== 'history') open(action);
 		} else if (['close', 'orders', 'back', 'cancel'].includes(action)) {
-			open(game.result === 'playing' ? undefined : 'result');
+			back();
 		}
 	};
 
 	const action = function (key: string) {
+		if (battleTimer) return;
 		if (menu) return menuAction(key);
+		const { game } = campaign;
 		const direction = directions.get(key);
 		const options = destinations(game);
 		if (direction) return select(navigate(selected, direction, moving ? options : countries), false);
@@ -183,8 +306,8 @@ const mount = async function (root: HTMLElement) {
 			case 'previous':
 			case 'next': {
 				const ids = moving ? options : game.attacks.map(a => a.to);
-				const followUp = game.attacks.find(attack => attack.followUp)?.followUp;
-				if (!moving && followUp) ids.push(followUp.to);
+				const forecast = game.attacks.find(attack => attack.followUp)?.followUp?.to ?? game.gathering;
+				if (!moving && forecast) ids.push(forecast);
 				const index = ids.indexOf(selected);
 				const offset = key === 'next' ? index + 1 : index <= 0 ? ids.length - 1 : index - 1;
 				const id = ids[offset] ?? ids[0];
@@ -192,16 +315,13 @@ const mount = async function (root: HTMLElement) {
 				return;
 			}
 			case 'confirm':
-			case 'build':
-				if (moving) order(move(game, selected), 'move');
-				else order(fortify(game, selected), 'build');
-				return;
+			case 'build': return order(moving ? 'move' : 'build');
 			case 'move':
-				if (options.includes(selected)) return order(move(game, selected), 'move');
+				if (options.includes(selected)) return order('move');
 				if (options[0]) {
 					moving = true;
 					select(options[0], false);
-				}
+				} else audio.play('denied');
 				return;
 			case 'back':
 				if (!moving) return open('orders');
@@ -210,16 +330,22 @@ const mount = async function (root: HTMLElement) {
 			case 'cancel':
 			case 'undo':
 				if (moving) moving = false;
-				else game = undo.pop() ?? game;
+				else {
+					if (!campaign.undo.length) return audio.play('denied');
+					campaign = undoOrder(campaign);
+					persist(campaign);
+				}
+				animate();
+				audio.play('undo');
 				break;
 			case 'help':
 			case 'history':
 			case 'orders': return open(key);
 			case 'end':
-				if (moving) return;
-				if (counterattack(game)) return open('counter');
+				if (moving) return audio.play('denied');
+				if (counterattack(game) || resolve(game).result === 'lost') return open('commit');
 				return end('hold');
-			case 'sound': sound = !sound; play('select'); break;
+			case 'sound': return setSound(sound === 'muted' ? music ? 'full' : 'effects' : 'muted');
 			case 'center': camera = home; break;
 			case 'in': return zoom(1.5);
 			case 'out': return zoom(1 / 1.5);
@@ -230,8 +356,10 @@ const mount = async function (root: HTMLElement) {
 	const observer = new ResizeObserver(drawMap);
 	let unbind: (() => void) | undefined;
 	const dispose = async function () {
-		stopNotice();
+		animate();
+		window.clearTimeout(battleTimer);
 		document.removeEventListener('fullscreenchange', syncFullscreen);
+		modal.removeEventListener('focusin', trackFocus);
 		observer.disconnect();
 		unbind?.();
 		if (document.fullscreenElement === root) await document.exitFullscreen().catch(console.error);
@@ -239,18 +367,21 @@ const mount = async function (root: HTMLElement) {
 		await audio.dispose();
 	};
 	try {
-		draw();
+		modal.addEventListener('focusin', trackFocus);
+		show(campaign.game.result === 'playing' ? undefined : 'result');
 		document.addEventListener('fullscreenchange', syncFullscreen);
 		observer.observe(surface);
 		unbind = bindInputs(root, surface, {
 			action, select, zoom,
 			device(next) {
-				if (device === next) return;
+				const blocked = audio.blocked;
+				audio.unlock();
+				if (device === next && blocked === audio.blocked) return;
 				device = next;
 				draw();
 			},
 			pan(dx, dy) {
-				if (menu || camera.zoom === 1) return;
+				if (menu || battleTimer || camera.zoom === 1) return;
 				const view = viewport();
 				camera = {
 					x: view.left + view.w / 2 + dx / view.scale,

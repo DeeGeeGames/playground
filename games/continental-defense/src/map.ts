@@ -2,7 +2,7 @@ import { html, svg } from 'lit-html';
 import { keyed } from 'lit-html/directives/keyed.js';
 import boundaries from './boundaries.json';
 import { countries, names, type Country } from './europe';
-import { defense, destinations, type Attack, type Game, type Report } from './game';
+import { defense, destinations, reservePower, type Attack, type Game, type Report } from './game';
 import { icon } from './symbols';
 
 export interface Point {
@@ -68,9 +68,10 @@ const route = function (attack: Attack, scale: number, safe: boolean, forecast =
 	const y = to.y - from.y;
 	const length = Math.hypot(x, y);
 	const inset = Math.min(length * 0.32, 23 * scale);
-	// Route north–south arrows around the names below the shields.
-	const steep = Math.abs(y) > Math.abs(x) * 1.5;
-	const bend = steep ? Math.min(68 * scale, length * 0.9) : Math.min(38, length * 0.14);
+	// Bow short diagonals away from the labels below each shield.
+	const high = Math.abs(y) > Math.abs(x) * 0.67;
+	const arc = high ? Math.min(80 * scale, length) : Math.min(38, length * 0.14);
+	const bend = x < 0 ? -arc : arc;
 	const angle = Math.atan2(2 * bend, length);
 	const dx = inset * Math.cos(angle);
 	const dy = -inset * Math.sin(angle);
@@ -79,7 +80,7 @@ const route = function (attack: Attack, scale: number, safe: boolean, forecast =
 		transform="translate(${from.x} ${from.y}) rotate(${Math.atan2(y, x) * 180 / Math.PI})">
 		<path d=${path} class="shadow"/>
 		<path d=${path} class="advance"/>
-		${forecast ? '' : svg`<path d=${path} class="march"/>`}
+		${forecast ? '' : svg`<path d=${path} class="march"/><path d=${path} class="salvo" pathLength="1"/>`}
 		<path transform="translate(${length - dx} ${dy}) scale(${Math.min(scale, length / 48)}) rotate(${angle * 180 / Math.PI})"
 			d="M3 0 -11 -6 -8 0 -11 6Z" fill="currentColor"/>
 	</g>`;
@@ -114,7 +115,32 @@ const marker = function (game: Game, id: Country, size: number, selected: boolea
 	</g>`;
 };
 
-export const map = function (game: Game, selected: Country, moving: boolean, view: Layout, report?: readonly Report[]) {
+export type Effect =
+	| { type: 'build'; to: Country }
+	| { type: 'move'; from: Country; to: Country }
+	| { type: 'report'; hits: readonly Report[] };
+
+const effectLayer = function (effect: Effect, token: number) {
+	if (effect.type === 'report') return effect.hits.map(hit => svg`
+		${impact(hit.to, token, hit.defense >= hit.power ? 'Held' : 'Fallen')}
+		${hit.liberated ? impact(hit.from, token, 'Liberated') : ''}`);
+	const to = markers[effect.to];
+	const from = effect.type === 'move' ? markers[effect.from] : undefined;
+	return svg`<g class="order-fx ${effect.type}">
+		${from ? svg`<path class="trail" d="M${from.x} ${from.y} L${to.x} ${to.y}" pathLength="1"/>
+			<g transform=${tokenAt(effect.to, token)}>
+				<g class="travel" style="--dx:${(from.x - to.x) / token}px;--dy:${(from.y - to.y) / token}px">
+					<g transform="translate(-14 -14)">${icon('reserve', 28)}</g>
+				</g>
+			</g>` : ''}
+		<g transform=${tokenAt(effect.to, token)}>
+			<path class="reinforce" d="M0-19 16-14V0Q15 12 0 20Q-15 12-16 0v-14Z"/>
+			<text x="20" y="-10">+${from ? reservePower : 1}</text>
+		</g>
+	</g>`;
+};
+
+export const map = function (game: Game, selected: Country, moving: boolean, view: Layout, effect?: Effect) {
 	const eligible = moving ? destinations(game) : [];
 	const { left, top, w, h, token } = view;
 	const fontSize = Math.min(25, 14 / (token * view.scale));
@@ -147,8 +173,8 @@ export const map = function (game: Game, selected: Country, moving: boolean, vie
 				${attack.followUp ? route(attack.followUp, token, safe, true) : ''}`;
 		})}
 		${countries.map(id => marker(game, id, token, id === selected, eligible.includes(id)))}
-		${keyed(game.turn, report?.map(hit => svg`
-			${impact(hit.to, token, hit.defense >= hit.power ? 'Held' : 'Fallen')}
-			${hit.liberated ? impact(hit.from, token, 'Liberated') : ''}`))}
+		${game.attacks.map(attack => attack.followUp && defense(game, attack.to) < attack.power ? svg`
+			<g transform=${tokenAt(attack.followUp.to, token)}><circle class="next-target" r="21"/></g>` : '')}
+		${effect ? keyed(effect, effectLayer(effect, token)) : ''}
 	</svg>`;
 };
