@@ -20,6 +20,7 @@ import {
 	type Input,
 	type Point,
 	type Run,
+	type Shot,
 } from './model';
 
 export const damage = function (s: Run, f: Foe, power: number, impulse = 0) {
@@ -197,6 +198,11 @@ const move = function (s: Run, i: Input) {
 	}
 };
 
+export const weakenShot = function (shot: Shot, strength: number) {
+	// A full pulse strips as much damage as one second in the field.
+	shot.power = Math.max(1, shot.power - 3 * strength);
+};
+
 const powerUp = function (s: Run, held: boolean) {
 	const p = s.p;
 	if (!held) p.lock = false;
@@ -224,6 +230,9 @@ const powerUp = function (s: Run, held: boolean) {
 		else if (weak) damage(s, f, dt * 20);
 	}
 	if (end) {
+		for (const shot of s.shots) {
+			if (shot.enemy && distance(shot, p) <= range) weakenShot(shot, strength);
+		}
 		if (p.charge > 0.08) {
 			spark(s, p, 'ring', range);
 			cue(s, 'burst');
