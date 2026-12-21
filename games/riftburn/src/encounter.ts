@@ -1,4 +1,4 @@
-import { damage, injure, player, support } from './fight';
+import { damage, injure, player, support, weakenShot } from './fight';
 import {
 	ceiling,
 	clamp,
@@ -17,6 +17,7 @@ import {
 	need,
 	offer,
 	output,
+	radius,
 	random,
 	spark,
 	viewOffset,
@@ -246,8 +247,13 @@ const shots = function (s: Run) {
 			b.vx += (d.x * 805 - b.vx) * dt * 9;
 			b.vy += (d.y * 805 - b.vy) * dt * 9;
 		}
-		b.x += b.vx * dt;
-		b.y += b.vy * dt;
+		let travel = dt;
+		if (b.enemy && p.charge && distance(b, p) <= radius(s)) {
+			weakenShot(b, dt);
+			travel *= 0.5;
+		}
+		b.x += b.vx * travel;
+		b.y += b.vy * travel;
 		if (b.enemy) {
 			if (p.shield && distance(b, p) < 87) {
 				b.enemy = false;

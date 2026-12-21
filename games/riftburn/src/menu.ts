@@ -129,8 +129,8 @@ const rules = function (v: View) {
 			level you up.
 		</p>
 		<p>
-			<strong>Power up · ${key('charge')}</strong>Push foes back. Foes at least two levels below take damage. Release
-			for a stronger pulse.
+			<strong>Power up · ${key('charge')}</strong>Slow and weaken enemy shots. Push foes back and damage those 2+
+			levels below you. Release for a stronger pulse.
 		</p>
 		<p>
 			<strong>Stay charged</strong>Full power hits harder. Land combos to refill. Empty the gauge and crash for 12 life.

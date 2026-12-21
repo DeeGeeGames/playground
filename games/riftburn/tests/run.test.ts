@@ -131,6 +131,33 @@ describe('movement and power', function () {
 			}
 		}
 	});
+	test('charging delays a hit and reduces its damage while the shot ages normally', function () {
+		const s = empty();
+		const shot = { x: 120, y: stand, vx: -240, vy: 0, power: 7, enemy: true, target: null, life: 2 };
+		s.shots.push(shot);
+		frames(s, 30, { charge: true });
+		expect(s.p.life).toBe(100);
+		expect(shot.x).toBeCloseTo(60);
+		expect(shot.life).toBeCloseTo(1.5);
+		frames(s, 12, { charge: true });
+		expect(s.p.life).toBe(95);
+	});
+	test('the wider release pulse weakens only hostile shots in reach and leaves them dangerous', function () {
+		const s = empty();
+		const incoming = { x: 175, y: stand, vx: 0, vy: 0, power: 7, enemy: true, target: null, life: 2 };
+		const outside = { ...incoming, x: 210 };
+		const friendly = { ...incoming, x: 80, enemy: false, vx: 60 };
+		const weak = { ...incoming, x: 90, power: 2 };
+		s.shots.push(incoming, outside, friendly, weak);
+		frames(s, 30, { charge: true });
+		expect(incoming.power).toBe(7);
+		frames(s, 1);
+		expect(incoming.power).toBeCloseTo(4);
+		expect(outside.power).toBe(7);
+		expect(friendly.power).toBe(7);
+		expect(friendly.x).toBeCloseTo(111);
+		expect(weak.power).toBe(1);
+	});
 	test('burn is voluntary, stronger in desperation and cannot spend the last life', function () {
 		const s = empty();
 		const normal = output(s);
