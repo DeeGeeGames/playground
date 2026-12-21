@@ -1,11 +1,12 @@
 import { abilities, echoes, packs, type Strike } from './lore';
 import { level, maxBreath, maxLife, refuge, type Journey } from './progress';
 import type { Cue } from './sound';
-import { obstacles, randomStream } from './terrain';
-import { angle, biome, clamp, distance, heading, home, offset, waters, type Point } from './world';
+import { canListen, canRead, crossings, echoWindow, homecoming, objective, reached, type Song } from './song';
+import { height, obstacles, randomStream } from './terrain';
+import { angle, arch, breadth, caches, clamp, distance, edge, fenLevel, heading, hide, home, neck, offset, pillars, region, rim, source, stones, throat, waters, type Point } from './world';
 
 type Species = 'hare' | 'boar' | 'deer';
-type Kind = 'hero' | 'alpha' | 'guard' | 'sister' | 'elder' | 'pup' | Species;
+type Kind = 'hero' | 'alpha' | 'guard' | 'sister' | 'elder' | 'pup' | 'stag' | Species;
 type Motion = 'idle' | 'bite' | 'leap' | 'dodge' | 'howl' | 'feed' | 'dead';
 export type Body = Point & {
 	kind: Kind; yaw: number; speed: number; turn: number; hp: number; max: number; move: Motion; elapsed: number; duration: number;
@@ -22,7 +23,7 @@ export type Event =
 	| { type: 'notice'; text: string }
 	| { type: 'fx'; effect: 'slash'; at: Body; label: string }
 	| { type: 'fx'; effect: PointEffect; at: Point; label: string }
-	| { type: 'claim' | 'memory' | 'vow' | 'ending' | 'trial' | 'fall' | 'level' | 'battle'; index: number };
+	| { type: 'song' | 'cache' | 'claim' | 'memory' | 'vow' | 'ending' | 'trial' | 'fall' | 'level' | 'battle'; index: number };
 const body = function(kind: Kind, point: Point, hp: number, yaw = Math.PI): Body {
 	const { x, z } = point;
 	return {
@@ -68,6 +69,7 @@ const denWalls = [
 	]),
 ];
 const place = function(a: Body, dest: Point) {
+	const before = Math.abs(a.x);
 	a.x = dest.x;
 	a.z = dest.z;
 	for (const o of cells.get(cell(a.x, a.z)) ?? []) {
@@ -81,10 +83,26 @@ const place = function(a: Body, dest: Point) {
 			if (distance(a, wall) < wall.radius) Object.assign(a, offset(wall, heading(wall, a), wall.radius));
 		}
 	}
+	if (a.x > neck) {
+		for (const pillar of pillars) {
+			if (distance(a, pillar) < pillar.radius + .5) Object.assign(a, offset(pillar, heading(pillar, a), pillar.radius + .5));
+		}
+	}
 	const cairn = closest(a, packs, 1.12);
 	if (cairn) Object.assign(a, offset(cairn, heading(cairn, a), 1.12));
-	a.x = clamp(a.x, -179.5, 179.5);
-	a.z = clamp(a.z, -179.5, 179.5);
+	// Slide along the cliff on either side of each passage, even during leaps.
+	if (Math.abs(a.z) > throat && Math.abs(a.x) > rim && Math.abs(a.x) < neck) {
+		if (before <= rim) a.x = Math.sign(a.x) * rim;
+		else if (before >= neck) a.x = Math.sign(a.x) * neck;
+	}
+	const span = Math.abs(a.x) <= rim ? rim : Math.abs(a.x) >= neck ? breadth : throat;
+	a.x = clamp(a.x, -edge, edge);
+	a.z = clamp(a.z, -span, span);
+	// Animals cannot flee through a blocked pass and strand a hunt on the other side.
+	if (preyType(a.kind)) {
+		if (Math.abs(a.nest.x) <= rim) a.x = clamp(a.x, -rim, rim);
+		else if (Math.abs(a.x) < neck) a.x = Math.sign(a.nest.x) * neck;
+	}
 };
 const walk = function(a: Body, yaw: number, speed: number, dt: number) {
 	const turn = angle(yaw - a.yaw);
@@ -119,6 +137,15 @@ const wildlife = function() {
 			animals.push(a);
 		}
 	}
+	for (const [x, z, kind] of [
+		[-242, 21, 'deer'], [-276, 43, 'deer'], [-282, 45, 'deer'], [-304, -38, 'deer'],
+		[-312, -41, 'deer'], [-320, 32, 'hare'], [-269, -52, 'boar'],
+		[237, 37, 'hare'], [259, -38, 'boar'], [305, 54, 'deer'], [327, -22, 'hare'],
+	] as const) {
+		const a = body(kind, { x, z }, kind === 'hare' ? 12 : kind === 'deer' ? 35 : 61, rand() * 6.28);
+		place(a, a.nest);
+		animals.push(a);
+	}
 	return animals;
 };
 export const radius = function(strike: Strike) {
@@ -129,10 +156,17 @@ const family = [
 	body('elder', { x: -3.5, z: 19 }, 1, 2.3), body('pup', { x: -2, z: 19 }, 1, 2.8),
 	body('sister', { x: 3, z: 18 }, 1, -2.2),
 ];
+const stagRoute = [arch, { x: -311, z: -13 }, { x: -295, z: 10 }, { x: -247, z: 2 }] as const;
 export class Game {
 	readonly s: Journey;
 	readonly hero: Body;
 	readonly wildlife = wildlife();
+	readonly stag = body('stag', arch, 1, 1.27);
+	stalking = 0;
+	private bolt = 0;
+	note = 0;
+	echoTime = 0;
+	skim = 0;
 	readonly family = family.map(a => body(a.kind, a, 1, a.yaw));
 	readonly events: Event[] = [];
 	enemies: Body[] = [];
@@ -199,14 +233,37 @@ export class Game {
 		if (this.site >= 0) this.unlocked.push(...learned);
 		this.notice('Level ' + level(this.s) + (learned.length ? '  ·  ' + learned.join(' & ') + ' learned' : '  ·  Trait point earned'));
 	}
+	get story() {
+		if (this.s.hunts) return objective(this.s, undefined, this.stag, this.note);
+		const meat = closest(this.hero, this.wildlife.filter(a => a.hp <= 0 && a.respawn > 14));
+		const prey = meat ?? closest(this.hero, this.wildlife.filter(a => a.hp > 0 && Math.abs(a.x) <= rim));
+		const next = objective(this.s, prey, this.stag, this.note);
+		return meat ? { ...next, task: 'Share the meat' } : next;
+	}
+	get stone() { return stones.findIndex(p => distance(p, this.hero) < 5); }
+	get flooded() { return this.hero.x > neck && height(this.hero.x, this.hero.z) < fenLevel; }
+	get cut() {
+		return crossings.find(c => distance(this.hero, { x: Math.sign(c.point.x) * rim, z: 0 }) < 17 && !reached(this.s, c.key));
+	}
+	private advance(beat: Song) {
+		this.s.trail = beat;
+		this.s.following = true;
+		this.sound(beat === 'river' ? 'chorus' : 'answer');
+		this.events.push({ type: 'song', index: 0 });
+	}
 	get cost() { return this.s.mode === 0 ? 0 : Math.max(0, 18 - 3 * this.s.wins.length); }
-	get waterSupply() { return this.s.mode === 0 ? 100 : clamp(20 * (this.s.wins.length - 2), 0, 100); }
-	get ready() { return this.s.wins.length === packs.length && this.s.hunts > 0 && this.s.thaw && this.s.salt; }
-	get spring() { return waters.some(w => distance(w, this.hero) < w.radius + 1.2); }
+	get waterSupply() { return this.s.mode === 0 || this.s.trail === 'river' ? 100 : clamp(20 * (this.s.wins.length - 2), 0, 100); }
+	get ready() { return homecoming(this.s); }
+	get spring() { return this.s.trail === 'river' && distance(this.hero, source) < 4 || waters.some(w => distance(w, this.hero) < w.radius + 1.2); }
 	get interaction() {
 		if (this.trial || this.celebration > 0) return;
 		const h = this.hero;
 		if (this.ready && !this.s.ended && distance(home, h) < 6) return { action: 'Lead the pack' } as const;
+		if (this.s.trail === 'summit' && this.s.thaw && distance(source, h) < 4) return { action: 'Answer Mother' } as const;
+		if (canListen(this.s) && distance(home, h) < 6) return { action: 'Listen to Pip' } as const;
+		if (canRead(this.s) && distance(h, hide) < 4) return { action: 'Inspect red fur' } as const;
+		const cache = caches.findIndex((c, i) => !this.s.caches.includes(i) && distance(h, c) < 4);
+		if (cache >= 0) return { action: 'Unearth cache', cache } as const;
 		const meal = closest(h, this.wildlife.filter(a => a.hp <= 0 && a.respawn > 14), 3.2);
 		if (meal) return { action: 'Feast & share', meal } as const;
 		const memory = echoes.findIndex((e, i) => !this.s.memories.includes(i) && distance(e, h) < 4);
@@ -231,6 +288,22 @@ export class Game {
 			s.ended = true;
 			this.sound('howl');
 			this.events.push({ type: 'ending', index: 0 });
+			return;
+		}
+		if (use.action === 'Answer Mother') {
+			this.advance('river');
+			s.thirst = 100;
+			return;
+		}
+		if (use.action === 'Listen to Pip' || use.action === 'Inspect red fur') {
+			this.advance(use.action === 'Listen to Pip' ? 'gorge' : 'fen');
+			return;
+		}
+		if ('cache' in use) {
+			s.caches.push(use.cache);
+			this.breath = maxBreath(s);
+			this.sound('heal');
+			this.events.push({ type: 'cache', index: use.cache });
 			return;
 		}
 		if ('memory' in use) {
@@ -261,7 +334,7 @@ export class Game {
 			this.sound('drink');
 			this.breath = maxBreath(s);
 			this.notice('Thirst quenched  ·  Breath restored');
-			if (!s.salt && biome(this.hero.z) === 'beach') {
+			if (!s.salt && region(this.hero) === 'beach') {
 				s.salt = true;
 				this.award(60);
 				this.events.push({ type: 'vow', index: 1 });
@@ -285,10 +358,12 @@ export class Game {
 		if (!p || !this.safe || this.hero.hp <= 0) return false;
 		act(this.hero, 'idle', 1);
 		this.buffer = this.chain = 0;
-		place(this.hero, index < 0 ? home : offset(p, Math.PI * 0.25, 2.6));
+		this.resetEchoes();
+		this.stalking = 0;
+		place(this.hero, index < 0 ? p : offset(p, Math.PI * 0.25, 2.6));
 		this.s.x = this.hero.x;
 		this.s.z = this.hero.z;
-		this.hero.yaw = Math.PI;
+		this.hero.yaw = index < -1 ? Math.sign(p.x) * Math.PI / 2 : Math.PI;
 		this.locked = undefined;
 		this.sound('open');
 		return true;
@@ -316,6 +391,7 @@ export class Game {
 	}
 	beginTrial() {
 		if (!this.s.ended || !this.safe) return false;
+		this.resetEchoes();
 		this.trial = true;
 		this.streak = 0;
 		this.nextDuel();
@@ -447,7 +523,10 @@ export class Game {
 		s.wins.push(this.site);
 		this.savedAt = this.site;
 		s.stores = Math.min(100, s.stores + 2 + s.wins.length);
-		s.tracked = packs.findIndex((_, i) => !s.wins.includes(i));
+		if (s.following || s.tracked === this.site) {
+			s.following = true;
+			s.tracked = packs.findIndex((_, i) => !s.wins.includes(i));
+		}
 	}
 	private hurt(a: Body) {
 		const h = this.hero;
@@ -532,6 +611,65 @@ export class Game {
 			this.sound('warn');
 		} else if (d > 1.9) walk(a, face, boss ? 5.4 : 4.5, dt);
 		else a.yaw = face;
+	}
+	private resetEchoes() {
+		this.note = this.echoTime = this.skim = 0;
+	}
+	private answer(stone: number): 'chapter' | undefined {
+		if (stone !== this.note) {
+			this.notice('Follow the gold light to stone ' + (this.note + 1));
+			return;
+		}
+		if (!this.note) this.echoTime = echoWindow(this.s);
+		this.breath = maxBreath(this.s);
+		this.skim = 5;
+		this.s.following = true;
+		this.note++;
+		if (this.note < stones.length) {
+			this.sound('chime');
+			this.notice('Answer ' + this.note + ' / 3  ·  Sprint across the water');
+			return;
+		}
+		const seconds = Math.ceil((echoWindow(this.s) - this.echoTime) * 10) / 10;
+		this.resetEchoes();
+		if (!this.s.bestRun || seconds < this.s.bestRun) this.s.bestRun = seconds;
+		if (this.s.trail === 'fen') {
+			this.advance('summit');
+			return 'chapter';
+		}
+		this.sound('answer');
+		this.notice('Three answers  ·  ' + seconds + 's  ·  Best ' + this.s.bestRun + 's');
+		return;
+	}
+	private followSong(dt: number) {
+		if (this.note > 0) {
+			this.skim = Math.max(0, this.skim - dt);
+			this.echoTime -= dt;
+			if (this.echoTime <= 0 || this.hero.x < rim) {
+				this.resetEchoes();
+				this.notice('Echo faded  ·  Howl at the first stone to retry');
+			}
+		}
+		const stag = this.stag;
+		if (this.s.trail !== 'gorge') return;
+		updateBody(stag, dt);
+		const d = distance(stag, this.hero);
+		const dest = stagRoute[this.bolt] ?? arch;
+		if (distance(stag, dest) > 1) {
+			walk(stag, heading(stag, dest), 12, dt);
+			this.stalking = 0;
+			return;
+		}
+		if (d < 10 && (!this.scent || this.hero.move !== 'idle') && stag.wait <= 0) {
+			this.bolt = (this.bolt + 1) % stagRoute.length;
+			stag.wait = 2;
+			this.notice('Spooked  ·  Hold Scent before you approach');
+		}
+		this.stalking = d < 7 && this.scent && this.hero.move === 'idle' ? this.stalking + dt : 0;
+		if (this.stalking >= 2) {
+			this.stalking = 0;
+			this.advance('coast');
+		}
 	}
 	private fauna(dt: number) {
 		const h = this.hero;
@@ -619,16 +757,19 @@ export class Game {
 				act(h, 'dodge', 0.42);
 				this.sound('dodge');
 				this.breath -= cost;
-			} else if (req === 'howl' && this.howl <= 0) {
-				this.howl = rank >= 13 ? 9 : 18;
-				if (!this.trial && !this.s.thaw && this.spring && biome(h.z) === 'mountain') {
+			} else if (req === 'howl' && (this.howl <= 0 || this.stone >= 0)) {
+				const stone = this.stone;
+				// The chapter plays the last howl. Don't restart it on return.
+				this.sound('howl');
+				if (stone >= 0 && this.answer(stone) === 'chapter') return;
+				if (stone < 0) this.howl = (rank >= 13 ? 9 : 18) * (reached(this.s, 'summit') ? .7 : 1);
+				if (!this.trial && !this.s.thaw && this.spring && region(h) === 'mountain') {
 					this.s.thaw = true;
 					this.award(80);
 					this.events.push({ type: 'vow', index: 2 });
 				}
 				act(h, 'howl', 0.84);
-				this.heal(28 + this.s.heart * 3);
-				this.sound('howl');
+				if (stone < 0) this.heal(28 + this.s.heart * 3);
 				this.fx('wave', h);
 				for (const a of this.enemies) {
 					if (a.hp <= 0 || distance(h, a) > 9) continue;
@@ -675,18 +816,23 @@ export class Game {
 			if (this.breath >= maxBreath(this.s) * 0.28) this.exhausted = false;
 			const running = input.sprint && speed > 0 && !this.exhausted && !this.scent;
 			if (speed) {
-				walk(h, yaw, speed * (this.scent ? 3.1 : running ? 10.8 : 6.15), dt);
+				const wading = this.flooded && !this.skim;
+				walk(h, yaw, speed * (this.scent ? 3.1 : running ? 10.8 : 6.15) * (wading ? .54 : 1), dt);
 				this.foot += h.speed * dt;
 				if (this.foot >= (running ? 2.05 : 1.6)) {
 					this.foot = 0;
 					this.sound(running ? 'sprint' : 'step');
 				}
 			}
-			if (running) this.breath = Math.max(0, this.breath - 11 * dt);
+			if (running) this.breath = Math.max(0, this.breath - 11 * dt * (reached(this.s, 'coast') ? .7 : 1));
 			else {
 				const rate = (23 + this.s.wind * 3) * (this.s.thirst < 20 ? 0.5 : 1) * (this.s.stores > 0 ? 1 : 0.68);
 				this.breath = Math.min(maxBreath(this.s), this.breath + rate * dt);
 			}
+		}
+		if (Math.abs(h.x) > rim && !reached(this.s, h.x < 0 ? 'gorge' : 'fen')) h.x = Math.sign(h.x) * rim;
+		if (distance(h, this.stag) < 1.55) {
+			place(h, offset(this.stag, heading(this.stag, h), 1.55));
 		}
 		this.s.x = h.x;
 		this.s.z = h.z;
@@ -737,6 +883,7 @@ export class Game {
 		this.buffer -= dt;
 		this.player(input, dt);
 		if (this.celebration > 0) return;
+		if (!this.trial) this.followSong(dt);
 		this.territory(dt);
 		if (!this.trial) this.fauna(dt);
 		for (const a of this.enemies) {

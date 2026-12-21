@@ -44,6 +44,11 @@ export const waterMaterial = function(clock: T.Uniform<number>, dusk: T.Uniform<
 				diffuseColor.rgb *= 1. + swell.z * close * .072;
 				diffuseColor.rgb += vec3(1.,.76,.48) * (.51 * light + glint);
 				diffuseColor.rgb *= mix(vec3(1.), vec3(.14,.28,.49), dusk);
+				if (p.x > 203. && abs(p.y) < 100.) {
+					float silk = .5 + .5 * sin(p.x * .19 + .37 * p.y + swell.z * .6 + clock * .4);
+					diffuseColor.rgb += mix(vec3(.011,.023,.13), vec3(.013,.24,.27), silk * silk);
+					diffuseColor.rgb += vec3(.21,.82,1.) * light * .55;
+				}
 			`);
 	};
 	return material;

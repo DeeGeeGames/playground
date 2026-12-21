@@ -1,17 +1,19 @@
 import { emblem, keycap } from './art';
 import type { Game } from './game';
 import type { Command, Device } from './input';
-import { abilities, chapters, colors, details, echoes, firstWolf, irises, modes, options, packs, ranks, traits, vows, type Identity } from './lore';
-import { atlas, mapView } from './map';
+import { abilities, colors, details, echoes, firstWolf, irises, modes, options, packs, ranks, traits, vows, type Identity } from './lore';
+import { atlas, mapView, movePin, storyPin, storyTravel } from './map';
 import { level, maxBreath, maxLife, points, threshold, upgrade, validName, type Journey, type Settings } from './progress';
 import type { Cue } from './sound';
-import { clamp } from './world';
+import type { Vision } from './scene';
+import { beyondValley, chapters, crossings, milestones, reached, songs, vowStory } from './song';
+import { caches, clamp } from './world';
 
-type Page = 'title' | 'confirm' | 'create' | 'name' | 'story' | 'play' | 'pause' | 'map' | 'growth' | 'guide' | 'journal' | 'settings' | 'claim' | 'fall' | 'memory' | 'ending' | 'credits' | 'vow' | 'trial' | 'watch';
+type Page = 'title' | 'confirm' | 'create' | 'name' | 'story' | 'song' | 'cache' | 'play' | 'pause' | 'map' | 'growth' | 'guide' | 'journal' | 'settings' | 'claim' | 'fall' | 'memory' | 'ending' | 'credits' | 'vow' | 'trial' | 'watch';
 type Row = { name: string; run: () => void; value?: string; adjust?: (n: number) => void };
 type Actions = {
 	game: () => Game; saved: () => Journey | undefined; settings: Settings; store: () => void;
-	start: (identity: Identity, mode: number) => void; resume: () => void; change: (screen: Page) => void;
+	start: (identity: Identity, mode: number) => void; resume: () => void; change: (screen: Page) => void; face: (yaw: number) => void;
 	sound: (cue: Cue) => void; device: () => Device; notice: (message: string) => void;
 };
 const wrap = function(value: number, n: number) { return (value % n + n) % n; };
@@ -41,7 +43,7 @@ const guide = function(page: number, device: Device) {
 		['Family', 'Claim two territories and keep food in the den. Fern joins your hunt and bites rivals.'],
 	]);
 	return group('Borders & signs', [
-		['The map', 'North is up. Choose a red number to track its alpha or a gold paw to travel. Travel is disabled in combat.'],
+		['The map', 'Select Mother’s song for the main trail, red numbers to track an alpha, gold paws to travel outside combat. Locks show how to open a new land.'],
 		['Scent', 'Gold leads to prey. Blue marks a spring. Find six blue diamonds to uncover your past and raise maximum life.'],
 		['Take a border', 'Cross within 20 m. Defeat the guards in waves, then kill the alpha. Check the map for its attack pattern.'],
 		['Break away', 'Run over 32 m from the cairn. Slain guards stay down. Surviving wolves regain life.'],
@@ -66,7 +68,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 			case 'title': case 'claim': case 'fall': case 'ending': case 'story': return;
 			case 'create': case 'confirm': show('title'); break;
 			case 'name': show('create', 1); break;
-			case 'pause': case 'memory': case 'vow': case 'trial': play(); break;
+			case 'pause': case 'song': case 'cache': case 'memory': case 'vow': case 'trial': play(); break;
 			default: show(source, mainIndex, source === 'trial' ? actions.game().streak : 0);
 		}
 		actions.sound('back');
@@ -150,29 +152,67 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 			'<div class="skills">' + skills + '</div>';
 	};
 	const journalEntries = function() {
-		const j = s();
+		const j = s(), quest = actions.game().story;
 		return [
+			{ name: quest.title, story: quest.prize + ' · ' + quest.hint },
+			...milestones.filter(key => reached(j, key)).map(key => ({ name: songs[key].title, story: songs[key].text + ' ' + songs[key].reward })),
+			{ name: 'Beyond the valley', story: j.caches.length + ' / 4 caches · +5 breath each. ' + beyondValley(j) },
+			...j.caches.flatMap(i => { const c = caches[i]; return c ? [{ name: c.name, story: c.story }] : []; }),
 			{ name: 'The Hollow pack', story: (j.stores === 0 ? 'Pip is going hungry. Hunt and share meat to bring Fern back.' : j.wins.length < 2 ?
 				'Rowan leads the pack. Pip needs food. Your sister Fern will follow once you open two borders.' :
 				'Fern runs beside you. At home, Pip is learning the names of the trails you opened.') +
 				'  ·  ' + j.hunts + ' meals shared  ·  ' + j.dodges + ' evades  ·  ' + j.falls + ' falls' },
 			...vows.map(function(v, i) {
 				const done = [j.hunts, j.salt, j.thaw][i];
-				return { name: done ? v.name : 'Pack vow', story: done ? v.story : v.goal + '. ' +
+				return { name: done ? v.name : 'Pack vow', story: done ? vowStory(j, i) : v.goal + '. ' +
 					(['Stalk a hare with Scent, then bite and share the meat.', 'Find fresh water on the Amber Coast. Look for blue dots on your map.', 'Learn Rally howl at level 3. Stand in a blue spring in the White Teeth and howl.'][i] ?? '') };
 			}),
 			...j.wins.flatMap(i => { const p = packs[i]; return p ? [{ name: p.name, story: p.tale }] : []; }),
 			...j.memories.flatMap(i => { const e = echoes[i]; return e ? [{ name: e.name, story: e.story }] : []; }),
 		];
 	};
-	const travel = function() {
-		const index = atlas[selection] ?? -1;
-		if (index < 0 || s().wins.includes(index)) {
-			if (!actions.game().travel(index)) { actions.sound('back'); return; }
-			actions.notice('Reached ' + (packs[index]?.name ?? 'Hollow den'));
-		} else s().tracked = index;
+	const journey = function(index: number) {
+		const game = actions.game();
+		if (!game.travel(index)) { actions.sound('back'); return; }
+		actions.face(game.hero.yaw);
+		const crossing = crossings.find(c => c.id === index);
+		actions.notice('Reached ' + (crossing?.name ?? packs[index]?.name ?? 'Hollow den'));
 		actions.store();
 		play();
+	};
+	const travel = function() {
+		const index = atlas[selection] ?? storyPin;
+		const crossing = crossings.find(c => c.id === index);
+		if (crossing && !reached(s(), crossing.key)) {
+			selection = 0;
+			render();
+			return;
+		}
+		if (index === storyPin) {
+			s().following = true;
+			const direct = storyTravel(actions.game());
+			if (direct) { journey(direct.id); return; }
+		} else if (index < 0 || s().wins.includes(index)) {
+			journey(index);
+			return;
+		} else {
+			s().tracked = index;
+			s().following = false;
+		}
+		actions.store();
+		play();
+	};
+	const vision = function(): Vision | undefined {
+		if (page === 'story') return detail === 0 ? 'mother' : 'pack';
+		if (page !== 'song') return;
+		switch (s().trail) {
+			case 'gorge': return 'gorge';
+			case 'fen': return 'fen';
+			case 'coast': return 'stag';
+			case 'summit': return 'answer';
+			case 'river': return 'river';
+			case 'lost': return;
+		}
 	};
 	const chapter = function(top: string, title: string, body: string) {
 		return emblem + heading(top, title) + '<p class="storytext">' + body + '</p>';
@@ -182,7 +222,11 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 		const single = function(name: string, run: () => void) { rows.push({ name, run }); };
 		switch (page) {
 			case 'title':
-				if (saved) single('Continue', function() { actions.resume(); play(); });
+				if (saved) single('Continue', function() {
+					actions.resume();
+					if (saved.time === 0) show('story');
+					else play();
+				});
 				single('New journey', function() {
 					draft = { ...firstWolf }; mode = 1;
 					if (saved) show('confirm');
@@ -206,11 +250,27 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 					'</div><p>1–14 letters · ' + (actions.device() === 'pad' ? 'X erases · Y accepts' : actions.device() === 'keys' ? 'Backspace erases · Enter accepts' : '⌫ erases · ✓ accepts') + '</p>';
 			case 'story': {
 				const entry = chapters[detail];
-				single(detail < 2 ? 'Continue' : 'Run with the pack', function() {
-					if (detail >= 2) { play(); actions.notice('Follow the hare · Hold scent to stalk'); }
-					else { detail++; render(); }
+				single(detail === 0 ? 'Listen' : 'Hunt for Pip', function() {
+					if (detail === 0) show('story', 0, 1);
+					else { play(); actions.notice('Hold Scent to stalk the hare. Bite within 3 m.'); }
 				});
-				return chapter('Prologue  ·  ' + (detail + 1) + ' / 3', entry?.[0] ?? '', entry?.[1] ?? '');
+				return chapter(entry?.place ?? '', entry?.title ?? '', entry?.text ?? '') +
+					(detail ? '<strong>Open the trail to Cinder Gorge</strong>' : '');
+			}
+			case 'song': {
+				const key = j.trail;
+				const entry = key === 'lost' ? undefined : songs[key];
+				const crossing = crossings.find(c => c.key === key);
+				if (crossing && actions.game().safe) single('Enter ' + crossing.name, () => journey(crossing.id));
+				const blocked = crossing && !actions.game().safe;
+				single(blocked ? 'Return to the trail' : crossing ? 'Stay here' : 'Continue', play);
+				return chapter(entry?.place ?? '', entry?.title ?? '', entry?.text ?? '') + '<strong>' + (entry?.reward ?? '') + '</strong>' +
+					(blocked ? '<p>Leave combat, then select Mother’s song on the map to travel.</p>' : '');
+			}
+			case 'cache': {
+				const c = caches[detail];
+				single('Carry it home', play);
+				return chapter('Hidden cache  ·  ' + j.caches.length + ' / 4  ·  +5 breath', c?.name ?? '', c?.story ?? '');
 			}
 			case 'pause':
 				single('Resume', play);
@@ -219,14 +279,14 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 					return heading('Night watch · ' + actions.game().streak + ' / 9', 'Watch paused');
 				}
 				if (j.ended && actions.game().safe) single('Night watch', () => open('watch'));
-				single('Territories', () => open('map'));
+				single('Map & main trail', () => open('map'));
 				single('Traits & abilities', () => open('growth'));
 				single('Pack journal', () => open('journal'));
 				single('Field guide', () => open('guide'));
 				single('Settings', () => open('settings'));
 				single('Save & return to title', function() { actions.store(); show('title'); });
 				return heading(modes[j.mode] + ' · ' + j.wins.length + ' / 9 lands', 'Trail paused') +
-					'<div class="vows">' + vows.map((v, i) => '<span>' + ([j.hunts, j.salt, j.thaw][i] ? '✓ ' : '◇ ') + v.goal + '</span>').join('') + '</div>';
+					'<div class="vows"><span>Mother’s song · ' + actions.game().story.task + '</span><span>' + actions.game().story.prize + '</span></div>';
 			case 'settings':
 				rows = settingsRows();
 				return heading('Audio & play', 'Settings') +
@@ -249,7 +309,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 				});
 				single('Back', back);
 				return progressPanel();
-			case 'map': return heading('Nine territories', 'The valley') + mapView(actions.game(), selection);
+			case 'map': return heading('Nine territories  ·  Two hidden trails', 'The valley') + mapView(actions.game(), selection);
 			case 'watch':
 				single('Take the watch', function() {
 					actions.store();
@@ -265,7 +325,8 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 			case 'vow': {
 				const v = vows[detail];
 				single('Continue', play);
-				return chapter('Pack vow · ' + [j.hunts, j.salt, j.thaw].filter(Boolean).length + ' / 3', v?.name ?? '', v?.story ?? '');
+				const text = vowStory(j, detail);
+				return chapter('Pack vow · ' + [j.hunts, j.salt, j.thaw].filter(Boolean).length + ' / 3', v?.name ?? '', text) + '<strong>Mother’s song · ' + actions.game().story.task + '</strong>';
 			}
 			case 'memory': {
 				const e = echoes[detail];
@@ -279,18 +340,20 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 				const learned = actions.game().unlocked;
 				const reward = learned.length ? '<strong>Learned · ' + learned.join(' · ') + '</strong>' : '';
 				return chapter('Border opened  ·  ' + j.wins.length + ' / 9', p?.name ?? '', p?.tale ?? '') +
-					reward + '<strong>Rank · ' + ranks[j.wins.length] + '</strong><p>' + (j.wins.length === 2 ? 'Your sister Fern joins the hunt. ' : '') + 'Fast travel opened. ' + (actions.game().cost ? 'A meal costs ' + actions.game().cost + ' stores.' : 'Meals are free.') + (actions.game().waterSupply ? ' Water supply ' + actions.game().waterSupply + '%.' : ' Drink at springs.') + '</p>';
+					reward + '<strong>Rank · ' + ranks[j.wins.length] + '</strong><p>' + (j.wins.length === 2 ? 'Your sister Fern joins the hunt. ' : '') + 'Fast travel opened. ' + (actions.game().cost ? 'A meal costs ' + actions.game().cost + ' stores.' : 'Meals are free.') + (actions.game().waterSupply ? ' Water supply ' + actions.game().waterSupply + '%.' : ' Drink at springs.') + '</p><strong>Mother’s song · ' + actions.game().story.task + '</strong>';
 			}
 			case 'fall':
 				single('Wake at a refuge', function() { actions.game().recover(); actions.store(); play(); });
 				return chapter('The trail goes cold', 'Fallen', (!j.hunger || !j.thirst ? 'You ran out of food or water.' : packs[detail]?.tactic ?? 'Even a wounded boar can turn on a hunter.') +
 					' Your family carries you back. Lose up to ten stores and keep your victories.');
 			case 'ending':
-				single('Roam the valley', play);
+				single(j.trail === 'river' ? 'Roam the valley' : 'Follow Mother’s song', function() { j.following = true; play(); });
 				single('Night watch', () => open('watch'));
 				single('Credits', () => open('credits'));
-				return chapter('Epilogue · Alpha of the Hollow pack', 'The river sings', 'When Pip drinks from the old river, Rowan steps aside. She waits for you to eat first. You set the meal between you, ' +
-					j.wolf.name + ', and nine trails fill with the sound of paws.' + (j.memories.length === 6 ? ' In the echo of your howl, your mother answers.' : ' Follow the blue stones to hear your mother’s voice again.')) +
+				return chapter('Epilogue · Alpha of the Hollow pack', 'The river sings', j.trail !== 'river'
+					? 'As the herd comes home, Rowan steps aside. Tonight you eat first. Pip keeps an ear to the earth. There is still a voice missing from your chorus. Follow Mother’s song on the map.'
+					: 'You call once. Pip wakes. Twice, and the pack gathers at the running water. Rowan steps aside. The third call is yours now, ' +
+					j.wolf.name + '. All the way from the red arches to the shining reeds, nine trails fill with the sound of paws.' + (j.memories.length === 6 ? ' Beneath your paws, your mother answers.' : '')) +
 					'<strong>' + j.hunts + (j.hunts === 1 ? ' hunt · ' : ' hunts · ') + j.memories.length + '/6 memories · ' + Math.floor(j.time / 60) + ' minutes</strong>';
 			case 'credits':
 				single('Back', back);
@@ -302,7 +365,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 	const footer = function() {
 		const pad = actions.device() === 'pad';
 		const backButton = ['title', 'story', 'claim', 'fall', 'ending'].includes(page) ? '' :
-			'<button data-go="back">' + keycap(pad ? 'B' : 'Esc') + 'Back</button>';
+			'<button data-go="back">' + (actions.device() === 'touch' ? '' : keycap(pad ? 'B' : 'Esc')) + 'Back</button>';
 		return '<footer>' + (actions.device() === 'touch' ? '' : '<span>' + keycap(pad ? '✚' : '↑↓') + 'Navigate</span><span>' + keycap(pad ? 'A' : 'Enter') + 'Select</span>') + backButton +
 			(page === 'create' ? '<button data-go="spin">' + keycap(pad ? 'RS' : '↻') + 'Rotate</button>' : '') + '</footer>';
 	};
@@ -329,7 +392,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 	};
 	const show = function(next: Page, index = 0, data = 0) {
 		page = next;
-		selection = next === 'map' ? Math.max(0, atlas.indexOf(s().tracked)) : index;
+		selection = next === 'map' ? s().following ? 0 : Math.max(0, atlas.indexOf(s().tracked)) : index;
 		detail = data;
 		actions.change(page);
 		render();
@@ -355,8 +418,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 		} else if (page === 'map') {
 			if (cmd === 'accept') travel();
 			else {
-				if (x) selection = wrap(selection + x, atlas.length);
-				if (y) selection = selection === 9 ? y > 0 ? 1 : 7 : selection + y * 3 > 8 || selection + y * 3 < 0 ? 9 : selection + y * 3;
+				if (x || y) selection = movePin(selection, x, y);
 				render();
 			}
 		} else if (cmd === 'accept') rows[selection]?.run();
@@ -378,6 +440,6 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 			command(d['dir'] ? d['dir'] === '1' ? 'right' : 'left' : 'accept');
 		}
 	}, { signal });
-	return { show, render, command, naming, page: () => page, draft: () => draft,
-		title: () => ['title', 'create', 'name', 'story', 'confirm'].includes(page) || source === 'title' && ['credits', 'settings', 'guide'].includes(page) };
+	return { show, render, command, vision, naming, page: () => page, draft: () => draft,
+		title: () => ['title', 'create', 'name', 'confirm'].includes(page) || source === 'title' && ['credits', 'settings', 'guide'].includes(page) };
 };

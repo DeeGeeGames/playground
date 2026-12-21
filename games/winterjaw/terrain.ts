@@ -1,5 +1,5 @@
 // The collision surface, trail colours and scenery placement all use the same survey.
-import { clamp, clearings, distance, lookout, waters, type Circle } from './world';
+import { arch, caches, clamp, clearings, distance, fenLevel, hide, lookout, neck, rim, stones, waters, type Circle } from './world';
 import { echoes } from './lore';
 
 export const smooth = function(low: number, high: number, value: number): number {
@@ -38,7 +38,20 @@ export const track = function(x: number, z: number): number {
 	);
 };
 
+const islands = [...stones, ...caches.filter(c => c.x > 0), { x: 216, z: 0 }, { x: 274, z: 5 }];
+const basin = function(x: number, z: number) {
+	if (x < 0) {
+		// Wind-scoured floor with high banks and a narrow wash through the arch.
+		const bank = smooth(6, 55, Math.abs(z - 7 * Math.sin(x * .081)));
+		return 3 + bank * (4 + 3 * Math.cos(x * .087)) + .78 * Math.cos(z * .15 + x * .1) + .28 * Math.sin(z * .27);
+	}
+	const shoal = .13 * Math.sin(z * .18 + x * .1) + .14 * Math.cos(z * .07 - x * .25);
+	const bank = Math.min(...islands.map(p => distance(p, { x, z })));
+	return fenLevel - .13 + shoal + (1 - smooth(3, 14, bank)) * 1.17;
+};
+
 const elevation = function(x: number, z: number): number {
+	if (Math.abs(x) >= neck) return basin(x, z);
 	const alpine = smooth(34, 121, -z);
 	const tide = z - coast(x);
 	const rolls = (1.15 + 1.8 * alpine) * Math.sin(0.083 * x + 0.035 * z) * Math.cos(0.089 * z)
@@ -48,7 +61,8 @@ const elevation = function(x: number, z: number): number {
 	const sand = 0.25 + 0.032 * -tide + 0.41 * rolls * (1 - smooth(-28, -2, tide));
 	// The traversable part of the sea stays shallow enough to follow fleeing hares.
 	const strand = Math.max(-0.18, Math.min(sand, -tide * 0.035));
-	return land + (strand - land) * smooth(43, 107, z);
+	const valley = land + (strand - land) * smooth(43, 107, z);
+	return Math.abs(x) <= rim ? valley : valley + (basin(x, z) - valley) * smooth(rim, neck, Math.abs(x));
 };
 
 export const springs = waters.map(function(water) {
@@ -68,38 +82,40 @@ const altitude = function(x: number, z: number): number {
 
 export const extent = 200;
 export const pitch = 2;
-const cells = extent * 2 / pitch;
-const grid = Float32Array.from({ length: (cells + 1) ** 2 }, function(_, i) {
-	return altitude((i % (cells + 1)) * pitch - extent, Math.floor(i / (cells + 1)) * pitch - extent);
+export const width = 360;
+const columns = width * 2 / pitch;
+const rows = extent * 2 / pitch;
+const grid = Float32Array.from({ length: (columns + 1) * (rows + 1) }, function(_, i) {
+	return altitude((i % (columns + 1)) * pitch - width, Math.floor(i / (columns + 1)) * pitch - extent);
 });
 
 // Sample the same diagonal as the mesh, including in the shallow water.
 export const height = function(x: number, z: number): number {
-	const u = clamp((x + extent) / pitch, 0, cells);
-	const v = clamp((z + extent) / pitch, 0, cells);
-	const i = Math.min(cells - 1, Math.floor(u));
-	const j = Math.min(cells - 1, Math.floor(v));
+	const u = clamp((x + width) / pitch, 0, columns);
+	const v = clamp((z + extent) / pitch, 0, rows);
+	const i = Math.min(columns - 1, Math.floor(u));
+	const j = Math.min(rows - 1, Math.floor(v));
 	const dx = u - i;
 	const dz = v - j;
-	const k = i + j * (cells + 1);
+	const k = i + j * (columns + 1);
 	const a = grid[k] ?? 0;
 	const b = grid[k + 1] ?? 0;
-	const c = grid[k + cells + 1] ?? 0;
-	const d = grid[k + cells + 2] ?? 0;
+	const c = grid[k + columns + 1] ?? 0;
+	const d = grid[k + columns + 2] ?? 0;
 	return dx > dz
 		? a + dx * (b - a) + dz * (d - b)
 		: a + dz * (c - a) + dx * (d - c);
 };
 
 type Feature = Circle & { size: number } & (
-	{ kind: 'rock' | 'pine' | 'aspen' | 'snag' | 'hide' | 'ice' } |
+	{ kind: 'rock' | 'pine' | 'aspen' | 'snag' | 'hide' | 'ice' | 'spire' } |
 	{ kind: 'rib'; side: number }
 );
 
 const landmarks = function(): Feature[] {
 	const features: Feature[] = [
 		{ kind: 'pine', x: 9, z: -58, size: 24, radius: 1.42 },
-		{ kind: 'hide', x: -106, z: 142, size: 6, radius: 0.38 },
+		{ kind: 'hide', ...hide, size: 6, radius: 0.38 },
 	];
 	for (const side of [-1, 1]) {
 		// Both whale falls are open underneath the ribs.
@@ -113,6 +129,25 @@ const landmarks = function(): Feature[] {
 			features.push({ kind: 'ice', x: side * (5 + j * 5), z: -166 + j * 3, size: 18 - j * 2.4, radius: 2.1 });
 			features.push({ kind: 'ice', x: -112 + side * (23 + 1.6 * j), z: -124 + j * 4, size: 5 + j * 2, radius: 1.6 });
 		}
+	}
+	// Preserve the stag's crossing and lines between the three singing stones.
+	for (const x of [arch.x, -228, -327]) {
+		for (const side of [-1, 1]) features.push({ kind: 'spire', x, z: 15 * side, radius: 5.2, size: 24 });
+	}
+	const rand = randomStream(105);
+	for (let i = 0; i < 380; i++) {
+		const x = 211 + rand() * 130;
+		const z = rand() * 154 - 77;
+		const west = i % 2 === 0;
+		const point = { x: west ? -x : x, z };
+		const tall = rand() < .54;
+		const radius = west ? 1 + rand() * 3.2 : .23 + rand() * .64;
+		if (west && Math.abs(z) < 21 || !west && (Math.abs(z) < 8 || Math.abs(x - 305) < 14 || Math.abs(z + (x - 244) * .83) < 9)) continue;
+		if ([...caches, ...stones].some(p => distance(p, point) < radius + 7)) continue;
+		if (waters.some(p => distance(p, point) < radius + p.radius + 1)) continue;
+		if (features.some(p => distance(p, point) < radius + p.radius + 2)) continue;
+		features.push({ ...point, kind: west ? tall ? 'spire' : 'rock' : tall ? 'snag' : 'aspen',
+			size: west ? radius * (tall ? 3.5 + rand() * 4 : 1.2) : 6 + rand() * 12, radius });
 	}
 	return features;
 };
@@ -148,6 +183,7 @@ const survey = function(): Feature[] {
 	}
 	const placed = landmarks();
 	return placed.concat(result.filter(function(item) {
+		if (Math.abs(item.x) > 163 && Math.abs(item.z) < 13) return false;
 		if (clearings.some(function(e) { return distance(e, item) < e.radius + item.radius; })) return false;
 		if (echoes.some(function(e) { return distance(e, item) < 3 + item.radius; })) return false;
 		return !placed.some(function(p) { return distance(p, item) < p.radius + item.radius + 0.75; });
