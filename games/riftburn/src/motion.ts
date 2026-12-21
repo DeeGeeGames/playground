@@ -1,4 +1,4 @@
-import { clamp, direction, distance, dt, nearest, stand, type Foe, type Point, type Run } from './model';
+import { clamp, direction, distance, dt, nearest, stand, targetScore, viewOffset, type Foe, type Point, type Run } from './model';
 
 const { abs, atan2, cos, sin, sign, PI } = Math;
 const rad = PI / 180;
@@ -38,7 +38,8 @@ export const autoTarget = function (s: Run) {
 		s.foes.find(function (f) {
 			return f.id === p.aimId && f.hp > 0;
 		});
-	return held && first && distance(held, p) < Math.min(740, distance(first, p) + 36) ? held : first;
+	const lift = viewOffset(s).y;
+	return held && first && targetScore(p, held, lift) < targetScore(p, first, lift) + 36 ? held : first;
 };
 
 // Pitch is relative to the side the fighter faces. Leave a small overlap

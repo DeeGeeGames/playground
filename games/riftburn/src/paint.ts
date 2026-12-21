@@ -91,10 +91,10 @@ export const glow = function (c: Brush, color: string, x: number, y: number, r: 
 	c.fillStyle = g;
 	c.fillRect(x - r, y - r, r * 2, r * 2);
 };
-export const embers = function (c: Brush, t: number, speed: number, color: string) {
+export const embers = function (c: Brush, t: number, speed: number, color: string, lift = 0) {
 	for (let j = 0; j < 62; j++) {
 		const x = (((j * 417.7 + t * (10 + (j % 4)) * speed) % 1310) + 1310) % 1310;
-		const y = 718 - ((j * 97.43 + t * (20 + (j % 8) * 2) * speed) % 720);
+		const y = 718 - ((j * 97.43 + t * (20 + (j % 8) * 2) * speed + 720 - lift * 0.8) % 720);
 		const r = 1 + (j % 3);
 		c.globalAlpha = 0.3 + 0.25 * Math.cos(j + t * 2);
 		line(c, color, r, x, y, x + r * 1.6, y - r);
@@ -104,16 +104,26 @@ export const embers = function (c: Brush, t: number, speed: number, color: strin
 };
 
 // Repeating bridge girders and cables move independently of the distant skyline.
-export const scenery = function (c: Brush, art: Art, stage: number, camera: number, t: number) {
+export const scenery = function (c: Brush, art: Art, stage: number, camera: number, lift: number, t: number) {
 	const sky = art.stages[stage];
 	const rim = stage === 1 ? '#68fff3' : stage === 2 ? '#ff3956' : '#ff9868';
 	const edge = stage === 1 ? '#304472' : '#503953';
-	if (sky) c.drawImage(sky, -117 - Math.sin(camera / 3100) * 70, -60, 1514, 852);
+	const top = -60 + lift * 0.19;
+	if (sky) c.drawImage(sky, -117 - Math.sin(camera / 3100) * 70, top, 1514, 852);
+	// Blend the edge of the painted sky into the upper atmosphere.
+	const night = stage === 1 ? '#031535' : stage === 2 ? '#210d2b' : '#26234b';
+	const haze = c.createLinearGradient(0, top + 1, 0, top + Math.min(120, 60 + lift * 0.25));
+	haze.addColorStop(0, night);
+	haze.addColorStop(1, night + '00');
+	c.fillStyle = haze;
+	c.fillRect(-18, -18, 1320, top + 140);
+	c.save();
+	c.translate(0, lift * 0.46);
 	const fog = c.createLinearGradient(0, 255, 0, 600);
 	fog.addColorStop(0, '#14174700');
 	fog.addColorStop(1, '#1c133cb0');
 	c.fillStyle = fog;
-	c.fillRect(-18, 255, 1320, 360);
+	c.fillRect(-18, 255, 1320, 490);
 	for (let k = -1; k <= 3; k++) {
 		const x = 683 * k - ((camera * 0.46 + 100) % 683);
 		c.fillStyle = '#191432a8';
@@ -132,13 +142,16 @@ export const scenery = function (c: Brush, art: Art, stage: number, camera: numb
 			const bx = x - j * 121;
 			const top = 508 + 43 * Math.cos(j * 8 + 2);
 			c.fillStyle = '#14132dc4';
-			c.fillRect(bx, top, 99, 155);
+			c.fillRect(bx, top, 99, 250);
 			poly(c, '#14132dc4', bx - 17, top, bx + 27, top - 17, bx + 79, top - 17, bx + 119, top);
 			c.fillStyle = rim + '70';
 			for (let i = 0; i < 9; i++) if ((i + j) % 4) c.fillRect(bx + 4 + i * 10, top + 9, 5, 10);
 		}
 	}
-	embers(c, t, 1, rim);
+	c.restore();
+	embers(c, t, 1, rim, lift);
+	c.save();
+	c.translate(0, lift);
 	c.fillStyle = ink;
 	c.fillRect(-20, floor - 6, 1320, 160);
 	for (let j = -1; j <= 9; j++) {
@@ -162,4 +175,5 @@ export const scenery = function (c: Brush, art: Art, stage: number, camera: numb
 		c.fillRect(x + 89, 626, 67, 3);
 		if (j % 2 === 0) glow(c, rim + '38', x + 90, 606, 65);
 	}
+	c.restore();
 };

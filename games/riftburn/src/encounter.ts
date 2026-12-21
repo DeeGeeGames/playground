@@ -17,6 +17,7 @@ import {
 	output,
 	random,
 	spark,
+	viewOffset,
 	type Foe,
 	type Input,
 	type Point,
@@ -36,12 +37,21 @@ const stats = {
 	eclipse: [83, 2800, 170],
 } as const;
 
+// Shift the usual flight paths with the fighter, leaving room for the full
+// spread of incoming enemies even when she is at the top of the arena.
+const airShift = function (s: Run) {
+	return clamp(s.p.y - 300, ceiling - 160, 0);
+};
+const onBridge = function (kind: Kind) {
+	return kind === 'hound' || kind === 'brute';
+};
+
 export const spawn = function (s: Run, kind: Kind, x: number): Foe {
 	const boss = kind === 'oni' || kind === 'seraph' || kind === 'eclipse';
 	const [r, hp] = stats[kind];
 	const level = 1 + 2 * s.stage + (kind === 'brute' ? 2 : kind === 'archer' ? 1 : boss ? 3 : 0);
 	const max = hp * (s.hard ? 1.25 : 1) * (boss ? 1 : 1 + 0.25 * (level - 1));
-	const y = kind === 'hound' || kind === 'brute' ? floor - r : boss ? 295 : 180 + random(s) * 310;
+	const y = onBridge(kind) ? floor - r : airShift(s) + (boss ? 295 : 180 + random(s) * 310);
 	const f: Foe = {
 		id: ++s.serial,
 		kind,
@@ -67,6 +77,12 @@ export const spawn = function (s: Run, kind: Kind, x: number): Foe {
 	s.foes.push(f);
 	return f;
 };
+const waveKind = function (s: Run, high: boolean): Kind {
+	const roll = random(s);
+	if (!high && roll < 0.12 && s.time > 23) return 'brute';
+	if (roll < 0.26 && s.time > 10) return 'archer';
+	return high || roll < 0.57 ? 'ray' : 'hound';
+};
 const waves = function (s: Run) {
 	if (!s.boss && s.time >= duration) {
 		s.boss = spawn(s, district(s).boss, s.p.x + 540);
@@ -80,10 +96,21 @@ const waves = function (s: Run) {
 	const side = s.serial === 0 ? 1 : random(s) > 0.5 ? 1 : -1;
 	const count = s.boss ? 2 : 2 + tier + s.stage + (s.hard ? 1 : 0);
 	const first = s.serial === 0;
-	for (let n = 0; n < count && s.foes.length < 48; n++) {
-		const roll = random(s);
-		const kind =
-			roll < 0.12 && s.time > 23 ? 'brute' : roll < 0.26 && s.time > 10 ? 'archer' : roll < 0.57 ? 'ray' : 'hound';
+	// Above a double jump the bridge slips below the action.
+	const high = stand - s.p.y > 300;
+	for (let n = 0; n < count; n++) {
+		if (s.foes.length >= 48) {
+			// A packed bridge before takeoff must not block airborne waves.
+			// Retire only as many offscreen ground troops as this wave needs.
+			if (!high) break;
+			const lift = viewOffset(s).y;
+			const index = s.foes.findIndex(function (f) {
+				return onBridge(f.kind) && (f.y + lift > 800 || Math.abs(f.x - s.camera) > 798);
+			});
+			if (index < 0) break;
+			s.foes.splice(index, 1);
+		}
+		const kind = waveKind(s, high);
 		const offset = first ? 340 + 136 * n : 720 + n * 48;
 		spawn(s, first ? (n === 0 ? 'hound' : 'ray') : kind, s.p.x + side * (n % 3 === 1 ? -1 : 1) * offset);
 	}
@@ -131,10 +158,10 @@ const chase = function (s: Run, f: Foe) {
 	const sign = Math.sign(p.x - f.x);
 	if (f.boss) {
 		f.x += clamp(Math.abs(p.x - f.x) - 380, -speed, speed) * sign * dt;
-		f.y += (295 + 98 * Math.sin(s.time * 1.6) - f.y) * dt * 3;
+		f.y += (airShift(s) + 295 + 98 * Math.sin(s.time * 1.6) - f.y) * dt * 3;
 	} else if (f.kind === 'archer') {
 		f.x += axis.x * speed * clamp((dist - 340) / 48, -1, 1) * dt;
-		f.y += (310 + Math.sin(s.elapsed * 2 + f.id) * 118 - f.y) * dt * 1.2;
+		f.y += (airShift(s) + 310 + Math.sin(s.elapsed * 2 + f.id) * 118 - f.y) * dt * 1.2;
 	} else if (f.kind === 'ray') {
 		f.x += axis.x * speed * dt;
 		f.y += (axis.y * speed + 58 * Math.sin(f.id + s.elapsed * 4)) * dt;
@@ -161,7 +188,7 @@ const actors = function (s: Run) {
 			f.attack = f.tell = 0;
 			f.timer = 0.6;
 		}
-		const ground = f.kind === 'hound' || f.kind === 'brute';
+		const ground = onBridge(f.kind);
 		const ranged = f.boss || f.kind === 'archer';
 		if (f.stun) {
 			f.stun = Math.max(0, f.stun - dt);
@@ -425,7 +452,8 @@ export const settle = function (s: Run, delta: number) {
 		p.fall = true;
 	}
 	if (p.fall) {
-		p.vy += 2890 * delta;
+		// A high-altitude defeat still needs to land during the 0.76s outro.
+		p.vy += (2890 + 5 * Math.max(0, stand - p.y - 400)) * delta;
 		p.y = Math.min(stand, p.y + p.vy * delta);
 		if (p.y === stand) {
 			p.fall = false;
