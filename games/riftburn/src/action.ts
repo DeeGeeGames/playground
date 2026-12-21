@@ -3,7 +3,7 @@ import { afterimage, drawHero, type Pose } from './hero';
 import { drawFoe } from './foes';
 import { bossBeam } from './encounter';
 import { disc, swingTime } from './fight';
-import { clamp, distance, floor, output, stand, tau, type Foe, type Run } from './model';
+import { clamp, distance, floor, output, stand, tau, viewOffset, type Foe, type Run } from './model';
 import { coral, cyan, ellipse, glow, gold, ink, line, poly, scenery, text, white, type Art, type Brush } from './paint';
 
 const { sin, cos, abs, min } = Math;
@@ -156,8 +156,9 @@ export const battle = function (c: Brush, art: Art, s: Run, reduced: boolean) {
 	const heat = s.p.burn > 0;
 	c.save();
 	c.translate(s.shake * sin(t * 160), s.shake * sin(t * 123) * 0.56);
-	scenery(c, art, s.stage, s.camera, t);
-	c.translate(640 - s.camera, 0);
+	const offset = viewOffset(s);
+	scenery(c, art, s.stage, s.camera, offset.y, t);
+	c.translate(offset.x, offset.y);
 	for (const f of [s.p, ...s.foes]) ellipse(c, '#080712ac', f.x, floor + 3, 46, 6);
 	for (const d of s.drops) {
 		glow(c, gold, d.x, d.y, 19);

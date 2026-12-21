@@ -84,9 +84,6 @@ export const hud = function (c: Brush, art: Art, s: Run, device: Device) {
 	slant(c, ink, 1016, 22, 175, 66);
 	title(c, String(s.score).padStart(6, '0'), 1113, 42, 35, white, 'center');
 	text(c, s.kills + '  DEFEATED', 1106, 72, 18, gold, 'center');
-	const high = p.y < 245;
-	c.save();
-	if (high) c.translate(0, 442);
 	slant(c, ink, 539, 19, 190, 60);
 	title(c, s.boss ? 'GUARDIAN' : clock(s), 640, 40, 34, s.boss ? coral : white, 'center');
 	text(c, 'DISTRICT  0' + (s.stage + 1) + '  /  03', 635, 67, 18, gold, 'center');
@@ -95,14 +92,13 @@ export const hud = function (c: Brush, art: Art, s: Run, device: Device) {
 		text(c, district(s).title.toUpperCase(), 640, 97, 20, white, 'center');
 		meter(c, 470, 110, 334, 10, s.boss.hp / s.boss.max, coral);
 	}
-	c.restore();
 	if (s.hits >= 5) {
 		title(c, s.hits + ' HITS', 39, 162, 43, s.hits >= 25 ? gold : white);
 		meter(c, 35, 187, 98, 4, s.chain / 1.35, gold);
 	}
 	const notice = status(s, device);
 	if (notice) {
-		const top = high ? 581 : s.boss ? 139 : 98;
+		const top = s.boss ? 139 : 98;
 		slant(c, '#0a091ee0', 442, top, 389, 39);
 		title(c, notice, 640, top + 18, 25, warn || p.burn || s.clash ? gold : white, 'center', 365);
 		if (s.clash) meter(c, 477, top + 41, 326, 9, s.clash, cyan);

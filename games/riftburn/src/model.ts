@@ -4,7 +4,7 @@ import type { Kind } from './foes';
 export const dt = 1 / 60;
 export const floor = 604;
 export const stand = floor - 55;
-export const ceiling = 151;
+export const ceiling = stand - 1120;
 export const shieldRadius = 83;
 export const duration = 60;
 export const tau = Math.PI * 2;
@@ -248,6 +248,12 @@ export const radius = function (s: Run) {
 export const clamp = function (n: number, lo: number, hi: number) {
 	return Math.max(lo, Math.min(hi, n));
 };
+// Leave the bridge still through a single jump. Ease into following a longer
+// climb, keeping the fighter below the HUD even on a vertical dash.
+export const viewOffset = function (s: Run): Point {
+	const climb = Math.max(0, 400 - s.p.y);
+	return { x: 640 - s.camera, y: (climb * climb) / (climb + 140) };
+};
 export const distance = function (a: Point, b: Point) {
 	return Math.hypot(a.x - b.x, a.y - b.y);
 };
@@ -255,14 +261,23 @@ export const direction = function (from: Point, to: Point) {
 	const d = distance(from, to);
 	return d < 0.001 ? { x: 1, y: 0 } : { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
 };
+// Keep enemies above or below the playfield in range as fallback targets.
+// A visible threat should also win against an offscreen beam lock.
+export const targetScore = function (from: Point, f: Foe, lift: number) {
+	const d = distance(f, from);
+	if (d >= 740) return Infinity;
+	const y = f.y + lift;
+	return y < 80 || y > 640 ? d + 800 : d;
+};
 export const nearest = function (s: Run, from: Point, exclude?: Foe) {
 	let target: Foe | null = null;
-	let range = 740;
+	let best = Infinity;
+	const lift = viewOffset(s).y;
 	for (const f of s.foes) {
 		if (f.hp <= 0 || f === exclude) continue;
-		const d = distance(f, from);
-		if (d < range) {
-			range = d;
+		const score = targetScore(from, f, lift);
+		if (score < best) {
+			best = score;
 			target = f;
 		}
 	}

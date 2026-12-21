@@ -1,4 +1,4 @@
-import { direction, type Input, type Point, type Run } from './model';
+import { direction, viewOffset, type Input, type Point, type Run } from './model';
 
 export type Device = 'pad' | 'keys' | 'touch';
 export type Nav = 'next' | 'prev' | 'left' | 'right' | 'accept' | 'back' | 'pause';
@@ -294,9 +294,10 @@ export const controls = function (canvas: HTMLCanvasElement, host: Host, signal:
 		};
 		const dx = Number(down.has('KeyD') || down.has('ArrowRight')) - Number(down.has('KeyA') || down.has('ArrowLeft'));
 		const dy = Number(down.has('KeyS') || down.has('ArrowDown')) - Number(down.has('KeyW') || down.has('ArrowUp'));
+		const offset = viewOffset(s);
 		const input = {
 			...stick(dx || touchDir.x || padDir.x, dy || touchDir.y || padDir.y),
-			aim: pointer && down.has('beam') ? direction({ x: s.p.x - s.camera + 640, y: s.p.y - 19 }, pointer) : padAim,
+			aim: pointer && down.has('beam') ? direction({ x: s.p.x + offset.x, y: s.p.y + offset.y - 19 }, pointer) : padAim,
 			jump: edges.has('jump'),
 			fly: edges.has('fly'),
 			burn: edges.has('burn'),
