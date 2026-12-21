@@ -1,4 +1,4 @@
-import { aura, beam, clash, cometTrail, impact, shield } from './plasma';
+import { aura, beam, bolt, clash, dashTrail, enemyCharge, impact, shield, slash, type Plasma } from './plasma';
 import { afterimage, drawHero, type Pose } from './hero';
 import { drawFoe } from './foes';
 import { bossBeam } from './encounter';
@@ -9,18 +9,16 @@ import {
 	dashTrailTime,
 	distance,
 	floor,
-	output,
 	stand,
 	tau,
 	viewOffset,
 	type Foe,
 	type Run,
-	type Spark,
 } from './model';
-import { coral, cyan, ellipse, glow, gold, ink, line, poly, scenery, text, white, type Art, type Brush } from './paint';
+import { coral, ellipse, glow, gold, ink, line, poly, scenery, text, white, type Art, type Brush } from './paint';
 
 const { sin, cos, abs, min } = Math;
-const foe = function (c: Brush, s: Run, f: Foe, t: number, reduced: boolean) {
+const foe = function (c: Brush, fx: Plasma, s: Run, f: Foe, t: number, reduced: boolean) {
 	if (f.tell && !f.attack) {
 		const strong = bossBeam(f);
 		const reach = strong ? 1550 : f.kind === 'archer' ? 490 : 184;
@@ -33,10 +31,16 @@ const foe = function (c: Brush, s: Run, f: Foe, t: number, reduced: boolean) {
 		const normal = strong ? 29 : 9;
 		const warning = c.createLinearGradient(f.x - dy * normal, f.y + dx * normal, f.x + dy * normal, f.y - dx * normal);
 		warning.addColorStop(0, '#ff164600');
-		warning.addColorStop(0.5, '#ff1655aa');
+		warning.addColorStop(0.38, '#ff163d7d');
+		warning.addColorStop(0.5, '#ff1655ef');
+		warning.addColorStop(0.62, '#ff163d7d');
 		warning.addColorStop(1, '#ff164600');
 		line(c, warning, normal * 2, f.x, f.y, x, y);
-		line(c, '#fff6b9', strong ? 2.5 : 1.5, f.x, f.y, x, y);
+		const trace = c.createLinearGradient(f.x, f.y, x, y);
+		trace.addColorStop(0, '#ffe3b7');
+		trace.addColorStop(0.85, '#fff4cedd');
+		trace.addColorStop(1, '#ff846800');
+		line(c, trace, strong ? 2 : 1.5, f.x, f.y, x, y);
 		c.restore();
 		glow(c, '#ff0537', f.x, f.y, f.r * (1 + f.tell));
 	}
@@ -58,17 +62,13 @@ const foe = function (c: Brush, s: Run, f: Foe, t: number, reduced: boolean) {
 		const x = f.x + cos(tilt) * dx - sin(tilt) * dy;
 		const y = f.y + sin(tilt) * dx + cos(tilt) * dy;
 		const r = (f.boss ? 37 : 14) * f.tell;
-		glow(c, '#ff003d', x, y, r * 2.6);
-		glow(c, '#fff9eae0', x, y, r * 1.3);
-		ellipse(c, coral + 'bd', x, y, r + 6, r + 6, 2);
+		enemyCharge(c, fx, x, y, r);
 	}
 };
 
-const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
+const fighter = function (c: Brush, fx: Plasma, s: Run, t: number, reduced: boolean) {
 	const p = s.p;
-	const heat = p.burn > 0;
-	const paint = heat ? gold : cyan;
-	aura(c, s, reduced ? 0 : t);
+	aura(c, fx, s, reduced ? 0 : t);
 	let pose: Pose = 'idle';
 	let phase = (t * 0.87) % 1;
 	if (p.down || (s.state === 'lost' && p.y === stand && !p.fall)) {
@@ -109,38 +109,11 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 	c.translate(p.x + shake, p.y);
 	drawHero(c, p, pose, phase, t);
 	c.restore();
-	if (p.swing && p.turn === p.facing && phase > 0.2 && phase < 0.79) {
-		c.save();
-		c.translate(p.x, p.y);
-		c.scale(p.facing, p.step === 2 ? -1 : 1);
-		const end = (phase - 0.45) * (p.step === 3 ? 14 : 8) + (p.step === 2 ? 1.15 : 0.35);
-		c.globalAlpha = min(1, (0.79 - phase) * 5, (phase - 0.2) * 7);
-		for (const [scale, color] of [
-			[1, paint + 'bf'],
-			[0.95, white + 'df'],
-			[1.1, paint + '97'],
-		] as const) {
-			c.fillStyle = color;
-			const width = scale === 1 ? 3 + output(s) * 4 : 2;
-			const r = (p.step === 3 ? 105 : 83) * scale;
-			const arc = p.step === 3 ? 3.58 : 1.98;
-			c.beginPath();
-			for (const side of [1, -1]) {
-				for (let n = 0; n <= 24; n++) {
-					const u = side === 1 ? n / 24 : 1 - n / 24;
-					const a = end + 0.58 - u * arc;
-					const d = r + side * width * (1 - u) * sin(u * Math.PI);
-					c.lineTo(d * cos(a), d * sin(a) * 0.86);
-				}
-			}
-			c.fill();
-		}
-		c.restore();
-	}
+	if (p.swing && p.turn === p.facing && phase > 0.2 && phase < 0.79) slash(c, fx, s, phase);
 	if (p.shell) {
 		c.save();
 		c.globalAlpha = p.shell;
-		shield(c, s, t, reduced);
+		shield(c, fx, s, reduced ? 0 : t);
 		c.restore();
 	}
 	if (p.fall || p.down) return;
@@ -149,17 +122,23 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 		c.save();
 		c.translate(pos.x, pos.y);
 		if (!reduced) c.rotate(t * 16);
-		glow(c, gold, 0, 0, 33);
+		glow(c, '#ff8200ca', 0, 0, 42);
+		const blade = c.createRadialGradient(0, 0, 3, 0, 0, 30);
+		blade.addColorStop(0, gold);
+		blade.addColorStop(0.35, white);
+		blade.addColorStop(0.71, '#fff283');
+		blade.addColorStop(1, '#ff720053');
 		for (let j = 0; j < 3; j++) {
 			c.rotate(tau / 3);
-			poly(c, white, -5, 0, 3, -11, 27, -3, 11, 0, 0, 9);
+			poly(c, blade, -5, 0, 3, -11, 27, -3, 11, 0, 0, 9);
 		}
 		ellipse(c, ink, 0, 0, 6);
+		glow(c, gold, 0, 0, 5);
 		c.restore();
 	}
 };
 
-export const battle = function (c: Brush, art: Art, s: Run, reduced: boolean) {
+export const battle = function (c: Brush, art: Art, fx: Plasma, s: Run, reduced: boolean) {
 	const t = reduced ? 0 : s.elapsed;
 	const heat = s.p.burn > 0;
 	c.save();
@@ -169,42 +148,20 @@ export const battle = function (c: Brush, art: Art, s: Run, reduced: boolean) {
 	c.translate(offset.x, offset.y);
 	for (const f of [s.p, ...s.foes]) ellipse(c, '#080712ac', f.x, floor + 3, 46, 6);
 	for (const d of s.drops) {
-		glow(c, gold, d.x, d.y, 19);
-		poly(c, white, d.x - 6, d.y, d.x, d.y - 9, d.x + 6, d.y, d.x, d.y + 9);
+		glow(c, '#ffb526ce', d.x, d.y, 23);
+		poly(c, gold, d.x - 6, d.y, d.x, d.y - 9, d.x + 6, d.y, d.x, d.y + 9);
+		poly(c, white, d.x - 6, d.y, d.x, d.y - 9, d.x + 3, d.y, d.x, d.y + 6);
 	}
-	for (const f of s.foes) if (abs(f.x - s.camera) < 798) foe(c, s, f, reduced ? s.elapsed * 0.65 : t, reduced);
-	const streak: Spark[] = [];
-	for (const v of s.sparks)
-		if (v.kind === 'dash') {
-			if (v.cometEnd) streak.push(v);
-			c.globalAlpha = (dashTrailTime - v.t) * (v.cometEnd ? 0.9 : 2);
-			afterimage(c, v.x, v.y, v.size, v.dashY, v.phase);
-			c.globalAlpha = 1;
-			if (s.skills.flame) glow(c, '#ff6224', v.x, v.y, 51);
-		}
-	if (streak.length) cometTrail(c, streak, s.p.heat);
-	fighter(c, s, s.elapsed, reduced);
-	for (const b of s.shots) {
-		const color = b.enemy ? coral : b.heat ? gold : cyan;
-		const r = b.enemy ? 13 : 5 + min(8, b.power * 0.14);
-		const tail = c.createLinearGradient(b.x, b.y, b.x - b.vx * 0.08, b.y - b.vy * 0.08);
-		tail.addColorStop(0, color + 'd0');
-		tail.addColorStop(1, color + '00');
-		poly(
-			c,
-			tail,
-			b.x + b.vy * 0.012,
-			b.y - b.vx * 0.012,
-			b.x - b.vx * 0.08,
-			b.y - b.vy * 0.08,
-			b.x - b.vy * 0.012,
-			b.y + b.vx * 0.012,
-		);
-		glow(c, color, b.x, b.y, 3 * r);
-		if (b.enemy) ellipse(c, '#9e0927bc', b.x, b.y, r);
-		glow(c, white, b.x, b.y, r * 1.25);
-		ellipse(c, white, b.x, b.y, r * 0.38);
+	for (const f of s.foes) if (abs(f.x - s.camera) < 798) foe(c, fx, s, f, reduced ? s.elapsed * 0.65 : t, reduced);
+	for (const v of s.sparks) {
+		if (v.kind !== 'dash') continue;
+		c.globalAlpha = (dashTrailTime - v.t) * (v.cometEnd ? 0.9 : 2);
+		afterimage(c, v.x, v.y, v.size, v.dashY, v.phase);
+		c.globalAlpha = 1;
+		if (v.cometEnd || s.skills.flame) dashTrail(c, fx, v, s.p.heat, !!s.skills.flame);
 	}
+	fighter(c, fx, s, s.elapsed, reduced);
+	for (const b of s.shots) if (!b.enemy) bolt(c, fx, b);
 	for (const { ray, heat, life } of s.trails) {
 		c.save();
 		c.globalAlpha = life * 0.58;
@@ -221,8 +178,10 @@ export const battle = function (c: Brush, art: Art, s: Run, reduced: boolean) {
 	if (s.clash && enemy && hero) {
 		const x = (enemy.end.x + hero.end.x) / 2;
 		const y = (enemy.end.y + hero.end.y) / 2;
-		clash(c, { x, y }, t, heat);
+		clash(c, fx, { x, y }, t, heat);
 	}
-	for (const v of s.sparks) if (v.kind !== 'dash') impact(c, v, !!v.heat);
+	for (const v of s.sparks) if (v.kind !== 'dash') impact(c, fx, v);
+	// Enemy shots pass through beams and bursts, so keep them visible throughout.
+	for (const b of s.shots) if (b.enemy) bolt(c, fx, b);
 	c.restore();
 };
