@@ -9,6 +9,7 @@ import { controls, type Nav } from './input';
 import { menuItems, readProfile, record, save, show, type Screen, type View } from './menu';
 import { advance, createRun, dt, output, selectSkill } from './model';
 import { embers, imageSet } from './paint';
+import { loadPlasma } from './plasma';
 
 const start = async function (root: HTMLElement) {
 	const canvas = root.querySelector('canvas');
@@ -20,8 +21,9 @@ const start = async function (root: HTMLElement) {
 	const narrow = matchMedia('(max-aspect-ratio: 1/1)');
 	const hint = document.getElementById('sound');
 	if (!canvas || !c || !panel || !pause || !touch || !portrait || !hint) throw new Error('Missing arena');
-	const [art] = await Promise.all([
+	const [art, fx] = await Promise.all([
 		imageSet(),
+		loadPlasma(),
 		loadHero(),
 		loadFoes(),
 		document.fonts.load('700 25px Head'),
@@ -251,7 +253,7 @@ const start = async function (root: HTMLElement) {
 			c.drawImage(art.cover, 0, 0, 1280, 720);
 			if (!profile.reduced) embers(c, now / 1000, 1.4, '#ffb249');
 		} else {
-			battle(c, art, s, profile.reduced);
+			battle(c, art, fx, s, profile.reduced);
 			if (playing() && portrait.hidden) hud(c, art, s, v.device);
 			else if (!portrait.hidden) compactHud(portrait, s);
 			if (fade > 0) {
@@ -267,6 +269,7 @@ const start = async function (root: HTMLElement) {
 	return function () {
 		life.abort();
 		cancelAnimationFrame(raf);
+		fx.aura.close();
 		audio.dispose();
 	};
 };
