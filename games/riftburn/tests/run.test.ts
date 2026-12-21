@@ -8,12 +8,14 @@ import {
 	createRun,
 	distance,
 	dt,
+	duration,
 	nearest,
 	need,
 	neutral,
 	output,
 	selectSkill,
 	stand,
+	viewOffset,
 	type Input,
 	type Run,
 } from '../src/model';
@@ -48,6 +50,23 @@ describe('movement and power', function () {
 		frames(s, 8);
 		expect(s.p.x).toBeLessThan(x - 150);
 		expect(s.p.energy).toBeLessThan(70);
+	});
+	test('an upward dash carries flight past a screen height and a power break returns to the bridge', function () {
+		const s = empty();
+		frames(s, 1, { fly: true, y: -1 });
+		frames(s, 54, { y: -1 });
+		frames(s, 1, { dash: true, y: -1 });
+		frames(s, 46, { y: -1 });
+		expect(stand - s.p.y).toBeGreaterThan(720);
+		frames(s, 80, { y: -1 });
+		expect(s.p.y).toBe(ceiling);
+		expect(s.p.y + viewOffset(s).y).toBeGreaterThan(245);
+		expect(s.p.y + viewOffset(s).y).toBeLessThan(stand);
+		s.p.energy = 0.01;
+		frames(s, 120);
+		expect(s.p.y).toBe(stand);
+		expect(viewOffset(s).y).toBe(0);
+		expect(s.p.life).toBe(88);
 	});
 	test('running dry arcs upward and only takes damage once, at ground impact', function () {
 		for (const y of [stand, 300]) {
@@ -106,6 +125,44 @@ describe('movement and power', function () {
 });
 
 describe('combat', function () {
+	test('a beam switches from a closer ground target to a visible flyer as the bridge scrolls away', function () {
+		const s = empty();
+		s.p.flight = true;
+		s.p.y = 310;
+		s.p.volley = 5;
+		const brute = spawn(s, 'brute', 0);
+		const ray = spawn(s, 'ray', 460);
+		ray.y = 340;
+		brute.stun = ray.stun = 2;
+		frames(s, 5, { beam: true });
+		expect(s.p.aimId).toBe(brute.id);
+		frames(s, 45, { y: -1, beam: true });
+		expect(distance(s.p, brute)).toBeLessThan(distance(s.p, ray));
+		expect(s.p.aimId).toBe(ray.id);
+		expect(ray.hp).toBeLessThan(ray.max);
+	});
+	test('a guardian can engage and clash with a fighter hovering at the ceiling', function () {
+		const s = empty();
+		s.p.flight = true;
+		s.p.y = ceiling;
+		s.time = duration;
+		frames(s, 155);
+		frames(s, 90, { beam: true });
+		expect(s.clash).toBeGreaterThan(0);
+	});
+	test('a packed bridge cannot stop airborne waves after takeoff', function () {
+		const s = createRun(4);
+		for (let n = 0; n < 48; n++) spawn(s, 'hound', (n - 24) * 25);
+		s.p.flight = true;
+		s.p.y = ceiling;
+		frames(s, 1);
+		expect(s.foes.length).toBeLessThanOrEqual(48);
+		const flyer = s.foes.find(function (f) {
+			return f.kind === 'ray';
+		});
+		expect(flyer).toBeDefined();
+		expect(s.kills).toBe(0);
+	});
 	test('a connected swing freezes the world once even on a crowd, a miss does not', function () {
 		const s = empty();
 		const a = spawn(s, 'brute', 79);
