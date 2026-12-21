@@ -83,6 +83,7 @@ const icons: Record<Skill, string> = {
 	core: 'M29 0L6 27 21 26 16 48 42 15 26 19Z',
 	guard: 'M24 2L43 9V24Q42 37 24 47Q6 37 5 24V9ZM24 9V39Q35 32 36 23V14Z',
 	flame: 'M23 1Q38 13 32 23L42 16Q48 39 24 46Q1 43 6 19L15 25Q12 13 23 1',
+	comet: 'M0 36L23 10A15 15 0 1 1 40 34L14 48 25 35 3 44 19 25ZM24 19A9 9 0 1 0 42 19 9 9 0 1 0 24 19',
 	leech: 'M24 1Q59 42 24 47Q-10 42 24 1ZM13 26Q8 38 25 40Q14 37 13 26Z',
 	storm: 'M24 15L34 24 24 33 14 24ZM8 5L14 8Q0 24 14 40L8 43Q-8 24 8 5ZM40 5L34 8Q48 24 34 40L40 43Q56 24 40 5Z',
 	heart: 'M24 12C8 -8 -10 14 10 31L24 44 38 31C58 14 40 -8 24 12',
@@ -109,7 +110,7 @@ const guide = function (d: Device) {
 			</div>
 		</div>
 		<p class="note">
-			Bolts fire automatically.
+			Dash upward past 45° to fly. Bolts fire automatically.
 			${d === 'touch'
 				? 'Beams lock onto targets. Turn sideways for a wider view.'
 				: d === 'pad'

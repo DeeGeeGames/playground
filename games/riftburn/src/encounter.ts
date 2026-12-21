@@ -3,12 +3,14 @@ import {
 	ceiling,
 	clamp,
 	cue,
+	dashTrailTime,
 	direction,
 	distance,
 	district,
 	dt,
 	duration,
 	floor,
+	inRay,
 	stand,
 	shieldRadius,
 	nearest,
@@ -275,12 +277,6 @@ const shots = function (s: Run) {
 	});
 };
 
-export const inRay = function (origin: Point, axis: Point, reach: number, target: Point, radius: number) {
-	const dx = target.x - origin.x;
-	const dy = target.y - origin.y;
-	const along = clamp(dx * axis.x + dy * axis.y, 0, reach);
-	return Math.hypot(dx - along * axis.x, dy - along * axis.y) <= radius;
-};
 const along = function (a: Point, axis: Point, d: number) {
 	return { x: a.x + axis.x * d, y: a.y + axis.y * d };
 };
@@ -421,7 +417,7 @@ export const tick = function (s: Run, i: Input) {
 	if (!s.chain) s.hits = 0;
 	s.sparks = s.sparks.filter(function (v) {
 		v.t += dt;
-		return v.t < (v.kind === 'dash' ? 0.14 : v.kind === 'heal' ? 0.85 : 0.4);
+		return v.t < (v.kind === 'dash' ? dashTrailTime : v.kind === 'heal' ? 0.85 : 0.4);
 	});
 	waves(s);
 	player(s, i);
@@ -462,7 +458,8 @@ export const settle = function (s: Run, delta: number) {
 			cue(s, 'crash');
 		}
 	}
-	p.vx = p.beam = p.charge = p.burn = p.swing = p.dash = p.shield = 0;
+	delete p.dash;
+	p.vx = p.beam = p.charge = p.burn = p.swing = p.shield = 0;
 	s.shake = Math.max(0, s.shake - 36 * delta);
 	s.clash = 0;
 	const previous = s.rays;
@@ -472,7 +469,7 @@ export const settle = function (s: Run, delta: number) {
 	s.shots = [];
 	s.sparks = s.sparks.filter(function (v) {
 		v.t += delta;
-		return v.t < (v.kind === 'dash' ? 0.14 : 0.4);
+		return v.t < (v.kind === 'dash' ? dashTrailTime : 0.4);
 	});
 	for (const f of s.foes) f.hurt = Math.max(0, f.hurt - delta);
 };

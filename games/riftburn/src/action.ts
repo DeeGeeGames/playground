@@ -1,9 +1,22 @@
-import { aura, beam, clash, impact, shield } from './plasma';
+import { aura, beam, clash, cometTrail, impact, shield } from './plasma';
 import { afterimage, drawHero, type Pose } from './hero';
 import { drawFoe } from './foes';
 import { bossBeam } from './encounter';
 import { disc, swingTime } from './fight';
-import { clamp, distance, floor, output, stand, tau, viewOffset, type Foe, type Run } from './model';
+import {
+	clamp,
+	dashFrames,
+	dashTrailTime,
+	distance,
+	floor,
+	output,
+	stand,
+	tau,
+	viewOffset,
+	type Foe,
+	type Run,
+	type Spark,
+} from './model';
 import { coral, cyan, ellipse, glow, gold, ink, line, poly, scenery, text, white, type Art, type Brush } from './paint';
 
 const { sin, cos, abs, min } = Math;
@@ -55,12 +68,7 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 	const p = s.p;
 	const heat = p.burn > 0;
 	const paint = heat ? gold : cyan;
-	if (p.flare || p.heat) {
-		c.save();
-		c.globalAlpha = Math.max(p.flare, p.heat);
-		aura(c, s, reduced ? 0 : t);
-		c.restore();
-	}
+	aura(c, s, reduced ? 0 : t);
 	let pose: Pose = 'idle';
 	let phase = (t * 0.87) % 1;
 	if (p.down || (s.state === 'lost' && p.y === stand && !p.fall)) {
@@ -70,8 +78,8 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 		pose = p.vy < -126 ? 'hurt' : 'fall';
 		phase = p.vy < -126 ? (p.vy + 405) / 279 : min(1, (p.vy + 126) / 620);
 	} else if (p.dash) {
-		pose = 'dash';
-		phase = 1 - p.dash / 0.155;
+		pose = p.dash.frame < 0 ? 'windup' : 'dash';
+		phase = p.dash.frame / (dashFrames - 1);
 	} else if (p.swing) {
 		pose = p.step === 3 ? 'spin' : p.step === 2 ? 'kick' : 'jab';
 		phase = 1 - p.swing / swingTime(p.step);
@@ -96,7 +104,7 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 		phase = p.stride % 1;
 	}
 	c.save();
-	if (p.inv && !reduced && !p.down && sin(t * 39) > 0.3) c.globalAlpha = 0.63;
+	if (p.inv && !p.dash?.cometHits && !reduced && !p.down && sin(t * 39) > 0.3) c.globalAlpha = 0.63;
 	const shake = !reduced && p.swing && s.freeze ? 3.4 * sin(s.freeze * 136) : 0;
 	c.translate(p.x + shake, p.y);
 	drawHero(c, p, pose, phase, t);
@@ -165,13 +173,16 @@ export const battle = function (c: Brush, art: Art, s: Run, reduced: boolean) {
 		poly(c, white, d.x - 6, d.y, d.x, d.y - 9, d.x + 6, d.y, d.x, d.y + 9);
 	}
 	for (const f of s.foes) if (abs(f.x - s.camera) < 798) foe(c, s, f, reduced ? s.elapsed * 0.65 : t, reduced);
+	const streak: Spark[] = [];
 	for (const v of s.sparks)
 		if (v.kind === 'dash') {
-			c.globalAlpha = (0.14 - v.t) * 2;
+			if (v.cometEnd) streak.push(v);
+			c.globalAlpha = (dashTrailTime - v.t) * (v.cometEnd ? 0.9 : 2);
 			afterimage(c, v.x, v.y, v.size, v.dashY, v.phase);
 			c.globalAlpha = 1;
 			if (s.skills.flame) glow(c, '#ff6224', v.x, v.y, 51);
 		}
+	if (streak.length) cometTrail(c, streak, s.p.heat);
 	fighter(c, s, s.elapsed, reduced);
 	for (const b of s.shots) {
 		const color = b.enemy ? coral : b.heat ? gold : cyan;

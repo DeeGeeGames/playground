@@ -3,15 +3,19 @@ import {
 	clamp,
 	cost,
 	cue,
+	dashFrames,
 	direction,
 	distance,
 	dt,
+	inRay,
 	nearest,
 	output,
 	radius,
 	spark,
 	stand,
 	tau,
+	windupFrames,
+	type Dash,
 	type Foe,
 	type Input,
 	type Point,
@@ -49,7 +53,7 @@ const heal = function (s: Run, value: number) {
 };
 export const injure = function (s: Run, at: Point, amount: number) {
 	const p = s.p;
-	if (p.inv > 0 || p.dash > 0 || p.fall || p.down || p.shield) return;
+	if (p.inv > 0 || p.dash || p.fall || p.down || p.shield) return;
 	p.inv = 0.87;
 	p.hurt = 0.16;
 	p.life = Math.max(0, p.life - Math.round(amount * (s.hard ? 1.35 : 1)));
@@ -67,7 +71,8 @@ const spend = function (s: Run, amount: number) {
 	if (p.energy > 0 || !p.powered) return;
 	p.fall = true;
 	p.powered = p.flight = false;
-	p.swing = p.shield = p.beam = p.dash = p.burn = p.charge = p.queue = 0;
+	delete p.dash;
+	p.swing = p.shield = p.beam = p.burn = p.charge = p.queue = 0;
 	p.vy = -405;
 	p.vx = -p.facing * 255;
 	s.shake = 8;
@@ -97,6 +102,38 @@ const crash = function (s: Run) {
 	cue(s, 'crash');
 };
 
+const dashThrough = function (s: Run, dash: Dash, end: Point) {
+	const p = s.p;
+	const hits = p.x === end.x && p.y === end.y ? null : dash.cometHits;
+	if (p.turn === p.facing) {
+		s.sparks.push({
+			kind: 'dash',
+			x: p.x,
+			y: p.y,
+			size: p.facing,
+			dashY: dash.direction.y,
+			phase: dash.frame / (dashFrames - 1),
+			...(hits ? { cometEnd: end } : {}),
+			t: 0,
+			seed: 0,
+		});
+	}
+	if (s.skills.flame) {
+		for (const f of s.foes) if (distance(p, f) < f.r + 68 && !f.hurt) damage(s, f, 40 * output(s), 440);
+	}
+	// A direct strike can land even if a bolt or Afterimage just hit this foe.
+	if (!hits) return;
+	const axis = direction(p, end);
+	const length = distance(p, end);
+	for (const f of s.foes) {
+		if (f.hp <= 0 || hits.has(f.id) || !inRay(p, axis, length, f, f.r + 38)) continue;
+		hits.add(f.id);
+		damage(s, f, 36 * output(s), 520);
+		cue(s, 'hit');
+		s.shake = Math.max(s.shake, 4);
+	}
+};
+
 const move = function (s: Run, i: Input) {
 	const p = s.p;
 	if (i.fly && p.powered && !p.dash) {
@@ -115,32 +152,25 @@ const move = function (s: Run, i: Input) {
 	if (i.dash && !p.dodge && p.powered) {
 		const d = i.x || i.y ? direction({ x: 0, y: 0 }, i) : { x: p.facing, y: 0 };
 		p.facing = Math.sign(d.x) || p.facing;
-		p.vx = d.x * 1280;
-		p.vy = d.y * 1280;
-		p.dashY = d.y;
-		p.dash = 0.155;
+		const delay = s.skills.comet ? windupFrames : 0;
+		p.dash = { direction: d, frame: -delay, cometHits: s.skills.comet ? new Set<number>() : null };
 		p.dodge = 0.54;
 		p.swing = 0;
-		p.inv = Math.max(0.24, p.inv);
-		cue(s, 'dash');
+		p.inv = Math.max(0.24 + delay * dt, p.inv);
 		spend(s, 7);
 		if (p.fall) return;
 	}
 	if (p.dash) {
-		if (p.turn === p.facing) {
-			s.sparks.push({
-				kind: 'dash',
-				x: p.x,
-				y: p.y,
-				size: p.facing,
-				dashY: p.dashY,
-				phase: 1 - p.dash / 0.155,
-				t: 0,
-				seed: 0,
-			});
+		if (p.dash.frame < 0) {
+			p.vx = p.vy = 0;
+			return;
 		}
-		if (s.skills.flame) {
-			for (const f of s.foes) if (distance(p, f) < f.r + 68 && !f.hurt) damage(s, f, 40 * output(s), 440);
+		if (p.dash.frame === 0) {
+			const d = p.dash.direction;
+			p.vx = d.x * 1280;
+			p.vy = d.y * 1280;
+			if (-d.y > Math.abs(d.x)) p.flight = true;
+			cue(s, 'dash');
 		}
 	} else {
 		const drag = p.y === stand && !p.flight ? 13 : 6;
@@ -155,8 +185,10 @@ const move = function (s: Run, i: Input) {
 		} else p.vy += (p.beam || p.swing || p.charge ? 540 : 1580) * dt;
 	}
 	if (i.x && !p.swing && !p.dash && !p.beam) p.facing = Math.sign(i.x);
-	p.x += p.vx * dt;
-	p.y = clamp(p.y + p.vy * dt, ceiling, stand);
+	const end = { x: p.x + p.vx * dt, y: clamp(p.y + p.vy * dt, ceiling, stand) };
+	if (p.dash) dashThrough(s, p.dash, end);
+	p.x = end.x;
+	p.y = end.y;
 	p.stride += (Math.abs(p.vx) * dt) / 165;
 	if (p.y === ceiling) p.vy = Math.max(0, p.vy);
 	if (p.y === stand) {
@@ -250,7 +282,10 @@ export const player = function (s: Run, i: Input) {
 	p.inv = Math.max(0, p.inv - dt);
 	p.hurt = Math.max(0, p.hurt - dt);
 	p.dodge = Math.max(0, p.dodge - dt);
-	p.dash = Math.max(0, p.dash - dt);
+	if (p.dash) {
+		p.dash.frame++;
+		if (p.dash.frame >= dashFrames) delete p.dash;
+	}
 	p.combo = Math.max(0, p.combo - dt);
 	p.burn = Math.max(0, p.burn - dt);
 	if (p.fall || p.down) return crash(s);
