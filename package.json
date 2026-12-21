@@ -20,6 +20,7 @@
 		"howler": "2.2.4",
 		"lit-html": "3.3.3",
 		"pixi.js": "8.23.0",
+		"planck": "1.5.1",
 		"three": "0.187.0"
 	},
 	"devDependencies": {

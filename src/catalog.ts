@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Eggs & Anvils',
+		thumbnail: './games/eggs-anvils/cover.webp',
+		thumbnailAlt: 'Three startled eggs, a hammer and an anvil tumble out of a shipping carton.',
+		href: './games/eggs-anvils/',
+		description: 'Pack six eggs with a hammer. Cut cardboard, cushion fragile orders and watch the ride. Turn your cheapest designs into a shipping business.',
+		controls: 'Keyboard + Mouse · Gamepad · Touch',
+		category: 'Physics puzzle & management',
+		status: 'Full game',
+	},
+	{
 		title: 'Sundown Run',
 		thumbnail: './games/sundown/cover.webp',
 		thumbnailAlt: 'A twin-drive corvette approaches Copperhead above a ringed red world at sundown.',
