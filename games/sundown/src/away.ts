@@ -57,7 +57,7 @@ export type Deck = {
 	survivor?: Pawn;
 };
 type Command = 'switch' | 'track' | 'brace' | 'rise' | 'sink';
-type MissionOptions = { siteId: number; gear: number; seed: number };
+type MissionOptions = { siteId: number; gear: number; seed: number; choice?: number };
 const start = { x: 0, z: 530 };
 const distance = function (a: Spot, b: Spot) {
 	return Math.hypot(a.x - b.x, a.z - b.z);
@@ -114,7 +114,7 @@ export const createAway = function (
 ) {
 	const danger = clamp(difficulty, 1, 4);
 	const siteId = options?.siteId ?? danger + (kind === 'planet' ? 4 : 7);
-	const story = dispatchSite(kind, siteId);
+	const story = dispatchSite(kind, siteId, options?.choice);
 	const seed = (options?.seed ?? 0) + siteId * 13;
 	const gear = gearOptions[options?.gear ?? 0] ?? gearOptions[0];
 	const squad = team.map((member, i) =>
@@ -645,7 +645,7 @@ export const createAway = function (
 		const guard = main && blocked(main);
 		const progress = deck.final && !secured && story.work === 'sweep' ? ' · ' + (2 - deck.points.length) + '/2' : '';
 		let objective = (main?.label ?? 'Entering ' + story.rooms[1]) + progress;
-		if (main?.relay) objective = 'Prison uplink · ' + Math.floor(main.progress * 100) + '%';
+		if (main?.relay) objective = (deck.field === 'bells' ? 'On air · ' : 'Prison uplink · ') + Math.floor(main.progress * 100) + '%';
 		if (guard) objective = 'Clear hostiles · ' + count;
 		if (result) objective = result === 'won' ? 'Secured' : 'Squad down';
 		const activity = near && !result && !transfer && !near.relay && !blocked(near) ? near : undefined;

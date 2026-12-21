@@ -208,7 +208,9 @@ export const tickSystems = function (w: World, s: Ship, dt: number) {
 		sys.surge = Math.max(0, sys.surge - dt);
 	} else {
 		const cool = s === w.player ? 5.4 - w.power[0] * 0.75 + (staffed(w, 2) ? 0.5 : 0) : 3;
-		heat(w, s, -dt * cool * (s.hull === 0 ? 1.2 : 1) * (0.5 + 0.5 * integrity(s, 3)));
+		const cold = s === w.player && w.story.sector === 'Frostline' && s.y < -120;
+		const sun = s === w.player && w.story.sector === 'Cinder Crown' && s.y > 120;
+		heat(w, s, -dt * (cold ? 3 : sun ? 0.2 : 1) * cool * (s.hull === 0 ? 1.2 : 1) * (0.5 + 0.5 * integrity(s, 3)));
 	}
 	if (sys.repair >= 0) return;
 	const regen =
@@ -217,6 +219,7 @@ export const tickSystems = function (w: World, s: Ship, dt: number) {
 			: s.target < 0
 				? 0.9
 				: 0.12 * s.hull;
-	const gain = dt * regen * shieldFactor(s);
+	const solar = s === w.player && w.story.sector === 'Cinder Crown' && s.y > 120;
+	const gain = dt * regen * shieldFactor(s) * (solar ? 3 : 1);
 	for (const [i, hp] of s.shields.entries()) s.shields[i] = Math.min(s.cap, hp + gain);
 };

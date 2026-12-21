@@ -1,3 +1,5 @@
+import { locked, sectorOf } from './sectors';
+import { selectSector } from './travel';
 import { readStory } from './story';
 import { readSystems } from './systems';
 import { activeFavor, manifestTons, readLife } from './livelihood';
@@ -86,7 +88,7 @@ const validCaptain = function (v: unknown, w: World): v is Captain {
 		w.sites[port]?.kind === 'port' &&
 		ids(visits, w.sites.length - 1) &&
 		ids(defeated, w.serial - 1) &&
-		defeated.every(id => id >= 200 || (id >= 100 && id <= flagship)) &&
+		defeated.every(id => id >= 200 || (id >= 100 && id <= 116)) &&
 		typeof freed === 'boolean' &&
 		(!freed || defeated.includes(flagship))
 	);
@@ -267,15 +269,17 @@ export const restore = function (v: unknown): World | undefined {
 			crew: captain['crew'].map(c => (object(c) ? { ...c, loyalty: 65, perk: 0 } : c)),
 		};
 		w.story.training = 255;
-		w.story.known = w.sites.filter(s => s.kind !== 'cache').map(s => s.id);
+		w.story.known = w.localSites.filter(s => s.kind !== 'cache').map(s => s.id);
 	}
 	w.time = time;
 	w.serial = serial;
 	w.reinforcement = reinforcement;
 	if (!validCaptain(captain, w) || !integer(hull, hulls.length - 1) || !integer(weapon) || !captain.fitted.includes(weapon))
 		return;
-	w.captain = captain;
-	const life = captain.life;
+	const life = readLife(captain.life);
+	if (!life || sectorOf(captain.port) !== w.story.sector) return;
+	w.captain = { ...captain, life };
+	if (locked(w, w.story.sector)) return;
 	if (!captain.crew.some(h => h.id === life.officer)) return;
 	if (
 		life.sponsor >= 0 &&
@@ -313,7 +317,8 @@ export const restore = function (v: unknown): World | undefined {
 
 	// Retain the identity of every active mark, including replacement gangs.
 	// A missing ship must never leave a signed bounty pointing at empty space.
-	if (!list(traffic) || traffic.length > w.ships.length + 1) return;
+	const fleet = [...w.ships, ...w.parked];
+	if (!list(traffic) || traffic.length > fleet.length + 1) return;
 	const survivors = new Map<number, Ship>();
 	const fallen = new Set(captain.defeated);
 	for (const row of traffic) {
@@ -321,17 +326,24 @@ export const restore = function (v: unknown): World | undefined {
 		const id = row['id'];
 		if (!integer(id, serial - 1) || survivors.has(id) || fallen.has(id)) return;
 		const star = id === w.story.warrant;
-		const ship = star ? starMark(w, id) : id >= 200 ? raider(id % 10, id) : w.ships.find(s => s.id === id);
+		const ship = star ? starMark(w, id) : id >= 200 ? raider(id % 10, id) : fleet.find(s => s.id === id);
 		if (!ship || !restoreShip(ship, row, w)) return;
+		if (ship.faction === 'trader' && sectorOf(ship.route) !== sectorOf(id)) return;
 		if (id >= 200 && !star) ship.name += ' gang';
 		survivors.set(id, ship);
 	}
-	if (w.ships.some(s => !fallen.has(s.id) && !survivors.has(s.id))) return;
+	// Pre-sector snapshots have no outer traffic. Seed only those new ships.
+	if (!object(v['story']) || !('sector' in v['story'])) {
+		for (const ship of w.parked) survivors.set(ship.id, ship);
+	}
+	if (fleet.some(s => !fallen.has(s.id) && !survivors.has(s.id))) return;
 	if (w.story.warrant && !survivors.has(w.story.warrant)) return;
 	w.ships = [...survivors.values()];
+	w.parked = [];
+	selectSector(w, w.story.sector);
 	const j = captain.contract;
 	if (j) {
-		if (j.tons > capacity(w)) return;
+		if (j.tons > capacity(w) || locked(w, sectorOf(j.target))) return;
 		if (j.type === 'bounty') {
 			if (survivors.get(j.target)?.faction !== 'raider') return;
 		} else {
@@ -339,7 +351,7 @@ export const restore = function (v: unknown): World | undefined {
 			if (w.sites[j.target]?.kind !== kind) return;
 		}
 	}
-	w.nav = heading(w, nav) ? nav : (j?.target ?? captain.port);
+	w.nav = heading(w, nav) && sectorOf(nav) === w.story.sector ? nav : captain.port;
 	return w;
 };
 
@@ -371,7 +383,7 @@ export const snapshot = function (w: World) {
 		weapon,
 		reload,
 		player: state(player),
-		traffic: w.ships.map(state),
+		traffic: [...w.ships, ...w.parked].map(state),
 		taken: w.sites.filter(s => s.kind === 'cache' && s.taken).map(s => s.id),
 	};
 };

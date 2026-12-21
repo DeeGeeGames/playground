@@ -1,17 +1,18 @@
+import { marketPorts, locked, sectorOf } from './sectors';
 import type { Choice, Counter } from './dock-state';
 import { dollars } from './frontier';
 import { freeHold, payArrears, payroll, portFaction, wares, watchLength, watchRations } from './livelihood';
 import { clamp, distance, type World } from './model';
 import { factions } from './story';
 
-const specialties = ['Supply depot', 'Fuel −40%', 'Guns −15%', 'Repairs −25%', 'Free clinic'];
+const specialties = ['Supply depot', 'Fuel −40%', 'Guns −15%', 'Repairs −25%', 'Free clinic', 'Ice cutters', 'Seed buyers', 'Ice buyers', 'Copper smelter'];
 const lane = function (good: number, port: number) {
-	return good * wares[0].prices.length + port;
+	return good * wares[0].prices.length + marketPorts.indexOf(port);
 };
 // A signed quantity is a load (+) or a sale (−). Walk each marginal price
 // so a bulk order costs exactly the same as that many single-ton orders.
 const quote = function (w: World, port: number, good: number, quantity: number, budget = Infinity) {
-	const base = wares[good]?.prices[port] ?? 0;
+	const base = wares[good]?.prices[marketPorts.indexOf(port)] ?? 0;
 	const phase = lane(good, port) * 4.1 + (w.story.seed % 43) + w.time / 52;
 	const price = base * (1 + Math.sin(phase) * 0.15);
 	const standing = w.story.reputation[portFaction(port)];
@@ -21,7 +22,8 @@ const quote = function (w: World, port: number, good: number, quantity: number, 
 	let total = 0;
 	let tons = 0;
 	while (tons < Math.abs(quantity)) {
-		const next = Math.round(price + pressure * 0.9) + dir * spread;
+		// Even a depressed ice market must pay the seller on every ton.
+		const next = Math.max(1, Math.round(price + pressure * 0.9) + dir * spread);
 		if (total + next > budget) break;
 		total += next;
 		pressure = clamp(pressure + dir, -10, 10);
@@ -72,14 +74,15 @@ const trade = function (counter: Counter, good: number): Choice[] {
 		exchange(-1, false),
 		exchange(-1, true),
 		...w.sites
-			.filter(site => site.kind === 'port' && site.id !== c.port)
+			.filter(site => site.kind === 'port' && site.id !== c.port && !locked(w, sectorOf(site.id)))
 			.map(site => {
 				const sale = quote(w, site.id, good, -(aboard || 1)).total;
 				const km = (distance(w.player, site) / 1000).toFixed(1);
+				const sector = sectorOf(site.id);
 				return {
 					title: 'Fly to ' + site.name,
 					value: dollars(sale) + '/' + (aboard || 1) + 't',
-					detail: km + ' km · ' + name + ' bid now. Prices move during flight. Launch and set course.',
+					detail: (w.story.sector === sector ? km + ' km' : 'Jump to ' + sector) + ' · ' + name + ' bid now. Prices move during flight. Launch and set course.',
 					run: () => fly(site.id),
 				};
 			}),
@@ -112,7 +115,7 @@ export const market = function (counter: Counter): Choice[] {
 				' ' +
 				w.story.reputation[faction] +
 				' · ' +
-				specialties[port],
+				specialties[marketPorts.indexOf(port)],
 			run() {
 				if (!service) return notify('Ready for the trail');
 				buy(service, 'Tanks and lockers full', function () {
@@ -173,8 +176,9 @@ export const market = function (counter: Counter): Choice[] {
 		...wares.map(function (ware, i) {
 			const localAsk = quote(w, port, i, 1).total;
 			const localBid = quote(w, port, i, -1).total;
-			const best = ware.prices
-				.map((_, id) => ({ id, bid: quote(w, id, i, -1).total }))
+			const best = marketPorts
+				.filter(id => !locked(w, sectorOf(id)))
+				.map(id => ({ id, bid: quote(w, id, i, -1).total }))
 				.sort((a, b) => b.bid - a.bid)[0];
 			const tip =
 				best && best.id !== port ? 'Best bid ' + w.sites[best.id]?.name + ' ' + dollars(best.bid) : 'Best bid here';

@@ -1,3 +1,4 @@
+import { bands } from './sectors';
 import { html, svg } from 'lit-html';
 import { objective } from './story';
 import { systemNames } from './systems';
@@ -12,7 +13,7 @@ export const key = function (d: Device, pad: string, keyboard: string) {
 	return d === 'touch' ? '' : html`<kbd>${d === 'pad' ? pad : keyboard}</kbd>`;
 };
 export const localSite = function (w: World) {
-	return w.sites.find(d => d.kind !== 'cache' && (!w.pilot || w.nav === d.id) && near(w, d));
+	return w.localSites.find(d => d.kind !== 'cache' && (!w.pilot || w.nav === d.id) && near(w, d));
 };
 const dial = function (w: World, v: View) {
 	const p = w.player;
@@ -26,7 +27,7 @@ const dial = function (w: World, v: View) {
 		<path d="M0 -55V55M-55 0H55" stroke="#e9f3f938" stroke-dasharray="2 3"/>
 		${w.pulse ? svg`<circle r=${(6 - w.pulse) * 9} fill="none" stroke="#68ffff" stroke-width="1.3"/>` : ''}
 		<circle r="28" stroke="#e9f3f93b" fill="none"/>
-		${[...w.sites, ...w.ships].map(function (s) {
+		${[...w.localSites, ...w.ships].map(function (s) {
 			const r = distance(p, s),
 				dest = w.nav === s.id;
 			if (!dest && (r > (w.pulse ? 5400 : 2500) || ('taken' in s && s.taken))) return;
@@ -53,7 +54,7 @@ const marker = function (w: World, view: View, s: Ship | Site, act: () => void) 
 	const r = distance(w.player, s);
 	const main = s.id === w.nav;
 	const small = innerHeight < 481 || innerWidth < 500;
-	const edge = !mark.visible || mark.x < 0.08 || mark.x > 0.92 || mark.y < (small ? 0.39 : 0.26) || mark.y > 0.72;
+	const edge = !mark.visible || mark.x < 0.08 || mark.x > 0.92 || mark.y < (small ? 0.41 : 0.32) || mark.y > 0.72;
 	if (edge && !main && (!hostile || r > 1500)) return;
 	const height = s.y - w.player.y;
 	const vertical =
@@ -71,7 +72,7 @@ const marker = function (w: World, view: View, s: Ship | Site, act: () => void) 
 // A manual detour never forfeits a contract. Steering takes over from auto helm.
 export const sightedSite = function (w: World, view: View) {
 	if (w.pilot || w.pinned || w.quiet < 5 || localSite(w)) return;
-	return w.sites
+	return w.localSites
 		.filter(function (s) {
 			if (s.kind === 'cache' || distance(w.player, s) > 5800) return false;
 			const q = view.project(s);
@@ -200,12 +201,13 @@ export const helmHud = function (
 					: ''
 		}
 		${s && !paused ? marker(w, view, s, target) : ''}
-		${!paused && !view.tracking() && (!signal || signal.id === w.nav) && w.quiet > 5 && innerWidth > 490 ? w.sites.filter(v => v.kind === 'cache' && !v.taken && v.id !== w.nav && distance(v, p) < 850).map(v => marker(w, view, v, () => setCourse(v.id))) : ''}
+		${!paused && !view.tracking() && (!signal || signal.id === w.nav) && w.quiet > 5 && innerWidth > 490 ? w.localSites.filter(v => v.kind === 'cache' && !v.taken && v.id !== w.nav && distance(v, p) < 850).map(v => marker(w, view, v, () => setCourse(v.id))) : ''}
 		<div class="mast">
 			<div class="place"><small>${dollars(c.cash)} &nbsp; / &nbsp; ${Math.ceil(c.life.fuel) + '% fuel' + (innerWidth >= 730 ? ' · ' + c.life.supplies + ' stores' : '')}</small>
 				<strong>${c.contract ? (c.contract.deadline ? (c.contract.deadline > w.time ? Math.ceil(c.contract.deadline - w.time) + 's ×2 · ' : 'Base · ') : '') + caption(w, c.contract) : (local?.name ?? (w.pilot ? 'Under way' : 'Free helm'))}</strong>
 				<span>${w.pilot ? 'Auto · ' : ''}${nav ? (local?.id === nav.id ? 'On station' : nav.name) + ' · ' + range(distance(nav, p)) : 'Rim'}${nav && Math.abs(nav.y - p.y) > 85 ? (nav.y > p.y ? ' ▲ ' : ' ▼ ') + Math.round(Math.abs(nav.y - p.y)) + ' m' : ''}</span>
-				<small class="lead">${w.story.warrant ? '★ ' + Math.max(0, Math.ceil(120 - w.time + w.story.issued)) + 's · ' : ''}${objective(w)}</small></div>
+				<small class="lead">${w.story.warrant ? '★ ' + Math.max(0, Math.ceil(120 - w.time + w.story.issued)) + 's · ' : ''}${objective(w)}</small>
+				${bands(w) ? html`<small class="band">${bands(w)}</small>` : ''}</div>
 			<div class="system">${paused ? html`${button('ok', 'A', 'Enter', 'Orders')}${button('sink', 'LB', 'Q', 'Radio')}` : ''}${button('nav', 'View', 'M', paused ? 'Options' : 'Chart')}${button('pause', '☰', 'Space', paused ? 'Resume' : 'Pause')}</div>
 			${
 				s

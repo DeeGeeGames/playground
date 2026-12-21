@@ -1,3 +1,4 @@
+import { marketPorts, sectorOf } from './sectors';
 import { blocked } from './mounts';
 import { scan, log, standing } from './story';
 import { voyage, portFaction } from './livelihood';
@@ -14,6 +15,7 @@ export const stop = function (w: World) {
 	w.boost = w.pilot = false;
 };
 export const course = function (w: World, id: number) {
+	if (sectorOf(id) !== w.story.sector) return;
 	w.order.time = 0;
 	w.nav = id;
 	w.pilot = true;
@@ -101,7 +103,7 @@ const steer = function (w: World, dt: number, control: Helm, cue: Sound) {
 	move(p, dt, yaw, w.throttle, climb, speed, turn * turnFactor(p));
 	const r = Math.hypot(p.x, p.z);
 	if (r > 12300 && !w.pilot) {
-		const port = w.sites.filter(s => s.kind === 'port').sort((a, b) => distance(p, a) - distance(p, b))[0];
+		const port = w.localSites.filter(s => s.kind === 'port').sort((a, b) => distance(p, a) - distance(p, b))[0];
 		if (port) {
 			tell(w, 'Signal fading · Turn back toward ' + port.name);
 			course(w, port.id);
@@ -150,7 +152,7 @@ const piracy = function (w: World, s: Ship, dt: number, cue: Sound) {
 	w.story.lost++;
 	const at = s.route;
 	const pressure = w.captain.life.pressure;
-	for (let i = at; i < pressure.length; i += 5) pressure[i] = Math.min(10, (pressure[i] ?? 0) + 2);
+	for (let i = marketPorts.indexOf(at); i >= 0 && i < pressure.length; i += marketPorts.length) pressure[i] = Math.min(10, (pressure[i] ?? 0) + 2);
 	if (near) standing(w, portFaction(at), -3);
 	log(w, s.name + ' raided on the ' + w.sites[at]?.name + ' line. Replacement tug dispatched.');
 	Object.assign(s, point(s.home));
@@ -167,7 +169,10 @@ const traffic = function (w: World, dt: number, cue: Sound) {
 			piracy(w, s, dt, cue);
 			const dock = w.sites[s.route];
 			if (!dock) continue;
-			if (distance(s, dock) < 340) s.route = (s.route + 1) % 5;
+			if (distance(s, dock) < 340) {
+				const ports = w.localSites.filter(d => d.kind === 'port');
+				s.route = ports[(ports.indexOf(dock) + 1) % ports.length]?.id ?? s.route;
+			}
 			move(
 				s,
 				dt,
@@ -213,7 +218,7 @@ const traffic = function (w: World, dt: number, cue: Sound) {
 		}
 		for (const rock of w.rocks) avoid(s, rock, rock.radius + 65 * s.size);
 		avoid(s, p, 91 * (p.size + s.size));
-		for (const d of w.sites) if (d.kind !== 'cache') avoid(s, d, d.kind === 'port' ? 205 : 130);
+		for (const d of w.localSites) if (d.kind !== 'cache') avoid(s, d, d.kind === 'port' ? 205 : 130);
 	}
 	for (const rock of w.rocks) {
 		const radius = rock.radius + 65 * p.size;
@@ -233,7 +238,7 @@ const traffic = function (w: World, dt: number, cue: Sound) {
 		} else if (w.boost && Math.abs(relative(p, rock)) < 0.44 && Math.abs(rock.y - p.y) < radius)
 			tell(w, 'Rock ahead · Brake or climb', 1);
 	}
-	for (const d of w.sites) {
+	for (const d of w.localSites) {
 		if (d.kind !== 'cache') {
 			avoid(p, d, d.kind === 'port' ? 215 : 140);
 			continue;
@@ -243,16 +248,18 @@ const traffic = function (w: World, dt: number, cue: Sound) {
 			w.captain.cash += 115;
 			w.captain.life.fuel = Math.min(100, w.captain.life.fuel + 6);
 			if (w.nav === d.id) {
-				w.nav = w.captain.contract?.target ?? w.captain.port;
+				const target = w.captain.contract?.target;
+				w.nav = target !== undefined && sectorOf(target) === w.story.sector ? target : w.captain.port;
 				stop(w);
 			}
 			const extra = d.id === 12 ? 6 : d.id === 15 ? 24 : 0;
 			if (d.id === 12) w.captain.life.supplies = Math.min(24, w.captain.life.supplies + extra);
 			if (d.id === 15) w.captain.life.fuel = Math.min(100, w.captain.life.fuel + extra);
-			const count = w.sites.filter(s => s.taken).length;
-			const bonus = count === 10 ? 850 : count % 3 === 0 ? 225 : 0;
+			const count = w.localSites.filter(s => s.taken).length;
+			const total = w.story.sector === 'Rim' ? 10 : 3;
+			const bonus = count === total ? (total === 10 ? 850 : 450) : count % 3 === 0 ? 225 : 0;
 			w.captain.cash += bonus;
-			const text = d.name + ' · ' + count + '/10 bonds · +$' + (115 + bonus);
+			const text = d.name + ' · ' + count + '/' + total + ' bonds · +$' + (115 + bonus);
 			if (bonus) standing(w, 2, 10);
 			log(w, text);
 			tell(w, text);
@@ -260,7 +267,7 @@ const traffic = function (w: World, dt: number, cue: Sound) {
 			w.bursts.push({ ...point(d), age: 0, kind: 'loot', size: 0.65 });
 		}
 	}
-	if (w.ships.length < 13 && (w.reinforcement -= dt) <= 0) {
+	if (w.story.sector === 'Rim' && w.ships.length < 13 && (w.reinforcement -= dt) <= 0) {
 		const n = w.serial++;
 		const replacement = raider(n % 10, n);
 		if (distance(p, replacement) > 2600 && !w.ships.some(s => distance(s.home, replacement.home) < 100)) {
@@ -305,6 +312,7 @@ export const boot = async function (w: World, sound: Sound, initial: 'helm' | 't
 				.add('files', blank)
 				.add('confirm', blank)
 				.add('intro', blank)
+				.add('wire', blank)
 				.add('credits', blank)
 				.add('radio', blank)
 				.add('orders', blank)

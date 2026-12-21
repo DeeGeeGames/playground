@@ -4,6 +4,7 @@ import {
 	Object3D, Points, ShaderMaterial, type Material, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from 'three';
 import { bake, createInk, type Ink } from './cel';
+import type { Sector } from './sectors';
 import type { Site, World } from './model';
 import { createSky } from './sky';
 
@@ -33,6 +34,90 @@ const workshop = function (ink: Ink) {
 	};
 	const assemble = function () { bake(root,ink); return root; };
 	return { box, drum, rim, assemble };
+};
+
+// The mail locomotive and its articulated string of water tanks. The same
+// consist seen on the wire crosses the sky above the sector it supplies.
+const waterTrain = function (ink: Ink) {
+	const engine = workshop(ink);
+	const crimson = 0xb72130, yellow = 0xffbd44, smoke = 0x395670;
+	const boiler = function (p: ReturnType<typeof workshop>, color: number, x: number, y: number, z: number, r: number, l: number, lit = false) {
+		p.drum(color,x,y,z,r,l,r,lit).rotation.z = -Math.PI / 2;
+	};
+	const {box,drum} = engine;
+	box(black,8,-21,0,187,15,64);
+	box(crimson,8,-13,0,190,6,67);
+	box(yellow,10,-9,0,185,2,66);
+	boiler(engine,smoke,28,10,0,26,121);
+	for (const x of [-32,-11,14,40,61,78]) boiler(engine,brass,x,10,0,27.5,3);
+	boiler(engine,crimson,82,10,0,29,17);
+	boiler(engine,brass,92,10,0,24,4);
+	boiler(engine,black,95,10,0,21,4);
+	boiler(engine,lamp,98,10,0,12,4,true);
+	boiler(engine,0xfff9ca,101,10,0,8,3,true);
+	drum(iron,61,44,0,8,26,12);
+	drum(black,61,61,0,13,12,18);
+	drum(brass,61,69,0,18,4);
+	for (const x of [-15,19]) {
+		drum(brass,x,35,0,9,10);
+		drum(yellow,x,42,0,7,5,4);
+	}
+	box(crimson,-59,15,0,50,62,63);
+	box(black,-59,29,0,51,26,64);
+	box(iron,-59,50,0,61,8,72);
+	box(yellow,-59,46,0,61,2,72);
+	for (const s of [-1,1]) {
+		for(let i=0;i<3;i++) {
+			box(lamp,-75+16*i,29,32*s,11,16,2,true);
+			box(lamp,-33,29,s*(7+9*i),2,16,6,true);
+		}
+		for (const x of [-61,19,68]) {
+			boiler(engine,black,x,-27,s*30,13,44);
+			boiler(engine,brass,x-18,-27,s*30,14,7);
+			boiler(engine,cold,x-23,-27,s*30,11,4,true);
+		}
+		for (let j=0;j<4;j++) box(brass,11+14*j,7,26*s,8,12,4);
+		box(iron,16,0,s*31,142,4,4);
+		box(lamp,16,-17,s*34,130,2,2,true);
+	}
+	for (let j=-4;j<=4;j++) box(crimson,106,-27,8*j,7,37,6).rotation.z=.58;
+	box(yellow,115,-42,0,9,5,76);
+	const consist = new Group();
+	consist.add(engine.assemble());
+	const tank = workshop(ink);
+	tank.box(iron,0,-15,0,168,8,21);
+	tank.box(black,0,-19,0,136,12,53);
+	boiler(tank,0x257a97,0,6,0,25,129);
+	for (const x of [-59,-33,33,59]) boiler(tank,brass,x,6,0,27,5);
+	boiler(tank,canvas,0,6,0,26,34);
+	tank.drum(black,0,32,0,10,7);
+	tank.drum(lamp,0,36,0,10,2,10,true);
+	for(const s of [-1,1]) {
+		tank.box(0x12527a,0,6,s*26,13,13,3).rotation.z=.78;
+		for (const x of [-43,43]) {
+			boiler(tank,slate,x,-23,s*21,9,32);
+			boiler(tank,cold,x-16,-23,s*21,8,3,true);
+		}
+	}
+	const car = tank.assemble();
+	const cars = Array.from({length: 8},(_,i) => {
+		const part = i ? car.clone() : car;
+		consist.add(part);
+		return part;
+	});
+	return {
+		root: consist,
+		update(t: number) {
+			let x = -15, z = 0;
+			for (const [i,car] of cars.entries()) {
+				const yaw = .075*i + .12*Math.sin(t*.21-i*.47);
+				x -= 158*Math.cos(yaw);
+				z += 158*Math.sin(yaw);
+				car.position.set(x,4*Math.sin(t+i*.48),z);
+				car.rotation.y = yaw;
+			}
+		},
+	};
 };
 
 const port = function (site: Site, ink: Ink) {
@@ -208,7 +293,7 @@ const cache = function (ink: Ink) {
 
 // Bands of slate and iron ore sit above and below the shipping lanes. Create
 // them in one batch so sparse fragments need no individual draw calls.
-const belt = function (random: () => number, field: World['rocks']) {
+const belt = function (random: () => number, field: World['rocks'], sector: Sector) {
 	const boulders = new InstancedMesh(new DodecahedronGeometry(1,0),new ShaderMaterial({
 		vertexShader: `
 			varying vec3 color;
@@ -223,6 +308,8 @@ const belt = function (random: () => number, field: World['rocks']) {
 				color = mix(color,vec3(.54,.31,.19),step(.75,light));
 				float edge = 1. - smoothstep(.03,.57,abs(dot(n,normalize(cameraPosition-world.xyz))));
 				color += edge*vec3(.22,.091,.08) + vec3(.008,.006,.015)*step(.43,chip);
+				${sector === 'Frostline' ? 'color = vec3(.022,.06,.18) + color.r * vec3(.65,1.65,1.95) + edge*vec3(.04,.23,.25);' : ''}
+				${sector === 'Cinder Crown' ? 'color = color*vec3(1.15,.4,.86) + edge*vec3(.35,.04,.02);' : ''}
 				color = mix(color,vec3(.075,.051,.125),smoothstep(1300.,14500.,distance(world.xyz,cameraPosition)));
 				gl_Position = projectionMatrix * viewMatrix * world;
 			}
@@ -241,7 +328,7 @@ const belt = function (random: () => number, field: World['rocks']) {
 		const size = 9 + (random()**4)*132;
 		const y = (i%2 ? -1 : 1)*(960 + random()*1350);
 		pose.position.set(Math.sin(a)*r,y,Math.cos(a)*r);
-		pose.scale.set(size*(.5+random()),size*(.5+random()),size*.87);
+		pose.scale.set(size*(.5+random()),size*(.5+random())*(sector === 'Frostline' ? 2.45 : 1),size*.87);
 		pose.rotation.set(i,i*.013,random()*tau);
 		pose.updateMatrix();
 		boulders.setMatrixAt(i,pose.matrix);
@@ -279,7 +366,7 @@ const motes = function (random: () => number) {
 	return dust;
 };
 
-export const createLandscape = function (scene: Scene, sites: readonly Site[], renderer: WebGLRenderer, field: World['rocks']) {
+export const createLandscape = function (scene: Scene, sites: readonly Site[], renderer: WebGLRenderer, field: World['rocks'], sector: Sector) {
 	let seed = 13592;
 	const random = function () {
 		seed = Math.imul(seed,1664525)+1013904223 >>> 0;
@@ -300,7 +387,9 @@ export const createLandscape = function (scene: Scene, sites: readonly Site[], r
 	};
 	ink.paint.onBeforeCompile = ink.outline.onBeforeCompile = fadeNear;
 	const group = new Group();
-	const sky = createSky(group,sites,random,renderer);
+	const sky = createSky(group,sites,random,renderer,sector);
+	const train = waterTrain(ink);
+	group.add(train.root);
 	const structures = sites.map(function (site) {
 		const model = site.kind === 'port' ? port(site,ink) :
 			site.kind === 'wreck' ? wreck(site,ink,random) :
@@ -309,12 +398,22 @@ export const createLandscape = function (scene: Scene, sites: readonly Site[], r
 		group.add(model.root);
 		return { site, model };
 	});
-	const rocks = belt(random,field);
+	const rocks = belt(random,field,sector);
 	rocks.material.onBeforeCompile = fadeNear;
 	group.add(rocks,motes(random));
 	scene.add(group);
 	return {
-		update(camera: PerspectiveCamera, time: number) {
+		update(camera: PerspectiveCamera, time: number, wire: boolean, trainHere: boolean) {
+			train.root.visible = wire || trainHere;
+			if (wire) {
+				train.root.position.set(0,0,0);
+				train.root.rotation.set(0,-.91+.13*Math.sin(time*.17),.09);
+			} else {
+				const angle = time*.009;
+				train.root.position.set(4100*Math.sin(angle),1520,-4100*Math.cos(angle));
+				train.root.rotation.set(0,-angle,0);
+			}
+			if (train.root.visible) train.update(time);
 			const { x,y,z } = camera.position;
 			sky.update(x,y,z,time);
 			for (const { site,model } of structures) {

@@ -98,7 +98,9 @@ export const createFleet = function (scene: Scene) {
 		root.scale.setScalar(scale(s));
 	};
 	return {
-		update(w: World, camera: PerspectiveCamera) {
+		update(w: World, camera: PerspectiveCamera, visible = true) {
+			group.visible = visible;
+			if (!visible) return;
 			for (const x of hulls) x.model.root.visible = false;
 			for (const pool of silhouettes.values()) for (const m of pool) m.visible = false;
 			const ships = [w.player, ...w.ships];

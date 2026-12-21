@@ -66,7 +66,7 @@ export const blocked = function (w: World, a: Point, b: Point) {
 		return (dx - t*x)**2 + (dy - t*y)**2 + (dz - t*z)**2 <= radius**2;
 	};
 	for (const rock of w.rocks) if (crosses(rock, rock.radius)) return true;
-	for (const site of w.sites) {
+	for (const site of w.localSites) {
 		if (site.kind !== 'cache' && crosses(site, site.kind === 'port' ? 157 : 95)) return true;
 	}
 	return false;

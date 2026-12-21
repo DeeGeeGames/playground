@@ -1,3 +1,4 @@
+import { trainHome } from './story';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { freshSystems } from './systems';
 import { enemy } from './combat';
@@ -27,7 +28,7 @@ export const view = function (renderer: WebGLRenderer, w: World) {
 		return { ...w, time, player, ships: [], shots: [], bursts: [], shake: 0, pinned: false, spool: 0 };
 	};
 	const camera = new PerspectiveCamera(54, 1, 1, 80000);
-	const land = createLandscape(scene, w.sites, renderer, w.rocks);
+	const land = createLandscape(scene, w.localSites, renderer, w.rocks, w.story.sector);
 	const fleet = createFleet(scene);
 	const v = new Vector3();
 	let reel = 0,
@@ -65,8 +66,24 @@ export const view = function (renderer: WebGLRenderer, w: World) {
 		heading() {
 			return yaw;
 		},
-		draw(dt: number, docked: boolean, cinematic = false) {
-			if (cinematic) reel += dt;
+		draw(dt: number, docked: boolean, cinematic = false, wire = false) {
+			if (cinematic || wire) reel += dt;
+			if (wire) {
+				const aspect = renderer.domElement.width / renderer.domElement.height;
+				const wide = aspect > 1;
+				const gap = wide ? Math.max(398, 954 / aspect) : 360 / aspect;
+				camera.aspect = aspect;
+				camera.fov = 46;
+				camera.position.set(0, gap * (.24 + .12*Math.sin(reel*.23)), gap);
+				camera.lookAt(-60, 0, 0);
+				camera.setViewOffset(aspect*1000,1000,wide ? 252*aspect : 0,wide ? 239 : 353,aspect*1000,1000);
+				camera.updateProjectionMatrix();
+				camera.updateMatrixWorld();
+				land.update(camera,reel,true,false);
+				fleet.update(w,camera,false);
+				renderer.render(scene,camera);
+				return;
+			}
 			const frame = cinematic ? portrait(reel) : w;
 			const p = frame.player,
 				target = enemy(frame);
@@ -117,7 +134,8 @@ export const view = function (renderer: WebGLRenderer, w: World) {
 			else camera.clearViewOffset();
 			camera.updateProjectionMatrix();
 			camera.updateMatrixWorld();
-			land.update(camera, frame.time);
+			const route = trainHome(w) && w.story.choice === 1 ? 'Rim' : 'Cinder Crown';
+			land.update(camera, frame.time, false, !cinematic && w.story.sector === route);
 			fleet.update(frame, camera);
 			renderer.render(scene, camera);
 		},

@@ -2,14 +2,14 @@ import { capacity, clamp, crewDefs, level, tell, type Crew, type World } from '.
 import { favors } from './favors';
 
 export const wares = [
-	{ name: 'Seed corn', prices: [21, 47, 31, 37, 33] },
-	{ name: 'Ice', prices: [42, 19, 34, 51, 31] },
-	{ name: 'Relay tubes', prices: [67, 52, 34, 50, 74] },
-	{ name: 'Copper', prices: [52, 65, 74, 36, 55] },
-	{ name: 'Serum', prices: [78, 62, 92, 85, 47] },
+	{ name: 'Seed corn', prices: [21, 47, 31, 37, 33, 38, 70, 44, 54] },
+	{ name: 'Ice', prices: [42, 19, 34, 51, 31, 12, 32, 83, 67] },
+	{ name: 'Relay tubes', prices: [67, 52, 34, 50, 74, 60, 72, 37, 70] },
+	{ name: 'Copper', prices: [52, 65, 74, 36, 55, 82, 71, 39, 25] },
+	{ name: 'Serum', prices: [78, 62, 92, 85, 47, 51, 99, 71, 69] },
 ] as const;
 export const portFaction = function (port: number): 0 | 1 | 2 {
-	return port === 3 ? 1 : port === 2 || port === 4 ? 2 : 0;
+	return port === 3 || port === 28 ? 1 : port === 2 || port === 4 || port === 21 ? 2 : 0;
 };
 export const watchLength = 180;
 const orderTime = 80;
@@ -54,7 +54,7 @@ export const readLife = function (v: unknown): Livelihood | undefined {
 		!ledger(cargo, wares.length, 100) ||
 		!ledger(basis, wares.length, 20000) ||
 		!cargo.every((tons, i) => integer(basis[i], tons * 200, tons)) ||
-		!ledger(pressure, wares.length * wares[0].prices.length, 10, -10) ||
+		(!ledger(pressure, wares.length * wares[0].prices.length, 10, -10) && !ledger(pressure, 25, 10, -10)) ||
 		!integer(officer, crewDefs.length - 1) ||
 		!amount(cooldown, orderTime) ||
 		!integer(sponsor, crewDefs.length - 1, -1) ||
@@ -62,7 +62,11 @@ export const readLife = function (v: unknown): Livelihood | undefined {
 		(sponsor >= 0 && favors[sponsor] !== 0)
 	)
 		return;
-	return { fuel, supplies, watch, arrears, cargo, basis, pressure, officer, cooldown, sponsor, favors };
+	// Original pressure rows contained just the five Rim markets.
+	const prices = pressure.length === 25
+		? wares.flatMap((ware, i) => ware.prices.map((_, j) => j < 5 ? pressure[i * 5 + j] ?? 0 : 0))
+		: pressure;
+	return { fuel, supplies, watch, arrears, cargo, basis, pressure: prices, officer, cooldown, sponsor, favors };
 };
 
 export const manifestTons = function (w: World) {

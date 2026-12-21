@@ -26,7 +26,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/sundown/cover.webp',
 		thumbnailAlt: 'A twin-drive corvette approaches Copperhead above a ringed red world at sundown.',
 		href: './games/sundown/',
-		description: 'Fly the rim from behind the guns. Haul freight, turn a heavy broadside on outlaws and take your crew planetside to earn the deed to your ship.',
+		description: 'Track a missing water train across three sectors. Haul freight, hunt outlaws and take your crew planetside to win the deed to your ship.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Open-world space western',
 		status: 'Full game',
