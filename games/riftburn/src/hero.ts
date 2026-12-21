@@ -20,19 +20,23 @@ const clips = {
 	down: [10, 0, 8],
 	idle: [11, 0, 8],
 } as const;
-export type Pose = keyof typeof clips;
+export type Pose = keyof typeof clips | 'windup';
 
 let sheet: HTMLImageElement | undefined;
 let dash: HTMLImageElement | undefined;
+let windup: HTMLImageElement | undefined;
+let airWindup: HTMLImageElement | undefined;
 let turns: HTMLImageElement | undefined;
 let aerial: HTMLImageElement | undefined;
 let cast: HTMLImageElement | undefined;
 let overhead: HTMLImageElement | undefined;
 let downward: HTMLImageElement | undefined;
 export const loadHero = async function () {
-	[sheet, dash, turns, aerial, cast, downward, overhead] = await Promise.all([
+	[sheet, dash, windup, airWindup, turns, aerial, cast, downward, overhead] = await Promise.all([
 		load('hero/hero'),
 		load('hero/dash'),
+		load('hero/windup'),
+		load('hero/windup-air'),
 		load('hero/turn'),
 		load('hero/aerial'),
 		load('hero/cast'),
@@ -45,7 +49,7 @@ const cel = function (c: Brush, image: HTMLImageElement | undefined, column: num
 	if (image) c.drawImage(image, column * 320, row * height, 320, height, -80, -height / 4, 160, height / 2);
 };
 
-const drawBase = function (c: Brush, pose: Pose, phase: number) {
+const drawBase = function (c: Brush, pose: keyof typeof clips, phase: number) {
 	const [row, start, length] = clips[pose];
 	const t = clamp(phase, 0, 1);
 	const progress = pose === 'fly' ? 1 - Math.abs(t * 2 - 1) : t;
@@ -78,6 +82,10 @@ const sequence = function (c: Brush, row: number, frames: number[], phase: numbe
 
 export const drawHero = function (c: Brush, p: Run['p'], pose: Pose, phase: number, t: number) {
 	const air = p.y < stand;
+	if (pose === 'windup') {
+		c.scale(p.facing, 1);
+		return cel(c, air ? airWindup : windup, 0, 0);
+	}
 	const retract = pose === 'cast' && p.cast === 0.5 && p.turn * p.facing < 0;
 	if (p.turn !== p.facing && !retract && pose !== 'down' && !p.fall) {
 		cel(c, turns, Math.round((p.turn + 1) * 3.5), air ? 1 : 0);
@@ -85,7 +93,7 @@ export const drawHero = function (c: Brush, p: Run['p'], pose: Pose, phase: numb
 	}
 	const facing = retract ? -p.facing : p.facing;
 	c.scale(facing, 1);
-	if (pose === 'dash') return drawDash(c, p.dashY, phase, p.y);
+	if (pose === 'dash' && p.dash) return drawDash(c, p.dash.direction.y, phase, p.y);
 	if (pose === 'cast') {
 		if (p.cast < 0.5 || (p.cast === 0.5 && Math.abs(p.castAngle) < 0.55)) {
 			if (air) cel(c, aerial, p.cast < 0.5 ? 0 : 1, 1);

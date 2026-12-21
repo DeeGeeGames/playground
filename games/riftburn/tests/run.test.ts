@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bossBeam, inRay, settle, spawn, tick } from '../src/encounter';
+import { bossBeam, settle, spawn, tick } from '../src/encounter';
 import { damage, player } from '../src/fight';
 import {
 	advance,
@@ -9,6 +9,7 @@ import {
 	distance,
 	dt,
 	duration,
+	inRay,
 	nearest,
 	need,
 	neutral,
@@ -50,6 +51,29 @@ describe('movement and power', function () {
 		frames(s, 8);
 		expect(s.p.x).toBeLessThan(x - 150);
 		expect(s.p.energy).toBeLessThan(70);
+	});
+	test('only powered dashes steeper than 45° upward start sustained flight', function () {
+		for (const x of [-1, 1]) {
+			const steep = empty();
+			frames(steep, 1, { dash: true, x: x * 0.99, y: -1 });
+			frames(steep, 120);
+			expect(steep.p.flight).toBe(true);
+			expect(steep.p.y).toBeLessThan(stand);
+			frames(steep, 1, { fly: true });
+			expect(steep.p.flight).toBe(false);
+			const diagonal = empty();
+			frames(diagonal, 1, { dash: true, x, y: -1 });
+			expect(diagonal.p.flight).toBe(false);
+		}
+		const dive = empty();
+		dive.p.y = 300;
+		frames(dive, 1, { dash: true, y: 1 });
+		expect(dive.p.flight).toBe(false);
+		const depleted = empty();
+		depleted.p.energy = 7;
+		frames(depleted, 1, { dash: true, y: -1 });
+		expect(depleted.p.fall).toBe(true);
+		expect(depleted.p.flight).toBe(false);
 	});
 	test('an upward dash carries flight past a screen height and a power break returns to the bridge', function () {
 		const s = empty();
@@ -125,6 +149,47 @@ describe('movement and power', function () {
 });
 
 describe('combat', function () {
+	test('Comet Rush holds its aim through wind-up, then strikes along the flight path', function () {
+		const s = empty();
+		s.skills.comet = 1;
+		s.p.volley = 5;
+		const near = spawn(s, 'ray', -20);
+		const far = spawn(s, 'ray', -100);
+		const outside = spawn(s, 'ray', 120);
+		near.y = stand - 45;
+		far.y = outside.y = stand - 210;
+		frames(s, 1, { dash: true, x: -0.5, y: -1 });
+		frames(s, 4, { x: 1, y: 1 });
+		expect(s.p.x).toBe(0);
+		expect(s.p.y).toBe(stand);
+		expect(near.hp).toBe(near.max);
+		frames(s, 11);
+		expect(s.p.x).toBeLessThan(-85);
+		expect(s.p.flight).toBe(true);
+		expect(near.hp).toBeLessThanOrEqual(0);
+		expect(far.hp).toBeLessThanOrEqual(0);
+		expect(outside.hp).toBe(outside.max);
+		expect(s.p.energy).toBe(68);
+	});
+	test('a dash strikes each foe once with Comet Rush and adds Afterimage damage independently', function () {
+		const hit = function (comet: number, flame: number, x = 244) {
+			const s = empty();
+			s.skills.comet = comet;
+			s.skills.flame = flame;
+			s.p.volley = 5;
+			const brute = spawn(s, 'brute', x);
+			frames(s, 1, { dash: true });
+			frames(s, 15);
+			return brute.max - brute.hp;
+		};
+		const strike = hit(1, 0);
+		const fire = hit(0, 1);
+		expect(hit(0, 0)).toBe(0);
+		expect(strike).toBeGreaterThan(0);
+		expect(hit(1, 0, 80)).toBeCloseTo(strike);
+		expect(fire).toBeGreaterThan(0);
+		expect(hit(1, 1)).toBeCloseTo(strike + fire);
+	});
 	test('a beam switches from a closer ground target to a visible flyer as the bridge scrolls away', function () {
 		const s = empty();
 		s.p.flight = true;

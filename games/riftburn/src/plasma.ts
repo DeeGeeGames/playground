@@ -1,4 +1,17 @@
-import { distance, radius, shieldRadius, stand, tau, type Point, type Ray, type Run, type Spark } from './model';
+import {
+	dashTrailTime,
+	direction,
+	distance,
+	radius,
+	shieldRadius,
+	stand,
+	tau,
+	windupFrames,
+	type Point,
+	type Ray,
+	type Run,
+	type Spark,
+} from './model';
 import { coral, cyan, ellipse, glow, gold, poly, text, white, type Brush } from './paint';
 
 const { sin, cos, min, max } = Math;
@@ -161,10 +174,58 @@ export const shield = function (c: Brush, s: Run, t: number, reduced: boolean) {
 	c.restore();
 };
 
+// Trace the actual dash steps, including any slide along the bridge or ceiling.
+// The head stays at the last contact point while the tail burns away.
+export const cometTrail = function (c: Brush, trail: readonly Spark[], heat: number) {
+	const tail = trail[0];
+	const head = trail.at(-1);
+	const end = head?.cometEnd;
+	if (!tail || !head || !end || distance(tail, end) < 1) return;
+	const { edge, mid, light, core } = palette(heat);
+	const axis = direction(tail, end);
+	c.save();
+	const life = 1 - head.t / dashTrailTime;
+	c.globalAlpha *= life * life;
+	const ribbon = function (offset: number, width: number, color: string) {
+		const streak = c.createLinearGradient(tail.x, tail.y, end.x, end.y);
+		streak.addColorStop(0, color + '00');
+		streak.addColorStop(0.48, color + 'bb');
+		streak.addColorStop(1, head.t ? color + '00' : color);
+		c.fillStyle = streak;
+		c.beginPath();
+		c.moveTo(tail.x - axis.y * offset, tail.y + axis.x * offset);
+		for (const side of [1, -1]) {
+			for (let i = 0; i < trail.length; i++) {
+				const j = side === 1 ? i : trail.length - 1 - i;
+				const point = trail[j]?.cometEnd;
+				if (!point) continue;
+				const u = (j + 1) / trail.length;
+				const taper = head.t ? sin(u * Math.PI) * life : u;
+				const r = offset + side * width * taper;
+				c.lineTo(point.x - axis.y * r, point.y + axis.x * r);
+			}
+		}
+		c.fill();
+	};
+	ribbon(0, 30, edge);
+	ribbon(0, 24, mid);
+	ribbon(0, 15, light);
+	ribbon(0, 7, core);
+	ribbon(-33, 2, light);
+	ribbon(26, 2.5, core);
+	c.restore();
+};
+
 export const aura = function (c: Brush, s: Run, t: number) {
 	const p = s.p;
+	const rush = p.dash?.cometHits ? p.dash : null;
+	const build = rush ? min(1, 1 + rush.frame / windupFrames) : 0;
+	const strength = max(p.flare, p.heat, rush ? 0.6 + build * 0.4 : 0);
+	const opacity = max(strength, p.flight && p.life > 0 ? 0.52 : 0);
+	if (!opacity) return;
 	const { mid, light, core } = p.heat ? fire : ice;
 	c.save();
+	c.globalAlpha *= opacity;
 	c.translate(p.x, p.y);
 	if (p.charge) shell(c, radius(s), light, -t * 0.8, 0.42);
 	if (p.charge && !p.flight && p.y === stand) {
@@ -175,6 +236,27 @@ export const aura = function (c: Brush, s: Run, t: number) {
 		shell(c, 42 + wave * 95, light, t * 2, 0.82 * sin(wave * Math.PI));
 		c.restore();
 	}
+	if (rush && rush.frame < 0) {
+		for (const side of [-1, 1]) {
+			const x = p.facing * (side < 0 ? -43 : 35);
+			const y = side < 0 ? -53 : -49;
+			glow(c, light, x, y, 16 + 23 * build);
+			glow(c, white, x, y, 6 + 10 * build);
+		}
+		shell(c, 113 - 60 * build, light, build, 0.78);
+	} else if (rush) {
+		c.rotate(Math.atan2(rush.direction.y, rush.direction.x) - Math.PI / 2);
+		c.scale(0.76, 1.12);
+		glow(c, core, 0, 35, 52);
+		for (const side of [-1, 1]) {
+			c.beginPath();
+			c.moveTo(0, 65);
+			c.quadraticCurveTo(side * 59, 59, side * 68, -43);
+			c.quadraticCurveTo(side * 48, 54, 0, 59);
+			c.fillStyle = core;
+			c.fill();
+		}
+	} else if (p.flight) c.scale(0.64 + 0.36 * strength, 0.82 + 0.18 * strength);
 	c.translate(0, 49);
 	const height = 147 + p.heat * 33 + 6 * sin(t * 9);
 	glow(c, mid + 'b8', 0, -58, 111);

@@ -2,6 +2,9 @@ import type { Cue } from './audio';
 import type { Kind } from './foes';
 
 export const dt = 1 / 60;
+export const dashFrames = 10;
+export const windupFrames = 6;
+export const dashTrailTime = 0.14;
 export const floor = 604;
 export const stand = floor - 55;
 export const ceiling = stand - 1120;
@@ -21,12 +24,13 @@ export const upgrades = {
 	core: ['Flux Coil', 'Use 22% less power and charge 25% faster.'],
 	guard: ['Mirror Shell', 'Shield costs 30% less and reflects twice the damage.'],
 	flame: ['Afterimage', 'Dash through foes to hit them with a trail of fire.'],
+	comet: ['Comet Rush', 'Wind up, then strike every foe you dash through. Stacks with Afterimage.'],
 	leech: ['Blood Moon', 'Heal 1 life every 10 kills. Burn costs 3 less life.'],
 	storm: ['Pulse Drive', 'Widen the charge field and hit all ranks on release.'],
 	heart: ['Second Wind', 'Gain 20 max life and recover 35 life now.'],
 } as const;
 export type Skill = keyof typeof upgrades;
-const deck: Skill[] = ['salvo', 'orbit', 'prism', 'crush', 'core', 'guard', 'flame', 'leech', 'storm', 'heart'];
+const deck: Skill[] = ['salvo', 'orbit', 'prism', 'crush', 'core', 'guard', 'flame', 'leech', 'storm', 'heart', 'comet'];
 export interface Point {
 	x: number;
 	y: number;
@@ -34,6 +38,12 @@ export interface Point {
 export interface Vector extends Point {
 	vx: number;
 	vy: number;
+}
+export interface Dash {
+	direction: Point;
+	// Negative frames hold the wind-up. Travel begins on frame zero.
+	frame: number;
+	cometHits: Set<number> | null;
 }
 export interface Input extends Point {
 	aim: Point | null;
@@ -98,6 +108,7 @@ export interface Spark extends Point {
 	size: number;
 	heat?: boolean;
 	dashY?: number;
+	cometEnd?: Point;
 	phase?: number;
 	seed: number;
 }
@@ -116,7 +127,7 @@ export interface Run {
 	rays: Ray[];
 	trails: { ray: Ray; heat: number; life: number }[];
 	cues: Cue[];
-	p: ReturnType<typeof createHero>;
+	p: ReturnType<typeof createHero> & { dash?: Dash };
 	skills: Record<Skill, number>;
 	choices: Skill[];
 	kills: number;
@@ -144,8 +155,6 @@ const createHero = function () {
 		turn: 1,
 		jumps: 0,
 		flight: false,
-		dash: 0,
-		dashY: 0,
 		dodge: 0,
 		life: 100,
 		max: 100,
@@ -203,6 +212,7 @@ export const createRun = function (seed: number, hard = false): Run {
 			core: 0,
 			guard: 0,
 			flame: 0,
+			comet: 0,
 			leech: 0,
 			storm: 0,
 			heart: 0,
@@ -261,6 +271,12 @@ export const direction = function (from: Point, to: Point) {
 	const d = distance(from, to);
 	return d < 0.001 ? { x: 1, y: 0 } : { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
 };
+export const inRay = function (origin: Point, axis: Point, reach: number, target: Point, radius: number) {
+	const dx = target.x - origin.x;
+	const dy = target.y - origin.y;
+	const along = clamp(dx * axis.x + dy * axis.y, 0, reach);
+	return Math.hypot(dx - along * axis.x, dy - along * axis.y) <= radius;
+};
 // Keep enemies above or below the playfield in range as fallback targets.
 // A visible threat should also win against an offscreen beam lock.
 export const targetScore = function (from: Point, f: Foe, lift: number) {
@@ -303,10 +319,9 @@ export const offer = function (s: Run) {
 	s.xp -= need(s);
 	s.level++;
 	const pool = deck.filter(function (skill) {
-		return (
-			s.skills[skill] <
-			(skill === 'prism' || skill === 'flame' || skill === 'leech' ? 1 : skill === 'heart' ? Infinity : 3)
-		);
+		if (skill === 'heart') return true;
+		const once = skill === 'prism' || skill === 'flame' || skill === 'comet' || skill === 'leech';
+		return s.skills[skill] < (once ? 1 : 3);
 	});
 	s.choices = [];
 	while (s.choices.length < 3 && pool.length) {
