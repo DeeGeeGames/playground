@@ -8,8 +8,10 @@
   package scripts, build entry lists, server routes, or CI.
 - Keep reusable helpers in `shared/` and import them explicitly. Do not create
   a shared singleton ECS world or force physics/rendering choices on all games.
-- Prefer ECSpresso when an ECS fits the prototype. Follow the ECSpresso skill
-  when using it.
+- Use ECSpresso for new games unless there's a good reason to skip it. Consult
+  the ECSpresso skill before choosing the architecture. If you skip ECSpresso,
+  explain why in the PR description, including any framework limitations and
+  what changes would make ECSpresso a better fit.
 - Support mobile touch, keyboard and mouse, and game controllers in both menus
   and gameplay. Keep layouts usable on small screens.
 - Use strict TypeScript without `any`, non-null assertions, or unchecked casts.
