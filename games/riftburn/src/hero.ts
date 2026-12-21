@@ -25,16 +25,18 @@ export type Pose = keyof typeof clips | 'windup';
 let sheet: HTMLImageElement | undefined;
 let dash: HTMLImageElement | undefined;
 let windup: HTMLImageElement | undefined;
+let airWindup: HTMLImageElement | undefined;
 let turns: HTMLImageElement | undefined;
 let aerial: HTMLImageElement | undefined;
 let cast: HTMLImageElement | undefined;
 let overhead: HTMLImageElement | undefined;
 let downward: HTMLImageElement | undefined;
 export const loadHero = async function () {
-	[sheet, dash, windup, turns, aerial, cast, downward, overhead] = await Promise.all([
+	[sheet, dash, windup, airWindup, turns, aerial, cast, downward, overhead] = await Promise.all([
 		load('hero/hero'),
 		load('hero/dash'),
 		load('hero/windup'),
+		load('hero/windup-air'),
 		load('hero/turn'),
 		load('hero/aerial'),
 		load('hero/cast'),
@@ -82,7 +84,7 @@ export const drawHero = function (c: Brush, p: Run['p'], pose: Pose, phase: numb
 	const air = p.y < stand;
 	if (pose === 'windup') {
 		c.scale(p.facing, 1);
-		return cel(c, windup, 0, 0);
+		return cel(c, air ? airWindup : windup, 0, 0);
 	}
 	const retract = pose === 'cast' && p.cast === 0.5 && p.turn * p.facing < 0;
 	if (p.turn !== p.facing && !retract && pose !== 'down' && !p.fall) {
