@@ -4,7 +4,7 @@ import {
 	Object3D, Points, ShaderMaterial, type Material, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from 'three';
 import { bake, createInk, type Ink } from './cel';
-import type { Site } from './model';
+import type { Site, World } from './model';
 import { createSky } from './sky';
 
 const slate = 0x3f526a, black = 0x18263b, iron = 0x697c91, canvas = 0xf9deac;
@@ -208,7 +208,7 @@ const cache = function (ink: Ink) {
 
 // Bands of slate and iron ore sit above and below the shipping lanes. Create
 // them in one batch so sparse fragments need no individual draw calls.
-const belt = function (random: () => number) {
+const belt = function (random: () => number, field: World['rocks']) {
 	const boulders = new InstancedMesh(new DodecahedronGeometry(1,0),new ShaderMaterial({
 		vertexShader: `
 			varying vec3 color;
@@ -221,6 +221,8 @@ const belt = function (random: () => number) {
 				color = mix(vec3(.015,.018,.044),vec3(.066,.061,.112),step(-.24,light));
 				color = mix(color,vec3(.29,.15,.116),step(.31,light));
 				color = mix(color,vec3(.54,.31,.19),step(.75,light));
+				float edge = 1. - smoothstep(.03,.57,abs(dot(n,normalize(cameraPosition-world.xyz))));
+				color += edge*vec3(.22,.091,.08) + vec3(.008,.006,.015)*step(.43,chip);
 				color = mix(color,vec3(.075,.051,.125),smoothstep(1300.,14500.,distance(world.xyz,cameraPosition)));
 				gl_Position = projectionMatrix * viewMatrix * world;
 			}
@@ -232,9 +234,9 @@ const belt = function (random: () => number) {
 				#include <colorspace_fragment>
 			}
 		`,
-	}),790);
+	}),790+field.length);
 	const pose = new Object3D();
-	for (let i=0; i<boulders.count; i++) {
+	for (let i=0; i<790; i++) {
 		const a = random()*tau, r = 3500 + (i%3)*3300 + random()*1600;
 		const size = 9 + (random()**4)*132;
 		const y = (i%2 ? -1 : 1)*(960 + random()*1350);
@@ -243,6 +245,13 @@ const belt = function (random: () => number) {
 		pose.rotation.set(i,i*.013,random()*tau);
 		pose.updateMatrix();
 		boulders.setMatrixAt(i,pose.matrix);
+	}
+	for(const [i,r] of field.entries()){
+		pose.position.copy(r);
+		pose.scale.setScalar(r.radius);
+		pose.rotation.set(i,i*.44,i*.88);
+		pose.updateMatrix();
+		boulders.setMatrixAt(790+i,pose.matrix);
 	}
 	return boulders;
 };
@@ -270,7 +279,7 @@ const motes = function (random: () => number) {
 	return dust;
 };
 
-export const createLandscape = function (scene: Scene, sites: readonly Site[], renderer: WebGLRenderer) {
+export const createLandscape = function (scene: Scene, sites: readonly Site[], renderer: WebGLRenderer, field: World['rocks']) {
 	let seed = 13592;
 	const random = function () {
 		seed = Math.imul(seed,1664525)+1013904223 >>> 0;
@@ -300,7 +309,7 @@ export const createLandscape = function (scene: Scene, sites: readonly Site[], r
 		group.add(model.root);
 		return { site, model };
 	});
-	const rocks = belt(random);
+	const rocks = belt(random,field);
 	rocks.material.onBeforeCompile = fadeNear;
 	group.add(rocks,motes(random));
 	scene.add(group);

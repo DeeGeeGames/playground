@@ -1,0 +1,115 @@
+/* Sun-bleached registry plates over a moving ship portrait. */
+.title {
+	background:linear-gradient(90deg,#080915f7 0%,#0d0a1dda 15%,#160d236b 40%,transparent 68%),linear-gradient(0deg,#100818a8, transparent 29%);
+	justify-content:flex-start;padding:4vh 6vw;
+}
+.title section {
+	width:min(35vw,76vh);padding:0;background:none;border:0;box-shadow:none;align-items:stretch;
+	filter:drop-shadow(0 3px 4px #0c041590);
+}
+.title .brand {width:100%;flex:none;overflow:visible}
+.title .kicker {margin:1vh auto 4vh;display:flex;align-items:center;gap:1.2em;letter-spacing:.34em;color:#ffdfac;font-size:clamp(12px,1.26vw,2.8vh)}
+.kicker i {display:block;height:.48em;width:.48em;transform:rotate(45deg);background:#fc8946}
+.title .list {width:86%;align-self:center;gap:.25em}
+.title .row {font-size:1.35rem;min-height:2.1em;padding:.24em .8em;letter-spacing:.075em;background:linear-gradient(90deg,#101120cc, #15122450);border:0;border-bottom:1px solid #edc79a47;clip-path:polygon(0 0,100% 0,97% 100%,0 100%)}
+.title .row::before {content:'';height:.4em;width:.4em;border:2px solid #edbd88;transform:rotate(45deg);margin-right:.14em}
+.title .row.chosen {background:linear-gradient(90deg,#ffe3a0,#f7ac54);color:#251424}
+.title .row.chosen::before {border-color:#341421;background:#341421}
+.title .row b {background:none;font-size:.65em}
+.title .detail {margin:0 auto;padding:.8rem 0 0;width:86%;border:0;color:var(--paper);min-height:3.7em;text-shadow:1px 2px 5px #000}
+.title footer {position:fixed;bottom:4vh;right:4vw}
+.title section {filter:none}
+.title footer button {background:#100e1cc7}
+[data-screen=title] .warning {top:auto;bottom:3.6%;left:6%;transform:none;color:var(--gold)}
+.overlay .intro-copy {font:600 1.12rem/1.38 Body,sans-serif;text-transform:none;letter-spacing:0;margin:.5em 0 1.15em;color:#f4e5d6}
+.overlay.intro,.overlay.credits,.overlay.deed {justify-content:flex-start;background:linear-gradient(90deg,#0e0918e8,transparent)}
+.overlay .portrait {border:1px solid var(--gold)}
+.overlay .detail {overflow-y:auto;flex-shrink:0;max-height:22vh}
+.overlay section {max-width:100%}
+.overlay .list {scroll-padding:2px}
+.overlay .row {overflow-wrap:anywhere}
+.overlay.port nav {flex-shrink:0}
+.overlay footer {flex-shrink:0}
+@media(min-width:1001px) and (min-height:570px){
+	.overlay:not(.title) section {width:clamp(440px,40vw,810px)}
+	.overlay:not(.title) .row {font-size:1.06rem}
+	.overlay:not(.title) .detail {font-size:1rem}
+	.title .list {gap:.26rem}
+}
+@media(max-height:560px) and (min-aspect-ratio:1/1){
+	.title {padding:3vh 5vw}
+	.title section {width:min(42vw,76vh)}
+	.title .brand {max-height:33vh}
+	.title .kicker {margin:.35rem auto .62rem;font-size:clamp(10px,2.9vh,15px)}
+	.title .row {font-size:clamp(13px,4vh,21px);padding:.15em .55em;min-height:2em}
+	.title .list {gap:1px}
+	.title .detail {font-size:.82rem;min-height:2.9em;padding-top:.32rem}
+	.overlay:not(.title) section {padding:.45rem .8rem}
+	.overlay .intro-copy {font-size:1rem;margin:.2rem 0 .35rem}
+}
+@media(max-aspect-ratio:1/1){
+	.title {align-items:flex-end;justify-content:center;padding:2.5vh 0 4vh;background:linear-gradient(#0a091b7a,transparent 22%,#0e0a1e2e 38%,#100e21ee 62%,#0d0c1b)}
+	.title section {width:min(98%,46vh);align-items:center}
+	.title .brand {width:min(69vw,34vh)}
+	.title .kicker {margin:.2rem auto .9rem;font-size:clamp(10px,2vw,15px)}
+	.title .row {min-height:2.2em;font-size:clamp(15px,2.5vh,22px)}
+	.title .detail {font-size:clamp(12px,1.7vh,18px)}
+	.title footer {display:none}
+	.overlay.intro,.overlay.credits,.overlay.deed {align-items:flex-end;justify-content:center;background:linear-gradient(0deg,#0c071a,transparent)}
+}
+.warningHeat {color:#ff8046}
+.lead {font-size:.8rem;letter-spacing:.04em;color:#8ce7ea;margin-top:.2em}
+[data-screen=pause] .orders {width:19rem;max-width:49vw}
+[data-screen=pause] .system {max-width:58vw}
+[data-screen=pause] .system button {white-space:nowrap}
+@media(max-width:850px) {
+	.place {max-width:30vw}
+	.place strong {font-size:1.25rem}
+	.lead {font-size:.78rem}
+	.overlay.port nav {gap:.15em}
+	[data-screen=pause] .system {top:calc(100% + .45rem);max-width:none}
+	[data-screen=pause] .orders {top:35%}
+}
+@media(max-width:490px),(max-aspect-ratio:4/5){
+	.place {max-width:53%}
+	.lead {letter-spacing:0}
+	[data-screen=pause] .system {gap:2px;max-width:98vw}
+	[data-screen=pause] .system button {padding:.33em}
+	[data-screen=pause] .orders {right:1%;max-width:64vw;top:34%}
+	[data-screen=pause] .status {top:26%}
+	.overlay footer button {padding:.28em .45em}
+	.port nav kbd {display:none}
+}
+@media(max-height:480px) and (min-width:491px){
+	[data-screen=pause] .system {top:0;gap:1px}
+	[data-screen=pause] .system button {font-size:.84rem}
+	[data-screen=pause] .orders {top:26%;width:15rem}
+	[data-screen=pause] .orders small {font-size:.8rem}
+	[data-screen=pause] .orders strong {font-size:1.1rem}
+	[data-screen=pause] .orders div {font-size:.84rem}
+	[data-screen=pause] .target {width:18vw}
+	[data-screen=pause] .place {max-width:22vw}
+	.battery small {letter-spacing:0;font-size:.8rem}
+}
+@media(max-width:850px) and (min-height:481px) and (min-aspect-ratio:1/1) {
+	[data-screen=pause] .orders {top:31%}
+}
+@media(max-width:490px) {
+	.hud .battery small {letter-spacing:0;font-size:.75rem}
+	.hud .battery .selectGun {font-size:1.15rem}
+	.hud .place small {letter-spacing:.035em}
+	.hud .place .lead {font-size:.77rem}
+	[data-screen=port] .toast {top:2%}
+	.hud .scope {max-width:16vw}
+	[data-device=touch] .hud .stick {width:min(21vw,6rem)}
+	[data-device=touch] .hud .vertical {left:calc(3% + min(22vw,6.25rem))}
+}
+@media(max-height:480px) and (min-width:491px) {
+	[data-screen=pause] .hud .lead {display:none}
+	[data-screen=pause] .hud .orders {right:1.5%;width:35vw}
+	.hud .place .lead {font-size:.78rem}
+	.hud .place .lead,.hud .place small {letter-spacing:.02em}
+	.hud .marker.edge {max-width:29vw}
+	.hud .marker.edge span {display:block;white-space:normal}
+	[data-screen=pause] .hud .target small {letter-spacing:0;font-size:.8rem}
+}

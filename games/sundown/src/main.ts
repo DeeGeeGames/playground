@@ -1,16 +1,33 @@
+import { brand } from './brand';
+import { journal, orders, radio } from './bridge';
+import { chapter, dispatch, lead, reveal, log, sweep } from './story';
+import { activeFavor } from './livelihood';
 import { html, render, svg } from 'lit-html';
 import { WebGLRenderer } from 'three';
 import { mountGame } from '../../../shared/lifecycle';
 import { createAudio } from './audio';
-import { createAway, type Mission } from './away';
+import { createAway, briefing, gearOptions, type Mission } from './away';
 import { brace, canBoard, defeat, enemies, enemy, fault, fire, shunt } from './combat';
-import { dock, manifest, person, portrait, range, roster, tabs, type Choice, type Tab } from './dock';
+import {
+	dock,
+	nested,
+	leaveDockPage,
+	type DockState,
+	manifest,
+	person,
+	portrait,
+	range,
+	roster,
+	tabs,
+	type Choice,
+	type Tab,
+} from './dock';
 import { boot, course, stop, type Screen } from './flight';
 import { buildWorld, deed, dollars, flagship, hail, heading, logbook, settle, tow, train } from './frontier';
 import { deckHud, helmHud, key, localSite, sightedSite } from './hud';
-import { bind, type Command, type Device } from './input';
-import { distance, faces, tell, type Crew, type Ship, type Site } from './model';
-import { load, save } from './save';
+import { bind, preferences, type Command, type Device } from './input';
+import { clamp, distance, faces, tell, type World, type Crew, type Ship, type Site } from './model';
+import { readSlot, erase, save } from './save';
 import { view } from './view';
 
 const start = async function (root: HTMLElement) {
@@ -19,12 +36,29 @@ const start = async function (root: HTMLElement) {
 	if (!canvas || !ui) throw new Error('No bridge');
 	const life = new AbortController(),
 		signal = life.signal;
-	const w = load() ?? buildWorld(),
-		p = w.player,
+	let slots = [0, 1, 2].map(readSlot);
+	const latest = function () {
+		return slots
+			.map((f, i) => ({ i, t: f?.world ? f.date : -1 }))
+			.sort((a, b) => b.t - a.t)
+			.find(f => f.t >= 0)?.i;
+	};
+	let abandon = false;
+	let slot = latest() ?? 0,
+		opening = true,
+		gear = 0,
+		mode: 'load' | 'new' | 'delete' = 'load',
+		candidate = 0,
+		fromTitle = 0;
+	let state: DockState = {};
+	const prefs = preferences();
+	const w = buildWorld();
+	if (slots[slot]?.world) Object.assign(w, slots[slot]?.world);
+	let p = w.player,
 		c = w.captain;
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false });
 	const audio = createAudio();
-	const { ecs, helm } = await boot(w, audio.cue).catch(function (error: unknown) {
+	const { ecs, helm } = await boot(w, audio.cue, 'title').catch(function (error: unknown) {
 		audio.dispose();
 		renderer.dispose();
 		throw error;
@@ -41,7 +75,7 @@ const start = async function (root: HTMLElement) {
 	};
 	let camera = createView();
 	let device: Device = matchMedia('(pointer:coarse)').matches ? 'touch' : 'pad';
-	let screen: Screen = 'helm',
+	let screen: Screen = 'title',
 		tab: Tab = 'Jobs',
 		index = 0;
 	let busy = false,
@@ -72,17 +106,23 @@ const start = async function (root: HTMLElement) {
 		return key(device, pad, keys);
 	};
 	const checkpoint = function () {
-		storage = save(w);
+		if (opening) return;
+		storage = save(w, slot);
 		lastSave = w.time;
 	};
 	const notify = function (message: string) {
 		tip = message;
 		until = performance.now() + 2700;
 	};
+	let chartReturn = -1,
+		radioReturn = 0;
 	const go = function (next: Screen, at = 0) {
 		if (busy || stopping) return;
+		if (next === 'radio' && screen !== 'journal') chartReturn = screen === 'nav' ? index : -1;
+		if (next === 'journal') radioReturn = index;
 		busy = true;
 		input.clear();
+		abandon = false;
 		tip = '';
 		screen = next;
 		index = at;
@@ -90,6 +130,60 @@ const start = async function (root: HTMLElement) {
 		void ecs.setScreen(next, {}).finally(() => {
 			busy = false;
 		});
+	};
+	const title = function () {
+		opening = true;
+		slots = [0, 1, 2].map(readSlot);
+		camera.center();
+		audio.cancelCharge();
+		go('title');
+	};
+	const enter = function (next: World, id: number) {
+		slot = id;
+		camera.dispose();
+		Object.assign(w, next);
+		c = w.captain;
+		p = w.player;
+		camera = createView();
+		opening = false;
+		team = [];
+		prize = undefined;
+		site = undefined;
+		gear = 0;
+		lastSave = w.time;
+		go('helm');
+	};
+	const resume = function (i: number) {
+		const data = readSlot(i);
+		if (!data?.world) return notify('No readable log in that slot');
+		enter(data.world, i);
+	};
+	const begin = function (danger: number) {
+		const next = buildWorld(Math.floor(Math.random() * 1e8), danger);
+		next.nav = 0;
+		log(next, 'June · We owe the Company a ship. The water deeds may buy it back.');
+		enter(next, candidate);
+		checkpoint();
+	};
+	const startNew = function () {
+		const free = slots.findIndex(s => !s);
+		if (!storage && slots.every(s => !s?.world)) {
+			candidate = 0;
+			return go('intro');
+		}
+		if (free < 0) {
+			mode = 'new';
+			return go('files');
+		}
+		candidate = free;
+		go('intro');
+	};
+	const savePrefs = function () {
+		try {
+			localStorage.setItem('experiments:sundown:v1:sticks', JSON.stringify(prefs));
+		} catch {
+			notify('Controller settings apply this session');
+		}
 	};
 	const flight = function () {
 		go('helm');
@@ -125,17 +219,26 @@ const start = async function (root: HTMLElement) {
 		if (!team.length) return kind === 'defense' ? lose() : notify('No fit hands · Visit a port infirmary');
 		go('team');
 	};
+	let boardingHealth: number[] = [];
 	const deploy = function () {
 		if (!team.length) return notify('Pick at least one hand');
-		away = createAway(mission, team, prize ? 1 + prize.hull : (site?.risk ?? 1), audio.cue);
+		boardingHealth = team.map(hand => hand.hp);
+		away = createAway(mission, team, (prize ? 1 + prize.hull : (site?.risk ?? 1)) + Number(w.story.danger > 0), audio.cue, {
+			siteId: site?.id ?? prize?.id ?? -1,
+			gear,
+			seed: w.story.seed + c.visits.length + c.jobs + c.kills,
+		});
 		audio.cancelCharge();
 		over = 0;
 		go('away');
 	};
 	const conclude = function (won: boolean) {
+		const report = away?.info();
 		away?.dispose();
 		away = undefined;
 		w.invasion = false;
+		// A failed deployment keeps wounds, without exporting temporary field medicine.
+		if (!won) for (const [i, h] of team.entries()) h.hp = Math.min(h.hp, boardingHealth[i] ?? h.hp);
 		if (!won && mission === 'defense') return lose();
 		if (won && mission === 'boarding' && prize) {
 			train(team, 45);
@@ -150,11 +253,19 @@ const start = async function (root: HTMLElement) {
 				w,
 				site.id,
 				repeat ? 70 : 135 + site.risk * 65,
-				mission === 'planet' ? 'Drill cores safe' : 'Recorder aboard',
+				mission === 'planet' ? 'Survey filed' : 'Evidence aboard',
 				team,
 			);
 		} else tell(w, 'Squad pulled out · Treat the wounded at port');
-		if (mission === 'boarding' && !won) p.brace = 2;
+		if (won && report?.report) {
+			c.cash += report.bonus;
+			for (const hand of team) hand.loyalty = clamp(hand.loyalty + report.loyalty, 0, 100);
+			const detail =
+				report.report +
+				(report.bonus ? ' · +' + dollars(report.bonus) : report.loyalty ? ' · +' + report.loyalty + ' loyalty' : '');
+			log(w, detail);
+			tell(w, w.notice + ' · ' + detail, 7);
+		}
 		checkpoint();
 		flight();
 	};
@@ -197,9 +308,10 @@ const start = async function (root: HTMLElement) {
 		}
 		w.nav = site.id;
 		p.charge = p.salvo = 0;
-		p.shields.fill(p.cap);
+		if (w.quiet > 5) p.shields.fill(p.cap);
 		audio.cancelCharge();
 		tab = 'Jobs';
+		state = {};
 		checkpoint();
 		go('port');
 		if (delivery) notify(w.notice);
@@ -211,11 +323,31 @@ const start = async function (root: HTMLElement) {
 	};
 	const menuBack = function () {
 		switch (screen) {
-			case 'settings':
+			case 'title':
+				return;
+			case 'confirm':
+				return go('files', candidate);
+			case 'files':
+			case 'intro':
+				return go('title', fromTitle);
+			case 'radio':
+				return chartReturn >= 0 ? go('nav', chartReturn) : go('pause');
+			case 'orders':
 				return go('pause');
+			case 'journal':
+				return go('radio', radioReturn);
+			case 'credits':
+				return opening ? go('title', fromTitle) : flight();
+			case 'settings':
+				return opening ? go('title', fromTitle) : go('pause');
 			case 'guide':
-				return go('settings', 1);
+				return go('settings', opening ? 0 : 1);
 			case 'port':
+				if (nested(state)) {
+					index = leaveDockPage(state);
+					focus = '';
+					return;
+				}
 				return launch();
 			case 'team':
 				return mission === 'defense' ? notify('Choose defenders') : flight();
@@ -228,27 +360,185 @@ const start = async function (root: HTMLElement) {
 	};
 	const stations = function () {
 		const marks: (Site | Ship)[] = [
-			...w.sites.filter(d => d.kind !== 'cache'),
-			...w.ships.filter(s => s.faction === 'raider'),
+			...w.sites.filter(
+				d => !d.taken && (w.story.known.includes(d.id) || d.id === c.contract?.target || d.id === w.nav || d.id === lead(w)),
+			),
+			...w.ships.filter(
+				s =>
+					s.faction === 'raider' &&
+					(w.story.known.includes(s.id) || s.id === w.nav || s.id === c.contract?.target || s.id === lead(w)),
+			),
 		];
 		const top = function (id: number) {
-			return id === c.contract?.target ? -3 : id === w.nav ? -2 : id === flagship && c.jobs >= 5 ? -1 : 0;
+			return id === c.contract?.target ? -3 : id === w.nav ? -2 : id === lead(w) ? -1 : 0;
 		};
 		return marks.sort((a, b) => top(a.id) - top(b.id) || distance(a, p) - distance(b, p));
 	};
+	const saveExit = function () {
+		checkpoint();
+		if (!storage) return notify('Cannot save · Use Leave without saving to quit');
+		title();
+	};
 	const menu = function (): { label: string; title: string; items: Choice[] } {
 		const close = { title: 'Back', run: menuBack };
+		const recent = latest();
+		const file = function (i: number) {
+			const f = slots[i],
+				data = f?.world;
+			return data
+				? data.player.name + ' · ' + dollars(data.captain.cash) + ' · ' + Math.floor(data.time / 60) + 'm'
+				: f
+					? 'Unreadable log'
+					: 'Empty berth';
+		};
 		switch (screen) {
+			case 'title':
+				return {
+					label: 'A frontier western',
+					title: 'Sundown Run',
+					items: [
+						...(recent === undefined
+							? []
+							: [
+									{
+										title: 'Continue',
+										value: 'Log ' + (recent + 1),
+										detail: file(recent) + ' · ' + (slots[recent]?.world?.captain.jobs ?? 0) + ' jobs',
+										run: () => resume(recent),
+									},
+								]),
+						{ title: 'New game', detail: 'Take command of a mortgaged corvette on the Sundown frontier.', run: startNew },
+						{
+							title: 'Captain’s logs',
+							detail: 'Load or manage three local careers.',
+							run() {
+								mode = 'load';
+								go('files', recent ?? 0);
+							},
+						},
+						{ title: 'Settings', detail: 'Controller, sound, fullscreen and flight school.', run: () => go('settings') },
+						{ title: 'Credits', detail: 'The making of Sundown Run.', run: () => go('credits') },
+					],
+				};
+			case 'files':
+				return {
+					label:
+						'Local saves · ' +
+						(mode === 'load' ? 'Choose a log' : mode === 'new' ? 'Choose a berth' : 'Choose a log to erase'),
+					title: 'Captain’s logs',
+					items: [
+						...slots.map((f, i) => ({
+							title: 'Log ' + (i + 1),
+							value: file(i),
+							detail: f?.world
+								? chapter(f.world) + ' · ' + logbook(f.world)
+								: f
+									? 'Damaged save. Replace or delete to reuse this berth.'
+									: 'Open a new career here.',
+							run() {
+								candidate = i;
+								if (!f && mode === 'delete') return notify('Already empty');
+								if (!f) return go('intro');
+								if (mode === 'load') return resume(i);
+								go('confirm');
+							},
+						})),
+						...(['load', 'new', 'delete'] as const)
+							.filter(v => v !== mode)
+							.map(v => ({
+								title: v === 'load' ? 'Load a log' : v === 'new' ? 'Replace a log' : 'Delete a log',
+								run() {
+									mode = v;
+									index = 0;
+								},
+							})),
+						close,
+					],
+				};
+			case 'confirm':
+				return {
+					label: 'Log ' + (candidate + 1) + ' · ' + file(candidate),
+					title: mode === 'delete' ? 'Erase this career?' : 'Replace this career?',
+					items: [
+						{ title: 'Keep this log', run: menuBack },
+						{
+							title: mode === 'delete' ? 'Erase permanently' : 'Start a new career',
+							detail: 'Your old progress in this berth will be lost.',
+							run() {
+								if (mode === 'new') return go('intro');
+								if (!erase(candidate)) return notify('Could not erase log');
+								slots = [0, 1, 2].map(readSlot);
+								mode = 'load';
+								go('files', candidate);
+							},
+						},
+					],
+				};
+			case 'intro':
+				return {
+					label: 'Copperhead · Log ' + (candidate + 1),
+					title: 'A borrowed ship',
+					items: [
+						{
+							title: 'Ride out',
+							value: 'Frontier',
+							detail: 'Standard pressure. June and Abel will talk you through your first flight.',
+							run: () => begin(0),
+						},
+						{
+							title: 'Ride out',
+							value: 'Outlaw',
+							detail: 'Faster, heavier enemy fire and reinforced away sites. Same lien, thinner margins.',
+							run: () => begin(1),
+						},
+						close,
+					],
+				};
+			case 'credits':
+				return {
+					label: 'DeeGee Games · Sundown Run',
+					title: 'Keep flying',
+					items: [
+						{
+							title: opening ? 'Main menu' : 'Return to the frontier',
+							detail: opening
+								? 'A space western from DeeGee Games.'
+								: 'Take black star warrants on the radio or finish your crew’s business.',
+							run: menuBack,
+						},
+						{
+							title: 'At the helm',
+							detail: 'DeeGee Games · Game direction and production. Built with Three.js, ECSpresso and Lit.',
+							run: menuBack,
+						},
+						{
+							title: 'Type & lettering',
+							detail: 'Barlow and Barlow Condensed by Jeremy Tribby, released under the SIL Open Font License.',
+							run: menuBack,
+						},
+						...(!opening ? [{ title: 'Save & return to title', run: saveExit }] : []),
+					],
+				};
+			case 'radio':
+				return radio(w, plot, notify, checkpoint, () => go('journal'), flight, menuBack);
+			case 'journal':
+				return journal(w, menuBack);
+			case 'orders':
+				return orders(w, notify, menuBack);
 			case 'port':
-				return { label: 'Moored · ' + dollars(c.cash), title: site?.name ?? 'Port', items: dock(w, tab, notify, launch) };
+				return {
+					label: 'Moored · ' + dollars(c.cash),
+					title: site?.name ?? 'Port',
+					items: dock(w, tab, notify, launch, state),
+				};
 			case 'nav':
 				return {
-					label: 'Sundown sector',
+					label: activeFavor(w)?.title ?? chapter(w),
 					title: 'Set course',
 					items: stations().map(function (s) {
 						const type = 'kind' in s ? s.kind : 'outlaw';
 						return {
-							title: (c.contract?.target === s.id ? '★ ' : '') + s.name,
+							title: (c.contract?.target === s.id ? '★ ' : s.id === lead(w) ? '◆ ' : '') + s.name,
 							value: range(distance(p, s)),
 							detail:
 								type +
@@ -256,9 +546,12 @@ const start = async function (root: HTMLElement) {
 								('kind' in s
 									? s.story
 									: s.id === flagship
-										? 'Company flagship. Defeat her and finish five jobs to own your ship.'
+										? 'Company flagship. Break her hold on the title. Brace against boarding pods.'
 										: 'Live contact · ' + Math.ceil(s.hp) + ' armor'),
-							run: () => plot(s.id),
+							run: () => {
+								reveal(w, s.id);
+								plot(s.id);
+							},
 						};
 					}),
 				};
@@ -275,13 +568,16 @@ const start = async function (root: HTMLElement) {
 						{
 							title: 'Deploy squad',
 							value: team.length + ' ready',
-							detail:
-								mission === 'defense'
-									? 'Repel both waves or lose the ship.'
-									: mission === 'boarding'
-										? 'Seize the helm for $275 extra. Wounds follow you home.'
-										: 'Move to gold. Hold Use to recover the objective.',
+							detail: briefing(mission, site?.id ?? prize?.id ?? -1),
 							run: deploy,
+						},
+						{
+							title: 'Field pack',
+							value: gearOptions[gear]?.name ?? '',
+							detail: gearOptions[gear]?.detail ?? '',
+							run() {
+								gear = (gear + 1) % gearOptions.length;
+							},
 						},
 						...c.crew.map(h => ({
 							title: roster(h),
@@ -305,7 +601,7 @@ const start = async function (root: HTMLElement) {
 					items: [
 						{
 							title: 'Back to the helm',
-							detail: 'Salvagers took a cut and patched the hull. Any freight aboard was lost. Your crew survived.',
+							detail: 'Tug paid. Freight lost. Cargo webbing protects private goods. Hull patched. Crew shaken but alive.',
 							run: flight,
 						},
 					],
@@ -316,11 +612,11 @@ const start = async function (root: HTMLElement) {
 					title: 'She’s yours',
 					items: [
 						{
-							title: 'Keep flying',
-							detail:
-								'The last payment cleared. The company can’t call this ship back. Every mile from here belongs to the crew.',
-							run: flight,
+							title: 'Roll credits',
+							detail: 'The title is yours. The crew voted to stay. You can keep flying after the credits.',
+							run: () => go('credits'),
 						},
+						{ title: 'Keep flying', detail: 'Take black star warrants from the radio.', run: flight },
 					],
 				};
 			case 'guide':
@@ -341,7 +637,7 @@ const start = async function (root: HTMLElement) {
 						{
 							title: 'Working a claim',
 							detail:
-								'Look at a beacon to set course. Steer to take over. Collect cargo, take mail from freighters or dock for work. Five jobs and the flagship Foreclosure earn your deed.',
+								'Look at a beacon to set course. Steer to take over. Collect cargo, take mail or dock. Follow the radio to earn your deed.',
 							run: close.run,
 						},
 						{
@@ -363,9 +659,44 @@ const start = async function (root: HTMLElement) {
 							run: close.run,
 						},
 						{
+							title: 'Search the rim',
+							detail:
+								'In quiet space, press R3, Home or tap radar. A sweep charts nearby contacts. Recover ten cargo bonds for a payday.',
+							run: close.run,
+						},
+						{
+							title: 'Swat incoming fire',
+							detail: 'Fire Briar as a seeker reaches your broadside. Rocks and stations break a shot. Brace before impact.',
+							run: close.run,
+						},
+						{
+							title: 'Bridge orders',
+							detail:
+								device === 'pad'
+									? 'Menu pauses. A opens orders. LB opens radio. View opens options. X cycles guns, Y tracks. LT braces, RT fires.'
+									: 'Pause, then use Orders to aim, repair, surge or maneuver. Open Radio to manage your deed.',
+							run: close.run,
+						},
+						{
+							title: 'Work & wages',
+							detail:
+								'Three minutes under way costs a watch of pay and stores. Refill at Market. Saint Agnes treats crew free.',
+							run: close.run,
+						},
+						{
+							title: 'Squad controls',
+							detail:
+								device === 'pad'
+									? 'LS move. RT fire, A use. Y formation, X lead, LB / RB focus. LT uses gear.'
+									: device === 'keys'
+										? 'WASD move. F fire, Enter use. T formation, C lead, Q / E focus. R uses gear.'
+										: 'Move with the stick. Hold Fire or Use. Cycle your leader, formation, target and gear with squad controls.',
+							run: close.run,
+						},
+						{
 							title: 'Board and defend',
 							detail:
-								'Close within 470 m at 38% enemy hull. Injuries follow the crew home. Deploy a marshal for extra firepower. Move through green kits for first aid.',
+								'Close to 470 m with the enemy below 38% hull, or 70% with drive out. Brace pods. Wounds follow you home.',
 							run: close.run,
 						},
 						close,
@@ -373,11 +704,78 @@ const start = async function (root: HTMLElement) {
 				};
 			case 'settings':
 				return {
-					label: 'Time stopped',
-					title: 'Ship log',
+					label: opening ? 'Sundown Run' : 'Time stopped',
+					title: 'Settings',
 					items: [
-						{ title: away ? 'Resume mission' : 'Resume flight', detail: logbook(c), run: () => go(away ? 'away' : 'helm') },
-						{ title: 'Controls & guide', run: () => go('guide') },
+						...(opening
+							? []
+							: [
+									{
+										title: away ? 'Resume mission' : 'Resume flight',
+										detail: logbook(w),
+										run: () => go(away ? 'away' : 'helm'),
+									},
+								]),
+						{ title: 'Controls & guide', detail: 'Piloting, combat, crew and squad commands.', run: () => go('guide') },
+						...(!opening && !away
+							? [
+									{
+										title: 'Save & return to title',
+										value: 'Log ' + (slot + 1),
+										detail: 'Resume this exact flight, including live salvos and crew injuries.',
+										run: saveExit,
+									},
+								]
+							: []),
+						...(!opening && !away && !storage
+							? [
+									{
+										title: abandon ? 'Confirm exit without saving' : 'Leave without saving',
+										detail: 'Unsaved progress will be lost. Select twice to confirm.',
+										run() {
+											if (abandon) return title();
+											abandon = true;
+										},
+									},
+								]
+							: []),
+						{
+							title: 'Look speed',
+							value: Math.round(prefs.sensitivity * 100) + '%',
+							detail: 'Right stick camera sensitivity.',
+							run() {
+								prefs.sensitivity = prefs.sensitivity >= 2 ? 0.5 : prefs.sensitivity + 0.25;
+								savePrefs();
+							},
+						},
+						{
+							title: 'Invert vertical look',
+							value: prefs.invert ? 'On' : 'Off',
+							run() {
+								prefs.invert = !prefs.invert;
+								savePrefs();
+							},
+						},
+						{
+							title: 'Stick dead zone',
+							value: Math.round(prefs.deadzone * 100) + '%',
+							detail: 'Increase if your ship moves with both sticks at rest.',
+							run() {
+								prefs.deadzone = prefs.deadzone >= 0.35 ? 0.1 : Math.round((prefs.deadzone + 0.05) * 100) / 100;
+								savePrefs();
+							},
+						},
+						...(!opening && !away
+							? [
+									{
+										title: 'Flight tips',
+										value: w.story.training === 255 ? 'Off' : 'On',
+										run() {
+											w.story.training = w.story.training === 255 ? 0 : 255;
+										},
+									},
+								]
+							: []),
 						{
 							title: 'Sound',
 							value: Math.round(volume * 100) + '%',
@@ -396,7 +794,7 @@ const start = async function (root: HTMLElement) {
 							? [
 									{
 										title: mission === 'defense' ? 'Surrender' : 'Recall squad',
-										detail: 'Injuries stay with the crew.',
+										detail: 'Wounds stay with the crew. Extract to keep field treatment and rewards.',
 										run: () => conclude(false),
 									},
 								]
@@ -419,11 +817,20 @@ const start = async function (root: HTMLElement) {
 		const item = menu().items[i];
 		if (!item) return;
 		index = i;
+		if (screen === 'title') fromTitle = i;
+		const wasNested = nested(state);
 		audio.cue('select');
 		item.run();
-		if (screen === 'port') checkpoint();
+		if (screen === 'port') {
+			if (!wasNested && nested(state)) {
+				index = 0;
+				focus = '';
+			}
+			checkpoint();
+		}
 	};
 	const switchTab = function (name: Tab) {
+		state = {};
 		tab = name;
 		index = 0;
 		focus = '';
@@ -439,13 +846,17 @@ const start = async function (root: HTMLElement) {
 				case 'pause':
 					return screen === 'helm' ? go('pause') : flight();
 				case 'nav':
-					if (screen === 'helm') return go('nav');
+					if (screen === 'helm') {
+						w.story.training |= 8;
+						return go('nav');
+					}
 					return go('settings');
 				case 'left':
 				case 'right':
 				case 'up':
 				case 'down':
 					shunt(w, cmd === 'left' ? 0 : cmd === 'up' ? 1 : cmd === 'right' ? 2 : 3);
+					w.story.training |= 4;
 					audio.cue('power');
 					return;
 				case 'track': {
@@ -470,6 +881,11 @@ const start = async function (root: HTMLElement) {
 					return;
 				}
 				case 'center':
+					if (screen === 'helm' && w.quiet >= 5 && !w.pinned) {
+						sweep(w);
+						audio.cue('power');
+						checkpoint();
+					}
 					return camera.center();
 				case 'switch': {
 					if (p.charge || p.salvo) return notify('Battery committed');
@@ -478,6 +894,8 @@ const start = async function (root: HTMLElement) {
 					return;
 				}
 				case 'brace':
+					if (!p.systems.hp[2]) return notify('Shield disabled · Send repair team');
+					if (!w.power[1]) return notify('Route power to Shield');
 					return brace(w, audio.cue);
 				case 'fire':
 					if (fault(w)) return notify(fault(w));
@@ -485,12 +903,18 @@ const start = async function (root: HTMLElement) {
 				case 'back':
 					return screen === 'pause' ? flight() : stop(w);
 				case 'boost':
+					if (!c.life.fuel) return notify('Dry tanks · Impulse available · Refill at Market');
+					if (!w.power[2]) return notify('Route power to Drive');
 					w.pilot = false;
 					w.boost = !w.boost;
 					w.throttle = w.boost ? 1 : w.throttle;
 					return;
+				case 'sink':
+					if (screen === 'pause') go('radio');
+					return;
 				case 'ok':
 					if (screen === 'helm') interact();
+					else go('orders');
 					return;
 				default:
 					return;
@@ -499,15 +923,20 @@ const start = async function (root: HTMLElement) {
 		if (screen === 'away') {
 			if (away?.info().result) return;
 			if (cmd === 'pause' || cmd === 'back') go('pause');
+			else if (cmd === 'switch' || cmd === 'track' || cmd === 'brace' || cmd === 'rise' || cmd === 'sink')
+				away?.command(cmd);
 			return;
 		}
+		if (screen === 'title' && cmd === 'pause') return choose(index);
+		if (screen === 'nav' && cmd === 'track') return go('radio');
 		if (cmd === 'back' || cmd === 'pause' || (cmd === 'nav' && screen === 'nav')) return menuBack();
-		if (cmd === 'ok') return choose(index);
+		if (cmd === 'ok') return screen === 'guide' ? menuBack() : choose(index);
 		const direction = cmd === 'up' || cmd === 'left' || cmd === 'sink' ? -1 : 1;
 		if (screen === 'port' && (cmd === 'left' || cmd === 'right' || cmd === 'rise' || cmd === 'sink')) {
 			return switchTab(tabs[(tabs.indexOf(tab) + direction + tabs.length) % tabs.length] ?? 'Jobs');
 		}
 		if (cmd === 'down' || cmd === 'up' || cmd === 'left' || cmd === 'right') {
+			abandon = false;
 			const n = menu().items.length;
 			index = (index + direction + n) % n;
 			audio.cue('move');
@@ -528,6 +957,7 @@ const start = async function (root: HTMLElement) {
 		},
 		audio.unlock,
 		interrupt,
+		prefs,
 	);
 	window.addEventListener(
 		'pointermove',
@@ -554,7 +984,7 @@ const start = async function (root: HTMLElement) {
 				) => html`<button style="left:${x(s.x)}%;top:${x(s.z)}%" class="${'kind' in s ? s.kind : 'outlaw'} ${index === i ? 'lit' : ''}" @click=${() => choose(i)}
 				@pointerenter=${(e: PointerEvent) => {
 					if (e.pointerType === 'mouse') index = i;
-				}}>${'kind' in s ? (s.kind === 'port' ? '✦' : s.kind === 'planet' ? '●' : '◇') : '▴'}</button>`,
+				}}>${'kind' in s ? (s.kind === 'port' ? '✦' : s.kind === 'planet' ? '●' : s.kind === 'cache' ? '•' : '◇') : '▴'}</button>`,
 			)}
 		</div>`;
 	};
@@ -562,9 +992,12 @@ const start = async function (root: HTMLElement) {
 		const page = menu(),
 			list = page.items;
 		index = Math.max(0, Math.min(index, list.length - 1));
-		return html`<div class="overlay ${screen}">
+		return html`<div class="overlay ${screen === 'orders' ? 'bridge' : screen}">
 			${screen === 'nav' ? chart() : ''}
-			<section><small>${page.label}</small><h1>${page.title}</h1>
+			<section>${screen === 'title' ? html`${brand()}<small class="kicker"><i></i> A frontier western <i></i></small>` : html`<small>${page.label}</small><h1>${page.title}</h1>`}
+				${screen === 'intro' ? html`<div class="intro-copy">“June here. Company’s calling in our note. There’s an old survey vault at Red Bluff and somebody’s paying good money to keep it shut. Find a claim, find a mail wreck, and we might just keep flying.”</div>` : ''}
+				${screen === 'deed' ? html`<div class="intro-copy">${dispatch(w)}<br>${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'} · ${c.kills} ${c.kills === 1 ? 'ship' : 'ships'} taken · ${w.story.rescues} ${w.story.rescues === 1 ? 'freighter' : 'freighters'} saved</div>` : ''}
+				${screen === 'credits' ? html`<div class="intro-copy">For the ones who keep the engines running long after the last train leaves.</div>` : ''}
 				${screen === 'port' ? html`<nav>${k('LB', 'Q')}${tabs.map(t => html`<button class=${tab === t ? 'chosen' : ''} @click=${() => switchTab(t)}>${t}</button>`)}${k('RB', 'E')}</nav>` : ''}
 				${screen === 'port' || screen === 'nav' ? manifest(w) : ''}
 				<div class="list">${list.map(
@@ -573,14 +1006,25 @@ const start = async function (root: HTMLElement) {
 						if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) index = i;
 					}}
 					@click=${() => {
-						if (device === 'touch' && index !== i && (screen === 'port' || screen === 'guide' || screen === 'nav')) {
+						if (
+							device === 'touch' &&
+							index !== i &&
+							(screen === 'port' ||
+								screen === 'guide' ||
+								screen === 'nav' ||
+								screen === 'journal' ||
+								screen === 'radio' ||
+								screen === 'team' ||
+								screen === 'orders')
+						) {
 							index = i;
 							audio.cue('move');
 						} else if (screen !== 'guide' || i === list.length - 1) choose(i);
+						else index = i;
 					}}>${row.portrait !== undefined ? portrait(row.portrait) : ''}<span>${row.title}</span><b>${row.value}</b></button>`,
 				)}</div>
 				<div class="detail">${list[index]?.detail}</div>
-				<footer>${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} <button @click=${menuBack}>${k('B', 'Esc')}${screen === 'port' ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button></footer>
+				<footer>${screen === 'nav' ? html`<button @click=${() => go('radio')}>${k('Y', 'T')}Radio</button>` : ''}${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} ${screen === 'title' ? '' : html`<button @click=${menuBack}>${k('B', 'Esc')}${screen === 'port' && !nested(state) ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button>`}</footer>
 			</section></div>`;
 	};
 	const paint = function () {
@@ -600,7 +1044,7 @@ const start = async function (root: HTMLElement) {
 		);
 		const id = screen + '-' + tab + index;
 		if (focus !== id) {
-			if (device !== 'touch') ui.querySelector('.row.chosen')?.scrollIntoView({ block: 'nearest' });
+			if (device !== 'touch' || index === 0) ui.querySelector('.row.chosen')?.scrollIntoView({ block: 'nearest' });
 			focus = id;
 		}
 	};
@@ -640,7 +1084,13 @@ const start = async function (root: HTMLElement) {
 		const axes = input.poll(dt, now);
 		Object.assign(helm, { yaw: axes.x, thrust: -axes.y, lift: axes.lift, fire: axes.firing });
 		if (busy) return;
+		if (screen === 'helm') {
+			if (helm.thrust || w.pilot) w.story.training |= 1;
+			if (helm.lift) w.story.training |= 2;
+			if (helm.fire && p.charge) w.story.training |= 16;
+		}
 		const before = c.kills;
+		const money = c.cash;
 		ecs.update(dt);
 		if (screen === 'helm') {
 			if (!p.hp) {
@@ -664,7 +1114,7 @@ const start = async function (root: HTMLElement) {
 			} else if (deed(w)) {
 				checkpoint();
 				go('deed');
-			} else if (before !== c.kills || (w.quiet > 5 && w.time - lastSave >= 12)) checkpoint();
+			} else if (money !== c.cash || before !== c.kills || (w.quiet > 5 && w.time - lastSave >= 12)) checkpoint();
 		}
 		if (screen === 'away' && away) {
 			const n = Math.ceil(dt * 60);
@@ -674,17 +1124,25 @@ const start = async function (root: HTMLElement) {
 		}
 		audio.drive(screen === 'helm' ? p.speed : 0, screen === 'helm' ? w.spool : 0);
 		audio.scene(
-			screen === 'pause' || screen === 'settings' || screen === 'guide' || screen === 'nav'
-				? 'pause'
-				: away
-					? 'away'
-					: screen === 'lost'
-						? 'loss'
-						: screen === 'deed'
-							? 'win'
-							: screen === 'helm' && w.quiet < 5
-								? 'battle'
-								: 'chart',
+			opening
+				? 'title'
+				: screen === 'pause' ||
+					  screen === 'settings' ||
+					  screen === 'guide' ||
+					  screen === 'nav' ||
+					  screen === 'radio' ||
+					  screen === 'orders' ||
+					  screen === 'journal'
+					? 'pause'
+					: away
+						? 'away'
+						: screen === 'lost'
+							? 'loss'
+							: screen === 'deed'
+								? 'win'
+								: screen === 'helm' && w.quiet < 5
+									? 'battle'
+									: 'chart',
 		);
 		const width = root.clientWidth,
 			height = root.clientHeight;
@@ -699,7 +1157,12 @@ const start = async function (root: HTMLElement) {
 			y = Math.round(height * dpr);
 		if (x !== canvas.width || y !== canvas.height) renderer.setSize(x, y, false);
 		if (away) away.draw(renderer);
-		else camera.draw(dt, screen === 'port');
+		else
+			camera.draw(
+				dt,
+				screen === 'port' || opening || screen === 'deed' || screen === 'credits',
+				opening || screen === 'deed' || screen === 'credits',
+			);
 		paint();
 	};
 	ui.replaceChildren();

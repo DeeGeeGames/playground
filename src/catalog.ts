@@ -29,6 +29,7 @@ export const experiments: readonly Experiment[] = [
 		description: 'Fly the rim from behind the guns. Haul freight, turn a heavy broadside on outlaws and take your crew planetside to earn the deed to your ship.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Open-world space western',
+		status: 'Full game',
 	},
 	{
 		title: 'Gunstride',

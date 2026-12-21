@@ -127,8 +127,18 @@ const battery = function(root: Group, p: typeof frontier, ink: Ink) {
 
 const palette = { player: frontier, raider, trader };
 
+const livery = function(hull: number, faction: Ship['faction']) {
+	if (faction !== 'player') return palette[faction];
+	switch (hull) {
+		case 1: return { ...frontier, stripe: 0x1799a8, hull: 0x77abb5, panel: 0xf8e8c8, trim: 0x435876 };
+		case 2: return { ...frontier, panel: 0xffce60, hull: 0xc78033, stripe: 0xb44223, trim: 0x754741 };
+		case 3: return { ...frontier, panel: 0xffedc6, hull: 0x8f98b1, stripe: 0xfe973d, trim: 0x6e4b69 };
+		default: return frontier;
+	}
+};
+
 export const createHull = function(hull: number, faction: Ship['faction'], ink: Ink) {
-	const p = palette[faction];
+	const p = livery(hull,faction);
 	const enemy = faction === 'raider';
 	const root = new Group();
 	const { plate, mesh, box, disk, tube, dash } = tools(root);
@@ -209,6 +219,11 @@ export const createHull = function(hull: number, faction: Ship['faction'], ink: 
 		drive(-150, z);
 		// The outriggers carry the navigation lamps above the drive exhaust.
 		const tip = span * side;
+		if (dread) {
+			plate(p.keel,[-146,4,2,24,2,tip],[-120,10,0,17,2,side*73],[-77,9,-4,11,3,side*51]);
+			plate(p.panel,[-144,3,6,44,1,tip],[-127,5,7,33,2,tip-side*5],[-105,6,5,12,2,tip-side*25]);
+			box(p.stripe,-130,22,tip-side*4,6,22,10);
+		}
 		plate(p.iron, [-141, 3, 0, 5, 1, tip], [-108, 13, -6, 9, 3, z + side*18], [-78, 12, -3, 9, 2, z]);
 		plate(p.hull, [-139, 3, 4, 7, 1, tip], [-109, 12, 5, 12, 2, z + side*18], [-80, 11, 5, 10, 2, z]);
 		plate(p.stripe, [-141, 4, 2, 8, 1, tip], [-130, 6, 4, 9, 1, tip - side*8]);
@@ -357,10 +372,27 @@ export const createHull = function(hull: number, faction: Ship['faction'], ink: 
 			for (const side of sides) {
 				plate(p.hull, [-64, 3, 10, 23, 2, side * 7], [-34, 7, 9, 26, 4, side * 12], [16, 5, 8, 23, 3, side * 10]);
 			}
+			// Paired cooling vanes give the fast frigate a forked spine.
+			for(const side of sides) {
+				plate(p.iron,[-72,2,26,46,1,side*26],[-47,5,18,37,2,side*17],[-3,5,15,22,2,side*13]);
+				plate(p.panel,[-71,2,38,47,1,side*26],[-48,5,27,38,2,side*17],[3,4,18,24,1,side*13]);
+				plate(p.stripe,[-65,3,28,44,1,side*24],[-58,4,26,41,1,side*21]);
+			}
 			box(p.glow, -22, 23.95, 0, 70, 1.6, 5, true);
 			for (let x = -50; x < 13; x += 10) box(p.iron, x, 25, 0, 2, 2.5, 16);
 			break;
 		case 2:
+			// Two ranks of bonded containers and a high-visibility hoist.
+			for(const x of [-52,-30,-8,14]) {
+				for(const side of sides) {
+					const color = x === -30 ? p.panel : x === -8 ? p.stripe : p.hull;
+					const z = side*12;
+					box(p.keel,x,28,z,22,3,24);
+					box(color,x,38,z,20,18,22);
+					for(const d of [-7,7])box(p.iron,x+d,38,z,1.5,19,23);
+					box(p.lamp,x,39,side*23,6,3,.8,true);
+				}
+			}
 			for (let i = 0; i < 6; i++) {
 				const x = -58 + i * 13;
 				plate(i % 3 ? p.stripe : p.hull, [x - 6, 21, 9, 28, 5], [x + 6, 21, 9, 28, 5]);
@@ -377,6 +409,17 @@ export const createHull = function(hull: number, faction: Ship['faction'], ink: 
 				}
 			}
 			box(p.glow, -21, 28, 0, 54, 1, 2.8, true);
+			// Armored flag bridge and raised observation deck above the missile cells.
+			plate(p.keel, [-30,8,20,45,3],[-12,13,24,57,3],[8,10,28,54,3],[15,6,28,36,2]);
+			plate(p.hull, [-22,11,39,54,3],[-10,18,42,60,4],[6,14,42,57,4]);
+			box(p.stripe,-9,57,0,29,3,34);
+			box(p.iron,-8,61,0,26,6,31);
+			box(p.panel,-8,65,0,29,3,35);
+			for(const side of sides) {
+				for(let x=-17;x<=2;x+=6)box(p.lamp,x,61,side*15.6,4,2,1,true);
+				box(p.iron,-12,70,side*10,2,12,2);
+				box(p.glow,-12,76,side*10,2,2,2,true);
+			}
 			break;
 		default:
 			plate(p.hull, [-56, 14, 7, 20, 4], [-39, 20, 7, 24, 4], [9, 20, 7, 24, 4], [31, 11, 7, 20, 4]);
@@ -450,13 +493,15 @@ export const createHull = function(hull: number, faction: Ship['faction'], ink: 
 
 // A single welded mesh in two draws for distant traffic.
 export const createSilhouette = function(hull: number, faction: Ship['faction'], ink: Ink) {
-	const p = palette[faction];
+	const p = livery(hull,faction);
 	const root = new Group();
 	const { plate, box, tube } = tools(root);
 	plate(p.hull, [-115, 27, -15, 17, 4], [-56, 48, -20, 18, 6], [70, 48, -21, 18, 5], [145, 12, -12, 15, 3]);
 	box(p.steel, -18, -14, 0, 207, 22, 54);
 	box(p.panel, 40, 27, -3, 44, 20, 38);
 	box(p.stripe, 15, 19, 0, 23, 4, 62);
+	if (hull===2) box(p.stripe,-19,29,0,88,36,44);
+	if (hull===3) box(p.panel,-9,44,0,29,42,34);
 	for (const side of sides) {
 		const z = tail(hull, faction === 'raider').driveOffset * side;
 		tube(p.keel, -150, -82, 0, z, 12, 16);

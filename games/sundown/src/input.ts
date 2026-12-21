@@ -65,8 +65,24 @@ const keys = new Map<string, Command>([
 	['Digit4', 'down'],
 ]);
 export type Axes = { x: number; y: number; lift: number; firing: boolean; using: boolean };
-const axis = function (x: number) {
-	return (Math.sign(x) * Math.max(0, Math.abs(x) - 0.2)) / 0.8;
+export const preferences = function () {
+	const values = { sensitivity: 1, invert: false, deadzone: 0.2 };
+	try {
+		const raw: unknown = JSON.parse(localStorage.getItem('experiments:sundown:v1:sticks') ?? 'null');
+		if (raw && typeof raw === 'object') {
+			if ('invert' in raw && typeof raw.invert === 'boolean') values.invert = raw.invert;
+			if ('sensitivity' in raw && typeof raw.sensitivity === 'number' && raw.sensitivity >= 0.5 && raw.sensitivity <= 2)
+				values.sensitivity = raw.sensitivity;
+			if ('deadzone' in raw && typeof raw.deadzone === 'number' && raw.deadzone >= 0.05 && raw.deadzone <= 0.4)
+				values.deadzone = raw.deadzone;
+		}
+	} catch {
+		/* Browser storage may be unavailable. */
+	}
+	return values;
+};
+const axis = function (x: number, threshold = 0.2) {
+	return (Math.sign(x) * Math.max(0, Math.abs(x) - threshold)) / (1 - threshold);
 };
 type Scene = 'play' | 'menu' | 'orders';
 export const bind = function (
@@ -77,13 +93,27 @@ export const bind = function (
 	orbit: (x: number, y: number) => void,
 	unlock: () => void,
 	interrupt: () => void,
+	prefs: ReturnType<typeof preferences>,
 ) {
 	const held = new Set<string>();
 	const pointers = new Map<number, Command>();
 	let drag: { id: number; x: number; y: number } | undefined;
 	let stick: { id: number; x: number; y: number; u: number; v: number } | undefined;
 	let owner = -1,
-		waiting = false;
+		reconnecting = false,
+		revision = 0;
+	const muted = new Set<number>();
+	const sticks = new Set<number>();
+	const latch = function (pad: Gamepad | undefined | null) {
+		muted.clear();
+		sticks.clear();
+		if (!pad) return;
+		pad.buttons.forEach((button, i) => {
+			if (button.pressed) muted.add(i);
+		});
+		for (const i of [0, 2])
+			if (Math.max(Math.abs(pad.axes[i] ?? 0), Math.abs(pad.axes[i + 1] ?? 0)) > prefs.deadzone) sticks.add(i);
+	};
 	let last = new Set<number>();
 	let nav = '',
 		repeat = 0;
@@ -92,7 +122,9 @@ export const bind = function (
 		pointers.clear();
 		drag = stick = undefined;
 		nav = '';
-		waiting = owner >= 0;
+		revision++;
+		// Only the controls held through a transition need to return to neutral.
+		if (owner >= 0) latch(navigator.getGamepads?.()[owner]);
 	};
 	const blur = function () {
 		clear();
@@ -179,10 +211,14 @@ export const bind = function (
 		const pads = navigator.getGamepads?.() ?? [];
 		if (owner >= 0 && !pads[owner]) {
 			owner = -1;
+			reconnecting = true;
 			last.clear();
 			blur();
 		}
-		const pad = pads[owner] ?? pads.find(p => p && (p.buttons.some(v => v.pressed) || p.axes.some(v => Math.abs(v) > 0.45)));
+		const pad =
+			pads[owner] ??
+			(reconnecting ? pads.find(p => p?.connected) : undefined) ??
+			pads.find(p => p && (p.buttons.some(v => v.pressed) || p.axes.some(v => Math.abs(v) > 0.45)));
 		const pressed = new Set<number>();
 		let x = 0,
 			y = 0;
@@ -191,14 +227,21 @@ export const bind = function (
 		};
 		if (pad) {
 			owner = pad.index;
-			const axes = pad.axes.slice(0, 4).map(axis);
+			if (reconnecting) {
+				latch(pad);
+				reconnecting = false;
+			}
+			const axes = pad.axes.slice(0, 4).map(n => axis(n, prefs.deadzone));
+			for (const i of sticks) {
+				if (Math.max(Math.abs(axes[i] ?? 0), Math.abs(axes[i + 1] ?? 0)) < 0.16) sticks.delete(i);
+				else axes[i] = axes[i + 1] = 0;
+			}
+			for (const i of muted) if (!pad.buttons[i]?.pressed) muted.delete(i);
 			x = axes[0] ?? 0;
 			y = axes[1] ?? 0;
-			for (let i = 0; i < padKeys.length; i++) if (pad.buttons[i]?.pressed) pressed.add(i);
-			if (waiting) {
-				if (!pressed.size && axes.every(v => Math.abs(v) < 0.16)) waiting = false;
-				x = y = 0;
-			} else if (!document.hidden) {
+			for (let i = 0; i < padKeys.length; i++) if (pad.buttons[i]?.pressed && !muted.has(i)) pressed.add(i);
+			const initial = revision;
+			if (!document.hidden) {
 				const rx = axes[2] ?? 0,
 					ry = axes[3] ?? 0;
 				const direction =
@@ -214,29 +257,37 @@ export const bind = function (
 				const edges = [...pressed].filter(i => !last.has(i));
 				if (edges.length || x || y || rx || ry) change('pad');
 				if (edges.length) unlock();
-				if (scene() !== 'menu' && (rx || ry)) orbit(rx * dt * 2.25, ry * dt * 1.35);
+				if (scene() !== 'menu' && (rx || ry))
+					orbit(rx * dt * 2.25 * prefs.sensitivity, ry * dt * 1.35 * prefs.sensitivity * (prefs.invert ? -1 : 1));
 				for (const i of edges) {
 					const k = padKeys[i];
 					if (k) send(k);
-					if (waiting || scene() === 'menu') break;
+					if (revision !== initial || scene() === 'menu') break;
 				}
-				if (!waiting && !edges.length && direction && scene() === 'menu' && (nav !== direction || now > repeat)) {
+				if (
+					revision === initial &&
+					!edges.length &&
+					direction &&
+					scene() === 'menu' &&
+					(nav !== direction || now > repeat)
+				) {
 					send(direction);
 					repeat = now + (nav === direction ? 165 : 390);
 				}
-				nav = direction;
+				nav = initial === revision ? direction : '';
 			}
 			last = pressed;
+			if (revision !== initial) x = y = 0;
 		}
 		const active = function (k: Command) {
-			return (!waiting && pressed.has(padKeys.indexOf(k))) || [...pointers.values()].includes(k);
+			return (!muted.has(padKeys.indexOf(k)) && pressed.has(padKeys.indexOf(k))) || [...pointers.values()].includes(k);
 		};
 		const dx = on('KeyL') - on('KeyJ'),
 			dy = on('KeyK') - on('KeyI');
 		if (scene() !== 'menu' && (dx || dy)) orbit(dx * dt * 2, dy * dt);
 		return {
-			x: on('KeyD') - on('KeyA') || on('ArrowRight') - on('ArrowLeft') || axis(stick?.u ?? 0) || (waiting ? 0 : x),
-			y: on('KeyS') - on('KeyW') || on('ArrowDown') - on('ArrowUp') || axis(stick?.v ?? 0) || (waiting ? 0 : y),
+			x: on('KeyD') - on('KeyA') || on('ArrowRight') - on('ArrowLeft') || axis(stick?.u ?? 0) || x,
+			y: on('KeyS') - on('KeyW') || on('ArrowDown') - on('ArrowUp') || axis(stick?.v ?? 0) || y,
 			lift: Number(active('rise') || held.has('KeyE')) - Number(active('sink') || held.has('KeyQ')),
 			firing: active('fire') || held.has('KeyF'),
 			using: active('ok') || held.has('Enter'),

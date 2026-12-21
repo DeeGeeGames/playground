@@ -1,0 +1,270 @@
+.expedition {
+	background: linear-gradient(#0e0c1bd1, transparent 27%, transparent 70%, #070a19cc);
+	font-size: 1rem;
+}
+.away-mast,
+.away-watch,
+.away-hands,
+.away-orders,
+.away-triggers,
+.away-use {
+	position: absolute;
+}
+.away-mast {
+	top: 3.4%;
+	left: 2.8%;
+	max-width: 70%;
+	padding-left: 0.8rem;
+	border-left: 0.21rem solid var(--gold);
+	pointer-events: none;
+}
+.away-mast strong {
+	font-size: 1.72rem;
+}
+.away-hint {
+	color: #d3f9fc;
+	display: block;
+	margin-top: 0.23em;
+}
+.away-watch,
+.away-orders,
+.away-triggers {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.28rem;
+}
+.away-watch {
+	top: 3.4%;
+	right: 2.8%;
+	gap: 0.66rem;
+}
+.away-scope {
+	background: #091322d6;
+	border: 1px solid #ffeddc88;
+	width: clamp(105px, 15vw, 19vh);
+	overflow: visible;
+	pointer-events: none;
+}
+.away-hands,
+.away-orders,
+.away-triggers {
+	bottom: 3.5%;
+}
+.away-hands {
+	left: 2.8%;
+	display: flex;
+	gap: 0.2rem;
+	flex-direction: column;
+	pointer-events: none;
+}
+.away-hands > div {
+	color: var(--hand);
+	background: #0b1022bb;
+	padding: 0.23rem 0.45rem;
+	width: 8.1rem;
+	border: 1px solid transparent;
+}
+.away-hands > div > div {
+	display: flex;
+	justify-content: space-between;
+}
+.away-hands i,
+.away-use i {
+	display: block;
+	background: currentColor;
+	height: 0.18rem;
+	margin-top: 0.2rem;
+}
+.away-hands .point {
+	border-color: currentColor;
+}
+.away-orders,
+.away-use {
+	left: 50%;
+	transform: translateX(-50%);
+	width: max-content;
+	align-items: center;
+}
+.away-move {
+	margin-right: 0.35em;
+}
+.away-orders .packed {
+	color: #81efee;
+	border-color: #5ccfd0;
+}
+.away-orders .spent {
+	color: #c1baba;
+}
+.away-use {
+	top: 65%;
+	background: #101827ee;
+	color: var(--gold);
+	padding: 0.58rem 1rem;
+	max-width: 95%;
+	text-align: center;
+	pointer-events: none;
+}
+.away-use kbd {
+	margin-right: 0.35rem;
+}
+.away-triggers {
+	right: 2.8%;
+}
+.away-fire {
+	border-color: var(--gold);
+	background: #80361ee6;
+}
+.away-transfer {
+	position: absolute;
+	inset: 0;
+	background: #0b0f20;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	animation: away-cross 0.7s ease-in forwards;
+	pointer-events: none;
+}
+@keyframes away-cross {
+	from,
+	to {
+		opacity: 0;
+	}
+	14%,
+	85% {
+		opacity: 1;
+	}
+}
+[data-device='touch'] .expedition .away-hands {
+	bottom: calc(7% + 110px);
+}
+[data-device='touch'] .expedition .away-triggers button {
+	min-height: 4rem;
+	min-width: 4rem;
+	border-radius: 50%;
+}
+[data-device='touch'] .expedition .away-orders button {
+	padding: 0.35rem 0.5rem;
+}
+@media (max-aspect-ratio: 3/2), (max-width: 900px) {
+	.away-move {
+		display: none;
+	}
+	.away-orders button,
+	.away-triggers button {
+		padding: 0.42em 0.49em;
+		gap: 0.25em;
+	}
+	.away-hands > div {
+		width: 6.4rem;
+	}
+}
+@media (max-width: 670px), (max-height: 440px) {
+	.away-mast {
+		max-width: 68%;
+		padding-left: 0.48em;
+	}
+	.away-mast strong {
+		font-size: 1.22rem;
+	}
+	.away-mast small,
+	.away-hint {
+		font-size: 0.81rem;
+		letter-spacing: 0.04em;
+	}
+	.away-watch {
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.3rem;
+	}
+	.away-scope {
+		width: 5.5rem;
+	}
+	.away-use {
+		top: 62%;
+		font-size: 0.96rem;
+		padding: 0.35rem 0.62rem;
+	}
+	.away-hands {
+		bottom: calc(4% + 2.4rem);
+		gap: 0.09rem;
+	}
+	.away-hands > div {
+		padding: 0.1em 0.3em;
+		font-size: 0.9rem;
+	}
+	.away-orders {
+		left: 2.8%;
+		transform: none;
+		gap: 0.17em;
+	}
+	.away-triggers,
+	.away-orders {
+		font-size: 0.9rem;
+	}
+	.away-triggers button,
+	.away-orders button {
+		padding: 0.34em 0.38em;
+	}
+	[data-device='touch'] .expedition .away-hands {
+		bottom: calc(4% + 87px);
+	}
+	[data-device='touch'] .expedition .away-orders {
+		left: 21%;
+	}
+	[data-device='touch'] .expedition .away-triggers button {
+		min-width: 3.3rem;
+		min-height: 3.3rem;
+	}
+	[data-device='touch'] .expedition .away-orders button {
+		padding: 0.35rem 0.36rem;
+	}
+}
+@media (max-width: 540px), (max-aspect-ratio: 1/1) {
+	.away-orders {
+		left: 2.8%;
+		right: 2.8%;
+		bottom: 2%;
+		width: auto;
+		display: grid;
+		grid-template-columns: repeat(4, auto);
+	}
+	.away-orders button {
+		flex-direction: column;
+		white-space: nowrap;
+		font-size: 0.87rem;
+		padding: 0.32rem 0.2rem;
+	}
+	.away-triggers {
+		bottom: calc(3% + 3.4rem);
+	}
+	.away-hands {
+		bottom: calc(3% + 3.4rem);
+	}
+	.away-hands > div {
+		width: 7rem;
+		padding: 0.22rem 0.4rem;
+	}
+	.away-mast small {
+		max-width: 60vw;
+		line-height: 1.2;
+	}
+	.away-use {
+		top: 59%;
+	}
+	[data-device='touch'] .expedition .stick,
+	[data-device='touch'] .expedition .away-triggers {
+		bottom: calc(4% + 3rem);
+	}
+	[data-device='touch'] .expedition .away-hands {
+		flex-direction: row;
+		bottom: calc(6% + 9.2rem);
+		gap: 0.24rem;
+	}
+	[data-device='touch'] .expedition .away-hands > div {
+		width: 5.65rem;
+	}
+	[data-device='touch'] .expedition .away-orders {
+		left: 2.8%;
+	}
+}
