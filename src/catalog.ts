@@ -85,7 +85,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/winterjaw/cover.webp',
 		thumbnailAlt: 'A scarred grey wolf on a forest ridge under the rising sun.',
 		href: './games/winterjaw/',
-		description: 'Lead a starving wolf pack through alpine woods, salt beaches and frozen passes. Hunt, outfight nine alphas and reopen the trails home.',
+		description: 'Trace your mother’s last howl to Cinder Gorge and Starfall Fen. Hunt for a starving pack and outfight nine alphas to lead them home.',
 		controls: 'Gamepad · Keyboard + Mouse · Touch',
 		category: 'Survival RPG',
 		status: 'Full game',

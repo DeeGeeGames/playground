@@ -2,6 +2,7 @@ const svg = function(path: string) {
 	return '<svg viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">' + path + '</svg>';
 };
 export const symbols = {
+	lock: svg('<path d="M8 14V9a8 8 0 0 1 16 0v5h3v15H5V14Zm4 0h8V9a4 4 0 0 0-8 0Zm2 5v6h4v-6Z" fill-rule="evenodd"/>'),
 	wolf: svg('<path d="M2 2 11 7 16 6 21 7 30 2 27 14 30 20 24 18 16 31 8 18 2 20 5 14ZM6 7 8 13 11 10ZM26 7 21 10 24 13ZM8 14 12 18 14 17ZM24 14 18 17 20 18ZM13 23 16 27 19 23Z" fill-rule="evenodd"/>'),
 	life: svg('<path d="M16 28 4 16C-3 8 9 0 16 9 23 0 35 8 28 16Z"/>'),
 	food: svg('<path d="M8 23Q7 6 28 3 30 24 10 25L4 30 3 28 18 13Z"/>'),

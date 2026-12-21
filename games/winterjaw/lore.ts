@@ -1,7 +1,7 @@
 import type { Coat } from './animals';
 import { sites, type Point } from './world';
 
-export const lands = { forest: 'Hearthwood', mountain: 'The White Teeth', beach: 'Amber Coast' };
+export const lands = { gorge: 'Cinder Gorge', fen: 'Starfall Fen', forest: 'Hearthwood', mountain: 'The White Teeth', beach: 'Amber Coast' };
 export const ranks = ['Last Born', 'Runner', 'Pathfinder', 'Hunter', 'Waykeeper', 'First Fang', 'Den Guard', 'Hunt Leader', 'Heir', 'Alpha'];
 export const modes = ['Story', 'Wild', 'Dire'];
 export const abilities = [
@@ -80,7 +80,7 @@ const stories: Omit<Pack, 'x' | 'z'>[] = [
 	}, {
 		name: 'Winterjaw', alpha: 'Cairn', clan: 'Pale Crown', guards: 6, color: '#f5ebd8', moves: ['frost', 'flurry', 'quake', 'rush'],
 		tactic: 'Cairn uses every strike and quickens at half life. Punish missed leaps.',
-		tale: 'Above the last spring we find her bones. Our mother clawed through stone to free a trickle of water. We put our paws in the grooves she left and finish the work.',
+		tale: 'Cairn’s tracks stop at the foot of the last two spires. A single trail winds on between them. I know the print of that crooked toe as well as my own.',
 	},
 ];
 export const packs: Pack[] = stories.map(function(story, index) {
@@ -96,14 +96,9 @@ export const echoes = [
 	{ x: -67, z: -154, name: 'After the roar', story: 'The mountain fell in the night. By morning the river was a string of silver beads, and the birds were already leaving.' },
 	{ x: 59, z: -103, name: 'The last trail', story: 'Mother took the ridge alone. At every bend she looked back until we answered. That is how a wolf says goodbye.' },
 ];
-export const chapters = [
-	['The lean moon', 'A mountainside fell into the river. The elk turned east. Nine packs closed the old trails, and the Hollow pack began to starve.'],
-	['The smallest share', 'Pip won’t wake for his share. Rowan lays the last strip of meat before you. “You eat last by custom, little one. Today you run first.”'],
-	['A path through winter', 'Hunt for the den. Drink from the springs. Break the rival packs by killing their alphas. Share meat, drink from a coastal spring and howl over mountain water. Then come home.'],
-];
 
 export const vows = [
-	{ goal: 'Share a kill with the den', name: 'Pip finds his feet', story: 'The first mouthful takes Pip all morning. By evening he is pulling at Rowan’s tail. At the first sound of your paws, he runs to meet you.' },
+	{ goal: 'Share a kill with the den', name: 'Pip finds his feet', story: 'Pip swallows, then tugs at your ear. “Come listen with me at the den. I know where the sound comes through.”' },
 	{ goal: 'Drink at a coastal spring', name: 'Fresh beneath the salt', story: 'You drink. Fern watches, then digs until the little spring runs clear. The pack can follow the herds to the coast again. Their water keeps your throat cool.' },
 	{ goal: 'Howl at a mountain spring', name: 'A crack in the ice', story: 'Your call resonates in the hollow beneath the ice. A seam opens. All the way down to the den, there is the sound of running water. Rowan answers from the valley.' },
 ];

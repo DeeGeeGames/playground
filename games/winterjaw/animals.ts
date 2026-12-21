@@ -629,12 +629,13 @@ export const wolf = function(coat: Coat): Creature {
 	return create('wolf', coat);
 };
 
-export const prey = function(kind: Exclude<Species, 'wolf'>): Creature {
+export const prey = function(kind: Exclude<Species, 'wolf'> | 'stag'): Creature {
 	const palette = {
+		stag: ['#fff5df', '#ffffff'],
 		deer: ['#c47a41', '#ffe3af'],
 		hare: ['#bdafa2', '#fff2e4'],
 		boar: ['#624136', '#84564a'],
 	} as const;
 	const [fur, chest] = palette[kind];
-	return create(kind, { fur, chest, eyes: '#17161d', scar: 0, fluff: 0, pattern: 0 });
+	return create(kind === 'stag' ? 'deer' : kind, { fur, chest, eyes: '#17161d', scar: 0, fluff: 0, pattern: 0 });
 };

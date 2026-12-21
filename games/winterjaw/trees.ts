@@ -254,7 +254,7 @@ const model = function(kind: Tree, detail: boolean) {
 	return { stem, leaves };
 };
 
-const material = function(map: T.Texture, focus: T.Vector3, time: T.Uniform<number>, crown: boolean) {
+const material = function(map: T.Texture, focus: T.Vector3, time: T.Uniform<number>, crown: boolean, seed = false) {
 	const m = new T.MeshLambertMaterial({
 		map, side: T.DoubleSide, vertexColors: true, alphaTest: crown ? 0.34 : 0,
 	});
@@ -269,6 +269,15 @@ const material = function(map: T.Texture, focus: T.Vector3, time: T.Uniform<numb
 			`);
 		s.fragmentShader = 'varying vec3 world; uniform vec3 focus;\n' +
 			s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n' + sightline);
+		if (seed) {
+			// The seed is sewn into the folded fur, visible from either shore.
+			s.fragmentShader = 'uniform float clock;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+				float d = length((vMapUv - vec2(.255, .62)) * vec2(1.9, 2.76));
+				float light = 1. + .23 * sin(clock * 3.);
+				outgoingLight += vec3(.04, 1.4, 2.) * light * (2. * (1. - smoothstep(.06, .09, d)) + exp(-d * 10.));
+				#include <opaque_fragment>
+			`);
+		}
 		if (crown) {
 			// Preserve the fine tips in mipmaps, then light both sides as one volume.
 			s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `
@@ -289,7 +298,7 @@ const material = function(map: T.Texture, focus: T.Vector3, time: T.Uniform<numb
 			`);
 		}
 	};
-	m.customProgramCacheKey = function() { return crown ? 'winterjaw-crown' : 'winterjaw-bark'; };
+	m.customProgramCacheKey = function() { return seed ? 'winterjaw-seed' : crown ? 'winterjaw-crown' : 'winterjaw-bark'; };
 	return m;
 };
 
@@ -320,7 +329,9 @@ export const forest = function() {
 	const root = new T.Group();
 	const focus = new T.Vector3();
 	const clock = new T.Uniform(0);
-	const trunk = material(bark(), focus, clock, false);
+	const wood = bark();
+	const trunk = material(wood, focus, clock, false);
+	const fur = material(wood, focus, clock, false, true);
 	const needles = material(branch(false), focus, clock, true);
 	const autumn = material(branch(true), focus, clock, true);
 	const batches: T.InstancedMesh[] = [];
@@ -334,7 +345,7 @@ export const forest = function() {
 	};
 	const species = function(kind: Tree) {
 		const trees = placements(kind);
-		const foliage = kind === 'pine' ? needles : kind === 'hide' ? trunk : autumn;
+		const foliage = kind === 'pine' ? needles : kind === 'hide' ? fur : autumn;
 		const layer = function(detail: boolean) {
 			const { stem, leaves } = model(kind, detail);
 			const wood = batch(stem, trunk, trees.length, detail);
@@ -385,6 +396,7 @@ export const forest = function() {
 			mesh.geometry.dispose();
 			mesh.dispose();
 		}
+		fur.dispose();
 		for (const mat of [trunk, needles, autumn]) {
 			mat.map?.dispose();
 			mat.dispose();

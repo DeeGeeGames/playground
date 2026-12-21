@@ -30,6 +30,14 @@ scores = {
         "5--.1- .3-.7- 6----5 4--2-- 1---4- 5--.3- 4--21- 2---..",
         "...... ....5- 3----- ..2-1- 4--... .3-5-- 4--21- 5-----",
         "5--a-b 7--5-- 3--.61 2--.45 6--a-- 5-.7-- 4--2-- 1-----"]),
+    # Hooves on red stone. The opening call in a loping six.
+    "gorge": (96, "dgdcbbcsdgdcgbcd", [
+        "1--.15 4--5-3 1-.35- 7--5-- 6--31- 6-5-3- 2-.42- 5-----",
+        "5-a-b- 7--.45 a---53 2--5-- 4--.1- 6--5-3 2--4-2 1-----"]),
+    # The same interval hanging over the flooded islands.
+    "fen": (62, "bbfgdgasdfcggbcd", [
+        "5----- a----- b--.7- 4----- ...5-a d---c- b--7-- 5-----",
+        "1--5-- 3-.57- b----- d--b-- 4---.1 6--5-3 4--2-- 1-----"]),
     # White teeth
     "mountain": (76, "dgdbgdcsbbfcdgcadgdbgdcs", [
         "1------- 4---.1-- 5------- 3---..13 4--.1--- 5--3-1-- 2---4--- 5-----..",
@@ -68,7 +76,7 @@ def render(name):
     fight = name in ("battle", "alpha")
     summit = name == "mountain"
     alpha = name == "alpha"
-    calm = name in ("forest", "beach", "mountain")
+    calm = name in ("forest", "beach", "mountain", "fen", "gorge")
     returning = name in ("title", "victory")
 
     def add(part, key, pos, beats, volume, pan=0):
@@ -89,6 +97,10 @@ def render(name):
             add("voice", high, .16, bar, .3, .46)
         if alpha or name == "victory" or phrase == 2 and name == "title":
             add("voice", top, .06, bar, .33, -.26)
+        if name == "gorge":
+            add("drum", 35, 0, 3, .61)
+            add("tom", 47, 3, 2, .33, .31)
+            add("seed", 62, 4.5, 1, .18, -.42)
         if fight:
             for j in (0, 1.5, 3, 4, 5.5, 7):
                 add("chop", bass+12, j, .79, .45 if j in (0, 4) else .26, -.24)
@@ -113,7 +125,7 @@ def render(name):
         if name != "defeat":
             pattern = [lo, mid, high, top, high, mid, lo, mid] if i % 2 else [lo, high, mid, top, mid, high, mid, top]
             for j in range(bar):
-                if summit and j not in [0, 4, 7] or name == "forest" and phrase == 2 and i % 2:
+                if name == "fen" and j not in (0, 2, 5) or summit and j not in [0, 4, 7] or name == "forest" and phrase == 2 and i % 2:
                     continue
                 if name == "beach" and j in (1, 4) or fight and j in (3, 7):
                     continue
@@ -135,6 +147,9 @@ def render(name):
                     add("voice", key, j, beats, .46, .31)
             if not fight and not summit or fight and phrase == 3:
                 lead = "harp" if (name == "forest" and phrase in (0, 2)) or name == "defeat" else "reed"
+                if name == "fen":
+                    lead = "glass"
+                    add("voice", key, j, beats, .27, .36)
                 add(lead, key+12, j, beats * .92, .31 if calm else .44, -.09)
                 if returning or name == "defeat":
                     add("voice", key, j, beats, .32, .31)

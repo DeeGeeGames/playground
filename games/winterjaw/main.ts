@@ -7,7 +7,7 @@ import { createMenus } from './menus';
 import { fresh, load, save } from './progress';
 import { createScene } from './scene';
 import { createSound, type Theme } from './sound';
-import { biome, clamp } from './world';
+import { clamp, region } from './world';
 
 void mountGame('winter', async function(root) {
 	const element = function(id: string) {
@@ -63,6 +63,7 @@ void mountGame('winter', async function(root) {
 	root.dataset['device'] = input.device();
 	const menus = createMenus(menu, {
 		game: () => game, saved: () => state.journey, settings, store, device: input.device, notice: hud.show,
+		face: function(yaw) { scene.camera.yaw = yaw; scene.camera.pitch = 0; },
 		start: function(identity, mode) { start(new Game(fresh(identity, mode))); store(); },
 		resume: function() { if (state.journey) start(new Game(structuredClone(state.journey))); },
 		change: function(page) {
@@ -76,7 +77,8 @@ void mountGame('winter', async function(root) {
 				scene.camera.yaw = Math.PI;
 				scene.camera.pitch = 0;
 			}
-			if (['pause', 'claim', 'memory', 'vow', 'ending', 'trial'].includes(page)) store();
+			if (page === 'story' && menus.vision() === 'mother') sound.play('call');
+			if (['pause', 'song', 'cache', 'claim', 'memory', 'vow', 'ending', 'trial'].includes(page)) store();
 			root.classList.remove('arrive');
 			void root.offsetHeight;
 			root.classList.add('arrive');
@@ -100,10 +102,13 @@ void mountGame('winter', async function(root) {
 	const theme = function(): Theme {
 		const page = menus.page();
 		if (menus.title()) return 'title';
+		const vision = menus.vision();
+		if (vision === 'river') return 'victory';
+		if (vision) return vision === 'pack' ? 'forest' : vision === 'fen' || vision === 'answer' ? 'fen' : 'gorge';
 		if (page === 'fall') return 'defeat';
 		if (page === 'claim' || page === 'ending' || game.celebration > 0) return 'victory';
 		if (game.site >= 0) return game.enemies.some(a => a.kind === 'alpha') ? 'alpha' : 'battle';
-		return biome(game.hero.z);
+		return region(game.hero);
 	};
 	const tick = function(cmd: Input, dt: number) {
 		game.step(cmd, dt);
@@ -119,7 +124,7 @@ void mountGame('winter', async function(root) {
 				case 'notice': hud.show(e.text, e.text.length > 45 ? 4.8 : 2.5); break;
 				case 'fx': hud.fx(e); break;
 				case 'battle': case 'level': store(); break;
-				case 'memory': case 'fall': case 'claim': case 'vow': case 'ending': case 'trial':
+				case 'song': case 'cache': case 'memory': case 'fall': case 'claim': case 'vow': case 'ending': case 'trial':
 					menus.show(e.type, 0, e.index);
 					break;
 			}
@@ -152,13 +157,13 @@ void mountGame('winter', async function(root) {
 			}
 			const music = theme();
 			if (music !== lastTheme) {
-				sound.theme(music, biome(game.hero.z));
+				sound.theme(music, region(game.hero));
 				lastTheme = music;
 			}
 			const title = menus.title();
-			if (playing || title || menus.page() === 'ending' || menus.page() === 'trial') instant += dt;
+			if (playing || title || menus.vision() || menus.page() === 'ending' || menus.page() === 'trial') instant += dt;
 			const identity = page === 'create' || page === 'name' ? menus.draft() : active ? game.s.wolf : state.journey?.wolf ?? firstWolf;
-			scene.draw(game, title, page === 'create' || page === 'name', identity, settings, instant, dt, menus.page() === 'ending' || menus.page() === 'trial');
+			scene.draw(game, title, page === 'create' || page === 'name', identity, settings, instant, dt, menus.page() === 'ending' || menus.page() === 'trial', menus.vision());
 			if (playing) hud.render(game, settings, input.device(), dt);
 			const hint = failed ? 'Storage unavailable · This journey lasts until the tab closes' :
 				sound.blocked() ? 'Tap or press a key to enable browser audio' : '';

@@ -1,15 +1,18 @@
 import { details, echoes, firstWolf, modes, options, packs, traits, type Identity } from './lore';
-import { home, type Point } from './world';
+import { crossings, echoWindow, forestWon, milestones, reached, type Trail } from './song';
+import { breadth, caches, edge, home, neck, rim, throat, type Point } from './world';
 
 export const settings = {
 	music: 7, effects: 8, sensitivity: 5, invert: false, shake: true, hints: true, quality: true, rumble: true,
 };
 export type Settings = typeof settings;
+const opening: { trail: Trail } = { trail: 'lost' };
 export const fresh = function(identity: Identity = firstWolf, mode = 1) {
 	return {
 		wolf: { ...identity }, mode, ...home, health: 100, hunger: 57, thirst: 53, stores: mode === 0 ? 34 : 10, time: 0,
 		fang: 0, heart: 0, wind: 0, xp: 0, hunts: 0, drinks: 0, falls: 0, dodges: 0, tracked: 0,
-		wins: Array<number>(), memories: Array<number>(), guards: packs.map(() => 0), ended: false, salt: false, thaw: false, best: 0,
+		...opening, following: true, caches: Array<number>(),
+		wins: Array<number>(), memories: Array<number>(), guards: packs.map(() => 0), ended: false, salt: false, thaw: false, best: 0, bestRun: 0,
 	};
 };
 export type Journey = ReturnType<typeof fresh>;
@@ -21,7 +24,7 @@ export const level = function(s: Journey) {
 };
 export const points = function(s: Journey) { return level(s) - 1 - s.heart - s.fang - s.wind; };
 export const maxLife = function(s: Journey) { return 100 + s.heart * 18 + s.memories.length * 3; };
-export const maxBreath = function(s: Journey) { return 100 + s.wind * 14; };
+export const maxBreath = function(s: Journey) { return 100 + s.wind * 14 + s.caches.length * 5; };
 export const upgrade = function(s: Journey, key: typeof traits[number]['key']) {
 	if (points(s) < 1 || s[key] >= 5) return false;
 	s[key]++;
@@ -29,6 +32,8 @@ export const upgrade = function(s: Journey, key: typeof traits[number]['key']) {
 	return true;
 };
 export const refuge = function(s: Journey, index: number): Point | undefined {
+	const crossing = crossings.find(c => c.id === index);
+	if (crossing && reached(s, crossing.key)) return crossing.point;
 	return index === -1 ? home : s.wins.includes(index) ? packs[index] : undefined;
 };
 export const key = 'playground:winterjaw:v1';
@@ -53,6 +58,14 @@ export const parseJourney = function(data: unknown): Journey | undefined {
 		if (!valid(n, 0, options[k].length - 1, true)) return;
 		s.wolf[k] = n;
 	}
+	const raw = data['trail'] ?? 'lost';
+	const trail = raw === 'lost' ? raw : milestones.find(key => key === raw);
+	const cachesFound = data['caches'] ?? [];
+	if (!trail) return;
+	if (!validList(cachesFound, caches.length) || new Set(cachesFound).size !== cachesFound.length) return;
+	s.trail = trail;
+	s.following = data['following'] !== false;
+	s.caches = cachesFound;
 	const wins = data['wins'];
 	const memories = data['memories'];
 	const guards = data['guards'];
@@ -70,11 +83,19 @@ export const parseJourney = function(data: unknown): Journey | undefined {
 		const n = data[k];
 		const position = k === 'x' || k === 'z';
 		const stat = k === 'fang' || k === 'heart' || k === 'wind';
-		const high = position ? 180 : stat ? 5 : k === 'mode' ? modes.length - 1 : k === 'tracked' ? packs.length - 1
+		const high = position ? (k === 'x' ? edge : rim) : stat ? 5 : k === 'mode' ? modes.length - 1 : k === 'tracked' ? packs.length - 1
 			: k === 'health' ? 210 : ['hunger', 'thirst', 'stores'].includes(k) ? 100 : 1e9;
-		if (!valid(n, position ? -180 : k === 'tracked' ? -1 : 0, high, stat || k === 'mode' || k === 'tracked')) return;
+		if (!valid(n, position ? -high : k === 'tracked' ? -1 : 0, high, stat || k === 'mode' || k === 'tracked')) return;
 		s[k] = n;
 	}
+	// Old journeys retain their original map and any earned Night watch.
+	if (valid(data['bestRun'], 0, echoWindow(s))) s.bestRun = data['bestRun'];
+	if (s.trail === 'river' && !s.thaw) return;
+	if (s.trail !== 'lost' && (!s.hunts || !forestWon(s))) return;
+	if (reached(s, 'fen') && !s.salt) return;
+	if (s.caches.some(i => !reached(s, i < 2 ? 'gorge' : 'fen'))) return;
+	if (Math.abs(s.x) > rim && (!reached(s, s.x < 0 ? 'gorge' : 'fen')
+		|| Math.abs(s.z) > (Math.abs(s.x) < neck ? throat : breadth))) return;
 	return (s.ended && !s.hunts) || points(s) < 0 || s.health <= 0 || s.health > maxLife(s) ? undefined : s;
 };
 export const load = function() {

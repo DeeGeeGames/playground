@@ -4,10 +4,12 @@ import { preyType, progress, type Body, type Game } from './game';
 import { height, landscape } from './landscape';
 import { coat, echoes, packs, type Identity } from './lore';
 import { rockMaterial, surfaceMap, type SurfaceMap } from './materials';
+import { motherCalls } from './song';
+import { trailSigns } from './signs';
 import { skyDome } from './sky';
 import type { Settings } from './progress';
-import { randomStream } from './terrain';
-import { angle, clamp, distance, heading, home, lookout, offset, type Point } from './world';
+import { randomStream, smooth } from './terrain';
+import { angle, arch, clamp, distance, fen, heading, home, lookout, neck, offset, rim as valleyRim, source, stones as islands, type Point } from './world';
 
 const decorations = function(texture: SurfaceMap) {
 	const root = new T.Group();
@@ -93,16 +95,23 @@ const specks = function() {
 	const geometry = new T.BufferGeometry();
 	geometry.setAttribute('position', positions);
 	const material = new T.PointsMaterial({ color: 0xffdf98, size: 0.044, transparent: true, opacity: 0.72, depthWrite: false });
+	material.onBeforeCompile = function(shader) {
+		shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+			#include <color_fragment>
+			diffuseColor.a *= 1. - smoothstep(.08, .5, distance(gl_PointCoord, vec2(.5)));
+		`);
+	};
 	const cloud = new T.Points(geometry, material);
 	cloud.frustumCulled = false;
 	const update = function(p: Point, time: number, menu: boolean) {
-		const snow = p.z < -60;
+		const snow = p.z < -60 && Math.abs(p.x) < valleyRim;
+		const marsh = p.x > neck;
 		const width = menu ? 15 : 42;
 		const y = height(p.x, p.z);
 		const wrap = function(value: number) { return value - Math.floor(value / width + 0.5) * width; };
-		geometry.setDrawRange(0, snow ? size : menu ? 175 : 240);
-		material.color.setHex(snow ? 0xf1fcff : 0xffde8e);
-		material.size = menu ? 0.018 : snow ? 0.056 : 0.037;
+		geometry.setDrawRange(0, snow || marsh ? size : menu ? 175 : 240);
+		material.color.setHex(marsh ? 0x78ffff : snow ? 0xf1fcff : 0xffde8e);
+		material.size = marsh ? .108 : menu ? 0.018 : snow ? 0.056 : 0.037;
 		for (let j = 0; j < geometry.drawRange.count; j++) {
 			const v = seed[j];
 			if (!v) continue;
@@ -127,6 +136,11 @@ const poseOf = function(a: Body, time: number): Pose {
 	};
 };
 const makeAnimal = function(a: Body, site: number): Creature {
+	if (a.kind === 'stag') {
+		const stag = prey(a.kind);
+		stag.root.scale.setScalar(1.37);
+		return stag;
+	}
 	if (preyType(a.kind)) return prey(a.kind);
 	const boss = a.kind === 'alpha';
 	const friend = a.kind === 'pup' || a.kind === 'elder' || a.kind === 'sister';
@@ -146,6 +160,7 @@ const placeAnimal = function(creature: Creature, p: Point, yaw: number, pose: Po
 	root.rotation.set(-Math.atan2(height(front.x, front.z) - height(rear.x, rear.z), 1.2), yaw, 0, 'YXZ');
 	creature.pose(pose);
 };
+export type Vision = 'mother' | 'pack' | 'gorge' | 'fen' | 'stag' | 'answer' | 'river';
 export const createScene = function(canvas: HTMLCanvasElement) {
 	const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.shadowMap.enabled = true;
@@ -158,6 +173,10 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 	const granite = surfaceMap('gneiss');
 	const terrain = landscape(granite);
 	const stones = decorations(granite);
+	const signs = trailSigns(granite);
+	const mother = wolf({ fur: '#b34226', chest: '#ffdbad', eyes: '#70efeb', scar: 1, fluff: 3, pattern: 2 });
+	const glow = new T.PointLight(0x42efff, 0, 16, 1.6);
+	scene.add(signs.root, mother.root, glow);
 	const motes = specks();
 	const light = new T.DirectionalLight(0xffcc85, 2.7);
 	const fill = new T.HemisphereLight(0xd3e4ff, 0xe6aa85, 1.66);
@@ -196,13 +215,24 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 	const sunset = new T.Color(0xfabe89);
 	const day = new T.Color(0xf1d1a9);
 	const night = new T.Color(0x768eb5);
-	const draw = function(game: Game, menu: boolean, editing: boolean, identity: Identity, settings: Settings, time: number, dt: number, ending = false) {
+	const cinder = new T.Color(0xff9461);
+	const moon = new T.Color(0x4250a0);
+	let previous: Vision | undefined;
+	let shot = 0;
+	const draw = function(game: Game, menu: boolean, editing: boolean, identity: Identity, settings: Settings, time: number, dt: number, ending = false, vision?: Vision) {
 		const { hero, s } = game;
-		const p = menu ? lookout : ending ? home : hero;
+		if (vision !== previous) shot = 0;
+		previous = vision;
+		shot += dt;
+		const family = ending || vision === 'pack';
+		const memory = vision === 'mother';
+		const p = menu ? lookout : family ? home : memory ? { x: arch.x + 12, z: 1 } :
+			vision === 'gorge' || vision === 'stag' ? game.stag : vision === 'fen' ? fen :
+			vision === 'answer' ? islands[2] : vision === 'river' ? source : hero;
 		const y = height(p.x, p.z);
 		const aspect = innerWidth / innerHeight;
-		const slim = aspect < 1;
-		const size = [innerWidth, innerHeight, menu, ending, settings.quality].join();
+		const slim = aspect <= 1;
+		const size = [innerWidth, innerHeight, menu, ending, vision, settings.quality].join();
 		if (size !== last) {
 			last = size;
 			renderer.setPixelRatio(Math.min(devicePixelRatio, settings.quality ? 1.6 : 1, (settings.quality ? 1920 : 1080) / Math.max(innerWidth, innerHeight)));
@@ -210,7 +240,8 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			renderer.shadowMap.enabled = settings.quality;
 			cam.clearViewOffset();
 			cam.aspect = aspect;
-			if (ending && !slim) cam.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.211, 0, innerWidth, innerHeight);
+			if (vision) cam.setViewOffset(innerWidth, innerHeight, slim ? 0 : -innerWidth * .222, slim ? innerHeight * .28 : 0, innerWidth, innerHeight);
+			else if (ending && !slim) cam.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.211, 0, innerWidth, innerHeight);
 			if (menu) cam.setViewOffset(innerWidth, innerHeight, slim ? 0 : -innerWidth * 0.212, slim ? innerHeight * 0.25 : 0, innerWidth, innerHeight);
 		}
 		const signature = JSON.stringify(coat(identity));
@@ -223,22 +254,31 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			avatar = wolf(coat(identity));
 			scene.add(avatar.root);
 		}
-		const pose = poseOf(hero, menu || ending ? time : s.time);
-		if (menu || ending) {
+		const pose = poseOf(hero, menu || ending || vision ? time : s.time);
+		if (menu || ending || vision) {
 			pose.hit = pose.death = pose.rest = pose.bite = pose.leap = pose.dodge = pose.turn = 0;
 			pose.howl = !editing && time % 21 > 18 ? (time % 21 - 18) / 3 : 0;
 		}
-		placeAnimal(avatar, p, ending ? -2.93 : menu ? -0.83 + camera.spin : hero.yaw, pose);
+		mother.root.visible = memory;
+		avatar.root.visible = !vision || family || vision === 'answer' || vision === 'river';
+		if (memory) {
+			const start = shot < motherCalls[1] ? motherCalls[0] : motherCalls[1];
+			pose.howl = clamp((shot - start) / 1.48, 0, 1);
+			placeAnimal(mother, p, .75, pose);
+		} else if (avatar.root.visible) {
+			if (vision) pose.howl = vision === 'answer' || vision === 'river' ? clamp(shot / 2.65, 0, 1) : 0;
+			placeAnimal(avatar, p, family ? -2.93 : menu ? -0.83 + camera.spin : vision === 'river' ? -2.32 : vision ? .87 : hero.yaw, pose);
+		}
 		for (const [a, model] of cast) {
-			if (menu || distance(p, a) > 50 || !game.wildlife.includes(a) && !game.enemies.includes(a) && !game.family.includes(a)) {
+			if (menu || distance(p, a) > 50 || a !== game.stag && !game.wildlife.includes(a) && !game.enemies.includes(a) && !game.family.includes(a)) {
 				scene.remove(model.root);
 				model.dispose();
 				cast.delete(a);
 			} else model.root.visible = false;
 		}
 		if (!menu) {
-			for (const a of game.trial ? game.enemies : [...game.family, ...game.wildlife, ...game.enemies]) {
-				if (ending && !game.family.includes(a)) continue;
+			for (const a of game.trial ? game.enemies : [game.stag, ...game.family, ...game.wildlife, ...game.enemies]) {
+				if (family && !game.family.includes(a) || !family && vision && (memory || a !== game.stag)) continue;
 				if (distance(a, p) > 42 || (preyType(a.kind) && a.hp <= 0 && a.respawn <= 14)) continue;
 				let model = cast.get(a);
 				if (!model) {
@@ -247,16 +287,23 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 					scene.add(model.root);
 				}
 				model.root.visible = true;
-				if (ending) {
+				if (family) {
 					const shift = a.kind === 'elder' ? -2.34 : a.kind === 'pup' ? -1.1 : 1.83;
-					const rest = { ...pose, time: time + shift, howl: (time + shift * 0.24) % 12 < 3 ? (time + shift * 0.24) % 12 / 3 : 0 };
+					const rest = { ...pose, time: time + shift, howl: vision ? 0 : (time + shift * 0.24) % 12 < 3 ? (time + shift * 0.24) % 12 / 3 : 0 };
 					placeAnimal(model, { x: shift, z: home.z + (a.kind === 'pup' ? -0.9 : 1) }, Math.PI + shift * 0.28, rest);
-				} else placeAnimal(model, a, a.yaw, poseOf(a, s.time + a.nest.x * 0.1 + a.nest.z * 0.07));
+				} else {
+					const pose = poseOf(a, (vision ? time : s.time) + a.nest.x * 0.1 + a.nest.z * 0.07);
+					if (a === game.stag && vision === 'stag') pose.rest = .73 * Math.sin(Math.PI * clamp(shot / 4, 0, 1));
+					placeAnimal(model, a, a === game.stag && vision ? .85 : a.yaw, pose);
+				}
 			}
 		}
-		const dusk = menu || ending ? 0 : game.trial ? 1 : clamp((-Math.cos(s.time * Math.PI / 180) - 0.05) * 1.45, 0, 1);
-		fog.color.copy(menu ? sunset : day).lerp(night, dusk);
-		fog.density = menu ? 0.0127 : game.scent ? 0.028 : 0.0102;
+		const marsh = smooth(valleyRim, neck + 14, p.x);
+		const rust = smooth(valleyRim, neck + 14, -p.x);
+		const clock = clamp((-Math.cos(s.time * Math.PI / 180) - 0.05) * 1.45, 0, 1);
+		const dusk = menu || family ? 0 : game.trial ? 1 : Math.max(marsh, vision ? 0 : clock * (1 - .67 * rust));
+		fog.color.copy(menu ? sunset : day).lerp(night, dusk).lerp(cinder, rust).lerp(moon, marsh);
+		fog.density = menu ? 0.0127 : game.scent && !vision ? 0.028 : 0.0102 + marsh * .004;
 		light.position.set(p.x - 6, y + (menu ? 12 : 18), p.z - 32);
 		light.target.position.set(p.x, y, p.z);
 		light.intensity = menu ? 5.3 : 4.65 - dusk * 3.5;
@@ -264,13 +311,32 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		fill.intensity = menu ? 1.59 : 1.48 - dusk * 0.32;
 		fill.color.setHex(dusk > 0.6 ? 0x9daadb : 0x9fbfff);
 		rim.intensity = menu ? 1.06 : 0.63 - dusk * 0.34;
-		terrain.update(p.x, p.z, time, settings.quality, avatar.paws, dusk);
-		stones.update(game, p, time, menu);
+		glow.intensity = 17 * marsh;
+		glow.position.set(p.x + 2, y + 2.2, p.z - 1);
+		terrain.update(p.x, p.z, time, settings.quality, memory ? mother.paws : p === game.stag ? cast.get(game.stag)?.paws ?? [] : avatar.paws, dusk);
+		signs.update(game, p, time, Boolean(vision));
+		stones.update(game, p, time, menu || Boolean(vision && !family));
 		motes.update(p, time, menu);
-		if (ending) {
+		if (vision === 'river') {
+			cam.fov = slim ? 52 : 40;
+			cam.position.set(p.x * .45, y + 1.36, p.z - 6 + .53 * Math.sin(.34 * shot));
+			cam.lookAt(p.x, y + 1, p.z);
+		} else if (vision && !family) {
+			const drift = 1 - Math.exp(-shot * .23);
+			const wide = vision === 'gorge' || vision === 'fen';
+			const stag = vision === 'stag';
+			cam.fov = wide ? 56 : 39;
+			const scale = slim ? wide ? 1.14 : 1.58 : 1;
+			const d = scale * (wide ? 21 - drift * 5 : stag ? 8.1 - drift : 5.3 - .83 * drift);
+			const sign = vision === 'fen' ? -1 : 1;
+			cam.position.set(p.x + d * sign, y + (wide ? 5.2 - drift * 2.3 : stag ? 1.42 : 1.02), p.z + (drift - .39) * d * .37);
+			cam.lookAt(p.x - (wide ? sign * 9 : 0), y + (wide ? slim ? 3 : 5 : stag ? 1.6 : 1.1), p.z);
+		} else if (family) {
 			cam.fov = 37;
-			cam.position.set(home.x + Math.sin(time * 0.16) * 0.78, y + 1.35, home.z - 8);
-			cam.lookAt(home.x, y + 1, home.z);
+			// Keep Rowan and Fern inside the pan on either side of the text breakpoint.
+			const distance = Math.max(8, (slim ? 8.4 : 15.4) / aspect);
+			cam.position.set(home.x + Math.sin(time * 0.16) * 0.78, y + 1.35, home.z - distance);
+			cam.lookAt(home.x - (slim ? .24 : .1), y + 1, home.z);
 		} else if (menu) {
 			const d = Math.max(3.9, 5.9 / aspect) * (1 + 0.015 * Math.cos(time * 0.31));
 			cam.fov = 34;
@@ -287,19 +353,20 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			elevation = wasMenu || Math.abs(elevation - y) > 2 ? y : elevation + (y - elevation) * Math.min(1, dt * 14);
 			const rumble = settings.shake ? camera.shake : 0;
 			camera.shake = Math.max(0, camera.shake - dt * 0.95);
-			const high = elevation + 3.3 + zoom * 1.65 - 3.45 * closing + camera.pitch * 3.5;
+			const pitch = camera.pitch - (rust + marsh) * .27;
+			const high = elevation + 3.3 + zoom * 1.65 - 3.45 * closing + pitch * 3.5;
 			cam.position.set(at.x, Math.max(height(at.x, at.z) + 0.72, high) + rumble * Math.sin(time * 125), at.z);
-			cam.lookAt(aim.x + Math.sin(time * 89) * rumble, elevation + 0.98 - camera.pitch * 0.7, aim.z);
+			cam.lookAt(aim.x + Math.sin(time * 89) * rumble, elevation + 0.98 - pitch * 0.7, aim.z);
 		}
 		wasMenu = menu;
 		cam.updateProjectionMatrix();
-		sky.update(menu, dusk, fog.color, cam.position);
+		sky.update(menu || memory, dusk, fog.color, cam.position, time, marsh);
 		renderer.render(scene, cam);
 	};
 	const dispose = function() {
 		for (const model of cast.values()) model.dispose();
 		avatar?.dispose();
-		for (const unit of [terrain, stones, motes, sky, granite, light, renderer]) unit.dispose();
+		for (const unit of [terrain, stones, signs, mother, motes, sky, granite, light, renderer]) unit.dispose();
 	};
 	return { draw, dispose, project, hitPoint, camera };
 };

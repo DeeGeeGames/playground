@@ -1,10 +1,11 @@
 import { keycap, symbols } from './art';
 import { closest, moveName, preyType, radius, type Body, type Event, type Game } from './game';
 import type { Device } from './input';
-import { echoes, lands, packs, ranks, vows } from './lore';
+import { echoes, lands, packs, ranks } from './lore';
 import { level, maxBreath, maxLife, points, type Settings } from './progress';
 import type { Scene } from './scene';
-import { angle, biome, clamp, distance, heading, home, offset, waters, type Point } from './world';
+import { canRead, echoWindow, reached } from './song';
+import { angle, caches, clamp, distance, heading, hide, home, neck, offset, region, rim, source, stones, waters, type Point } from './world';
 
 const gold = '#ffe19f', cyan = '#92f4ff', red = '#ff7451';
 const tau = Math.PI * 2;
@@ -23,7 +24,7 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 	if (!ctx) throw new Error('Missing canvas');
 	const draw = ctx;
 	const effects: (Extract<Event, {type: 'fx'}> & { life: number })[] = [];
-	let notice = '', remaining = 0, last = '', prev = '';
+	let notice = '', remaining = 0, last = '', prev = '', controls = '';
 	const font = function(size: number) { return '600 ' + size + 'px Barlow, sans-serif'; };
 	const show = function(text: string, seconds = 3) { notice = text; remaining = seconds; };
 	const fx = function(event: Extract<Event, {type: 'fx'}>) { effects.push({ ...event, life: 0 }); };
@@ -187,7 +188,7 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			draw.restore();
 		}
 	};
-	const compass = function(game: Game, u: number) {
+	const compass = function(game: Game, u: number, goal: Point, tracking: boolean) {
 		const w = Math.min(innerWidth * 0.34, 31 * u);
 		const y = Math.max(innerHeight * 0.066, u * 2.2);
 		const h = game.hero, yaw = scene.camera.yaw;
@@ -218,15 +219,15 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 				draw.fillText(Math.round(distance(h, p)) + ' m', x, u * 1.7);
 			}
 		};
-		const spring = closest(h, waters);
+		const spring = closest(h, waters.filter(w => Math.abs(w.x) <= rim || reached(game.s, w.x < 0 ? 'gorge' : 'fen')));
 		if (spring && (game.s.thirst < 30 || game.scent)) pin(spring, cyan, false);
 		const quarry = closest(h, game.wildlife.filter(a => a.hp > 0));
 		if (quarry && (game.s.hunger < 30 || game.scent)) pin(quarry, '#ffe387', false);
-		const destination = packs[game.s.tracked];
-		const missing = !destination && game.s.hunts && (!game.s.salt || !game.s.thaw);
-		const springGoal = missing ? closest(h, waters.filter(w => biome(w.z) === (!game.s.salt ? 'beach' : 'mountain'))) : undefined;
-		const point = destination ?? (!game.s.hunts && !game.s.ended ? quarry : springGoal) ?? home;
-		pin(point, point === springGoal ? cyan : destination ? red : gold, true);
+		// Aim through the cut before directing the player to a goal beyond it.
+		const side = function(p: Point) { return Math.abs(p.x) > rim ? Math.sign(p.x) : 0; };
+		const from = side(h), to = side(goal);
+		const passage = from !== to ? { x: from ? from * (rim - 5) : to * (neck + 5), z: 0 } : goal;
+		pin(passage, tracking ? red : gold, true);
 		draw.restore();
 	};
 	const render = function(game: Game, settings: Settings, mode: Device, dt: number) {
@@ -243,19 +244,30 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		draw.clearRect(0, 0, innerWidth, innerHeight);
 		if (game.celebration > 0) {
 			const sceneTitle = '<div class="cinema"><strong>' + (game.trial ? 'Night watch · ' + game.streak + ' / 9' : (packs[game.site]?.name ?? '') + ' claimed') + '</strong></div>';
-			if (prev !== sceneTitle) { prev = sceneTitle; container.innerHTML = sceneTitle; }
+			if (prev !== sceneTitle) { controls = ''; prev = sceneTitle; container.innerHTML = sceneTitle; }
 			renderEffects(dt, u);
 			return;
 		}
 		const hud = function(p: Point, dy: number, word: string, color: string) {
 			if (distance(h, p) < (game.scent ? 50 : 12)) mark(p, dy, word, color, u);
 		};
+		const quest = game.story;
+		const destination = !s.following && !game.note ? packs[s.tracked] : undefined;
+		const point = destination ?? quest.point;
 		if (game.site < 0) {
+			for (const [i, c] of caches.entries()) if (!s.caches.includes(i)) hud(c, 2.4, 'Hidden cache', gold);
+			if (s.trail === 'gorge' && distance(h, game.stag) < 54) mark(game.stag, 3.7, 'Pale stag', gold, u, game.stalking / 2);
+			if (s.trail === 'summit' && s.thaw && distance(h, source) < 52) mark(source, 2.8, 'Mother’s Rest', gold, u);
+			if (canRead(s) && distance(h, hide) < 45) mark(hide, 4.6, 'Red fur', gold, u);
+			if (h.x > rim) {
+				const stone = stones[game.note];
+				if (stone) mark(stone, 7, 'Stone ' + (game.note + 1), gold, u);
+			}
 			for (const w of waters) hud(w, 1, 'Spring', cyan);
 			for (const [i, e] of echoes.entries()) if (!s.memories.includes(i)) hud(e, 2.7, e.name, cyan);
 			for (const [i, p] of packs.entries()) {
 				if (s.wins.includes(i)) hud(p, 3.3, 'Refuge', gold);
-				else if (distance(h, p) < 45 && (game.scent || s.tracked === i)) mark(p, 4.5, p.name, red, u);
+				else if (distance(h, p) < 45 && (game.scent || point === p)) mark(p, 4.5, p.name, red, u);
 			}
 			for (const f of game.family) if (game.scent) hud(f, 2, f.kind === 'sister' ? 'Fern' : f.kind === 'pup' ? 'Pip' : 'Rowan', gold);
 			if (distance(home, h) > 4) hud(home, 2, 'Hollow den', gold);
@@ -266,50 +278,67 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			else threat(a, game, u);
 		}
 		renderEffects(dt, u);
-		if (!game.trial) compass(game, u);
+		if (!game.trial) compass(game, u, point, Boolean(destination));
 		remaining -= dt;
-		const land = packs[game.site], destination = packs[s.tracked];
+		const land = packs[game.site];
 		const alpha = game.enemies.find(a => a.kind === 'alpha' && a.hp > 0);
 		const pad = mode === 'pad', touchMode = mode === 'touch';
 		const cap = function(p: string, k: string) { return keycap(pad ? p : k); };
 		const prompt = game.interaction;
-		const atIce = game.spring && biome(h.z) === 'mountain' && !s.thaw && !game.trial;
+		const atIce = game.spring && region(h) === 'mountain' && !s.thaw && !game.trial;
 		const danger = s.hunger < 20 || s.thirst < 20 || s.stores <= 0;
-		const terrain = biome(h.z);
-		const done = s.wins.length === packs.length;
-		const objective = !s.hunts ? vows[0] : !s.salt && (terrain === 'beach' || done) ? vows[1]
-			: !s.thaw && (terrain === 'mountain' || done) ? vows[2] : undefined;
-		const tip = s.hunger < 20 ? 'Hungry · Hunt and feast' : s.thirst < 20 ? 'Thirsty · Find a spring' : s.stores <= 0 ? 'Den empty · Hunt for your pack' :
-			s.ended ? 'Night watch · Pause menu' : objective ? objective.goal : !s.drinks && !s.wins.length ? 'Drink from a spring' :
-			destination ? 'Hunt ' + destination.alpha : 'Return to the den';
+		const terrain = region(h);
+		const dangerTip = s.hunger < 20 ? 'Hungry · Hunt and feast' : s.thirst < 20 ? 'Thirsty · Find a spring' : s.stores <= 0 ? 'Den empty · Hunt for your pack' : '';
+		const tip = game.note ? 'Stone ' + (game.note + 1) + ' / 3 · ' + game.echoTime.toFixed(1) + 's' :
+			destination ? 'Hunt ' + destination.alpha : quest.task;
+		const nearStag = s.trail === 'gorge' && distance(h, game.stag) < 32;
+		const stone = game.stone;
+		const nearStone = stone >= 0;
+		const call = (touchMode ? 'Howl · ' : cap('RB', 'R')) + (game.note ? 'Answer the stone' : 'Start echo run · ' + echoWindow(s) + 's');
+		const away = game.note ? 'Sprint to stone ' + (game.note + 1) : s.trail === 'fen' ? 'Seek stone 1' : '';
+		const cue = game.cut ? game.cut.name + ' sealed · See Map' :
+			nearStone ? stone === game.note ? call : away :
+			atIce ? level(s) < 3 ? 'Howl at level 3' : (touchMode ? 'Howl' : cap('RB', 'R')) + ' Break the ice' :
+			prompt ? (touchMode ? 'Use · ' : cap('A', 'E')) + prompt.action :
+			nearStag ? (touchMode ? '' : cap('LT', 'C')) + (game.stalking > 0 ? 'Hold Scent · ' + Math.floor(game.stalking * 50) + '%' : 'Hold Scent · Get within 7 m') : '';
 		const task = game.trial ? 'Night watch · ' + (game.streak + 1) + ' / 9' : land ? (alpha ? 'Kill the alpha' : 'Guards slain  ' + s.guards[game.site] + ' / ' + land.guards) : tip;
 		const hint = function(key: string, label: string, cooldown = 0) { return '<span>' + key + (cooldown > 0 ? Math.ceil(cooldown) + 's' : label) + '</span>'; };
 		const guide = land ? hint(cap('LB', 'F'), 'Focus') : hint(cap('LT', 'C'), 'Scent') + hint(cap('RT', 'Shift'), 'Sprint');
-		const content = `<div class="shade ${s.health < maxLife(s) * 0.24 || h.wound > 0 ? 'wounded' : game.scent ? 'smell' : ''}"></div>
-			<div class="vitals"><button data-ui="growth" class="badge">${symbols.wolf}<b>${level(s)}</b></button>
-			<div><strong>${s.wolf.name} <small>· ${ranks[s.wins.length]}</small></strong>${meter('life', s.health / maxLife(s))}${meter('breath', game.breath / maxBreath(s))}
-			<div class="pair">${meter('food', s.hunger / 100)}${meter('water', s.thirst / 100)}</div></div></div>
-			<div class="mission"><b>${land?.name ?? lands[biome(h.z)]}</b><span class="${danger ? 'alert' : ''}">${task}</span>
-			<small>${symbols.den} ${Math.ceil(s.stores)}% &nbsp; ${symbols.gem} ${s.wins.length}/9</small></div>
-			${alpha ? '<div class="boss">' + land?.alpha + '<i style="width:' + alpha.hp / alpha.max * 100 + '%"></i></div>' : ''}
+		// Timers and meters can change between pointer down and up. Keep the
+		// controls attached for the lifetime of the current layout.
+		const layout = `<div class="shade"></div>
+			<div class="vitals"><button data-ui="growth" class="badge">${symbols.wolf}<b>${level(s)}</b></button><div></div></div>
 			<div class="shortcuts">${label('pause', touchMode ? 'Ⅱ' : cap('☰', 'Esc') + 'Pause')}${game.trial ? '' : label('map', touchMode ? 'Map' : cap('View', 'M') + 'Map')}
 			${points(s) && !game.trial ? label('growth', (touchMode ? '' : cap('↑', 'G')) + 'Grow +' + points(s)) : ''}</div>
 			${touchMode ? '<div class="touchpad">' + buttons + '</div>' : ''}
-			<div class="prompt">${atIce ? '<strong>' + (level(s) < 3 ? 'Howl at level 3' : (touchMode ? 'Howl' : cap('RB', 'R')) + ' Break the ice') + '</strong>' : prompt ? '<strong>' + (touchMode ? 'Use · ' : cap('A', 'E')) + prompt.action + '</strong>' : ''}
+			<div class="readout"></div>`;
+		if (layout !== controls) {
+			controls = layout;
+			container.innerHTML = layout;
+			prev = '';
+		}
+		const shade = s.health < maxLife(s) * 0.24 || h.wound > 0 ? 'wounded' : game.scent ? 'smell' : '';
+		const stats = `<strong>${s.wolf.name} <small>· ${ranks[s.wins.length]}</small></strong>${meter('life', s.health / maxLife(s))}${meter('breath', game.breath / maxBreath(s))}
+			<div class="pair">${meter('food', s.hunger / 100)}${meter('water', s.thirst / 100)}</div>`;
+		const content = `
+			<div class="mission"><b>${land?.name ?? lands[terrain]}</b><span class="${destination || land ? '' : 'main-trail'}">${destination || land ? '' : '◇ '}${task}</span>
+			${!land && !game.note ? '<span class="promise">' + (destination ? 'Map · Mother’s song' : quest.prize) + '</span>' : ''}
+			${danger && !game.trial ? '<span class="alert">' + dangerTip + '</span>' : ''}
+			<small>${symbols.den} ${Math.ceil(s.stores)}% &nbsp; ${symbols.gem} ${s.wins.length}/9</small></div>
+			${alpha ? '<div class="boss">' + land?.alpha + '<i style="width:' + alpha.hp / alpha.max * 100 + '%"></i></div>' : ''}
+			<div class="guidance"><div class="prompt">${cue ? '<strong>' + cue + '</strong>' : ''}
 			${remaining > 0 ? '<span>' + notice + '</span>' : ''}</div>
 			${!touchMode && settings.hints ? '<div class="moves">' + guide + hint(cap('X', 'J'), 'Bite') + hint(cap('B', 'Space'), 'Dodge', game.evade) +
-			(level(s) > 1 ? hint(cap('Y', 'Q'), 'Pounce', game.pounce) : '') + (level(s) > 2 ? hint(cap('RB', 'R'), 'Howl', game.howl) : '') + '</div>' : ''}`;
-		if (prev !== content) {
-			prev = content;
-			const pad = container.querySelector('.touchpad');
-			if (touchMode && pad) {
-				const temp = document.createElement('div');
-				temp.innerHTML = content;
-				temp.querySelector('.touchpad')?.remove();
-				for (const node of Array.from(container.children)) if (node !== pad) node.remove();
-				container.append(...Array.from(temp.children));
-			} else container.innerHTML = content;
-		}
+			(level(s) > 1 ? hint(cap('Y', 'Q'), 'Pounce', game.pounce) : '') + (level(s) > 2 ? hint(cap('RB', 'R'), 'Howl', nearStone ? 0 : game.howl) : '') + '</div>' : ''}</div>`;
+		const next = shade + stats + content;
+		if (prev === next) return;
+		prev = next;
+		const overlay = container.querySelector('.shade');
+		if (overlay) overlay.className = 'shade ' + shade;
+		const vitals = container.querySelector('.vitals>div');
+		const readout = container.querySelector('.readout');
+		if (vitals) vitals.innerHTML = stats;
+		if (readout) readout.innerHTML = content;
 	};
 	return { show, fx, clear, render };
 };

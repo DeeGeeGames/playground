@@ -1,4 +1,6 @@
-export type Theme = 'title' | 'forest' | 'mountain' | 'beach' | 'battle' | 'alpha' | 'victory' | 'defeat';
+import { motherCalls } from './song';
+
+export type Theme = 'title' | 'gorge' | 'fen' | 'forest' | 'mountain' | 'beach' | 'battle' | 'alpha' | 'victory' | 'defeat';
 type Ambience = 'pine' | 'ridge' | 'surf';
 
 // Playback offset, length per variation, variation count, pitch spread and
@@ -11,6 +13,10 @@ const bank = {
 	level:  [2.65, 1.7, 1, 0, .50],
 	heal:   [4.35, 1.4, 1, 0, .35],
 	claim:  [5.75, 3.7, 1, 0, 1],
+	call:   [9.45, 3.2, 1, 0, 1],
+	chorus: [9.45, 3.2, 1, .015, 1],
+	answer: [9.45, 3.2, 1, .015, 1],
+	chime:  [4.35, 1.4, 1, .025, .34],
 	howl:   [9.45, 3.2, 1, .035, 1],
 	growl: [12.65, 1.1, 2, .13, .35],
 	warn:  [14.85, .70, 1, .05, .22],
@@ -105,8 +111,8 @@ const mixer = function(ctx: AudioContext) {
 	let ground: Ambience = 'pine';
 	const theme = function(name: Theme, region?: Theme) {
 		if (region && combat(name)) ground = region === 'mountain' ? 'ridge' : region === 'beach' ? 'surf' : 'pine';
-		if (name === 'mountain') ground = 'ridge';
-		if (name === 'beach') ground = 'surf';
+		if (name === 'mountain' || name === 'gorge') ground = 'ridge';
+		if (name === 'beach' || name === 'fen') ground = 'surf';
 		if (name === 'forest' || name === 'title') ground = 'pine';
 		void song.change(name);
 		void weather.change(ground);
@@ -126,21 +132,38 @@ const mixer = function(ctx: AudioContext) {
 		const foot = cue === 'step' || cue === 'sprint';
 		const [offset, length, count, spread, delay] = bank[foot ? ground : cue];
 		cooldown.set(cue, at + delay);
+		if (cue === 'call' || cue === 'chorus') {
+			// Mother only manages two calls. Pip completes the pattern at the spring.
+			const calls = cue === 'call' ? motherCalls : [1.45, 2.3, 3.15];
+			for (const [i, start] of calls.entries()) {
+				const voice = ctx.createBufferSource();
+				voice.buffer = sounds;
+				voice.playbackRate.value = cue === 'call' ? 1.14 - .04 * i : 1.48 - .09 * i;
+				const gain = ctx.createGain();
+				const when = at + start;
+				gain.gain.setValueAtTime(0, when);
+				gain.gain.linearRampToValueAtTime(cue === 'call' ? .63 : .33, when + .24);
+				gain.gain.linearRampToValueAtTime(0, when + (cue === 'call' ? 1.35 : .81));
+				voice.connect(gain).connect(effects);
+				voice.start(when, offset + .12, 1.6);
+			}
+			if (cue === 'call') return;
+		}
 		const src = ctx.createBufferSource();
 		src.buffer = sounds;
-		src.playbackRate.value = 1 + spread * (Math.random() * 2 - 1);
-		if (foot) {
+		src.playbackRate.value = (cue === 'answer' ? 1.17 : 1) + spread * (Math.random() * 2 - 1);
+		if (foot || cue === 'answer') {
 			const gain = ctx.createGain();
-			gain.gain.value = cue === 'step' ? .61 : 1;
+			gain.gain.value = cue === 'answer' ? .58 : cue === 'step' ? .61 : 1;
 			src.connect(gain).connect(effects);
 		} else {
 			src.connect(effects);
 		}
-		src.start(at, offset + Math.floor(Math.random() * count) * length, length);
-		if (cue === 'howl' || cue === 'claim' || cue === 'hurt' || cue === 'kill') {
+		src.start(at + (cue === 'answer' ? .53 : 0), offset + Math.floor(Math.random() * count) * length, length);
+		if (cue === 'chorus' || cue === 'answer' || cue === 'howl' || cue === 'claim' || cue === 'hurt' || cue === 'kill') {
 			score.gain.cancelScheduledValues(at);
 			score.gain.setTargetAtTime(.49, at, .026);
-			score.gain.setTargetAtTime(1, at + (cue === 'howl' || cue === 'claim' ? 1.6 : .23), .27);
+			score.gain.setTargetAtTime(1, at + (cue === 'chorus' ? 3.4 : cue === 'answer' || cue === 'howl' || cue === 'claim' ? 1.6 : .23), .27);
 		}
 	};
 	void decode(ctx, 'effects', life.signal).then(function(buffer) {
@@ -213,7 +236,7 @@ export const createSound = function() {
 			if (scene === name && location === region) return;
 			location = region;
 			scene = name;
-			if (!paused && ctx?.state === 'running') channels?.theme(name);
+			if (!paused && ctx?.state === 'running') channels?.theme(name, region);
 		},
 		play(cue: Cue) { if (!paused && ctx?.state === 'running') channels?.play(cue); },
 		volume(song: number, fx: number) {

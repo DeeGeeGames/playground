@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { coast, dune, height, randomStream, smooth, snow, springs, track } from './terrain';
-import { distance, lookout } from './world';
+import { distance, fenLevel, lookout, neck } from './world';
 
 // Sparser stems break up the silhouettes of the larger bunches in the atlas.
 // One small cutout is shared by the whole meadow, including the wind animation.
@@ -45,7 +45,9 @@ const patch = function(x0: number, z0: number) {
 		const pool = pools.find(p => distance(p, { x, z }) < p.radius + 1.1);
 		const frost = snow(x, z), sand = dune(x, z);
 		const ledge = distance(lookout, { x, z });
-		const reed = pool && frost < .5 && y < pool.level + .11;
+		const fen = x > neck;
+		const reed = fen ? y > fenLevel - .09 && y < fenLevel + .16 : pool && frost < .5 && y < pool.level + .11;
+		if (fen && y < fenLevel - .09 || x < -neck && random() < .94) continue;
 		if (pool && y < pool.level - .055) continue;
 		const path = track(x, z);
 		const cluster = Math.sin(x * .93 + z) * Math.sin(z * 1.54) + .4 * Math.cos(x * 3.5 - z * 1.8);
@@ -54,7 +56,7 @@ const patch = function(x0: number, z0: number) {
 		if (random() > (reed ? .039 : cover)) continue;
 		const cell = reed ? 5 : frost > .45 || sand > .48 ? 2 : random() < .048
 			? (random() < .57 ? 3 : 4) : Math.floor(random() * 3);
-		const size = reed ? .39 + .42 * random() : (.088 + .163 * random()) * (.94 + .31 * cluster) * (1 - .36 * frost);
+		const size = reed ? .39 + (fen ? .96 : .42) * random() : (.088 + .163 * random()) * (.94 + .31 * cluster) * (1 - .36 * frost);
 		roots.push(x, y - size * .08, z, size);
 		leaves.push(cell % 3, cell < 3 ? 1 : 0, random() * Math.PI, .63 + random() * .59);
 	}

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { coast, dune, extent, height, obstacles, pitch, randomStream, smooth, snow, springs, track } from './terrain';
+import { coast, dune, extent, height, obstacles, pitch, randomStream, smooth, snow, springs, track, width } from './terrain';
 import { groundMaterial, rockMaterial, surfaceMap, type SurfaceMap } from './materials';
 import { meadow } from './meadow';
 import { forest } from './trees';
 import { springReflection, waterMaterial } from './water';
-import { distance, lookout } from './world';
+import { arch, breadth, distance, edge, fenLevel, lookout, neck, rim } from './world';
 
 export { height, obstacles } from './terrain';
 
@@ -81,10 +81,40 @@ const rock = function(batch: Facets, rand: Random, x: number, y: number, z: numb
 	], 0.89);
 };
 
+// Horizontal beds of pale sandstone and iron-rich rock, eroded into flutes.
+const spire = function(batch: Facets, rand: Random, x: number, z: number, r: number, h: number) {
+	const y = height(x, z);
+	const levels = [
+		[-.18, 1.33, 0x492530], [.14, 1.1, 0x8c3829], [.32, .83, 0xd76a35], [.34, .89, 0xf59554],
+		[.39, .81, 0x943025], [.67, .7, 0xc95c37], [.71, .78, 0xffb769], [.73, .81, 0xe78847],
+		[.83, .65, 0x9d3625], [.96, .68, 0xf89552], [1, .42, 0xefaa6d], [1.01, 0, 0xffc78a],
+	] as const;
+	rings(batch, rand, 10, levels.map(([rise, scale, color]) => ({
+		center: [x + rise * r * .14, y + h * rise, z], radius: r * scale, color: tint(color), roughness: .17,
+	})));
+};
+const arches = function(batch: Facets, rand: Random) {
+	for (const x of [arch.x, -228, -327]) {
+		for (const sign of [-1, 1]) {
+			const y = height(x, sign * 15);
+			rings(batch, rand, 11, [
+				{ center: [x, y + 9, sign * 15], radius: 3, color: tint(0x742b26) },
+				{ center: [x, y + 14, sign * 12], radius: 4, color: tint(0xb14d27) },
+				{ center: [x, 21, sign * 9], radius: 4.8, color: tint(0xdb692d) },
+				{ center: [x, 22.5, sign * 4], radius: 5.8, color: tint(0xd85c32) },
+				{ center: [x, 24, sign * 4], radius: 6.3, color: tint(0xefa867) },
+				{ center: [x, 25, sign * 7], radius: 5.7, color: tint(0xcc5931) },
+				{ center: [x, y + 23, sign * 13], radius: 4.8, color: tint(0xed7946) },
+				{ center: [x, y + 24, sign * 14], radius: 0, color: tint(0xe7ac77) },
+			], 1.42);
+		}
+	}
+};
 const feature = function(batch: Facets, rand: Random, tree: typeof obstacles[number]): void {
 	const { x, z, kind, size: h, radius: r } = tree;
 	const y = height(x, z);
 	const frost = snow(x, z);
+	if (kind === 'spire') spire(batch, rand, x, z, r, h);
 	if (kind === 'rock') {
 		rock(batch, rand, x, y, z, r, h, frost);
 		return;
@@ -127,6 +157,13 @@ const soil = function(x: number, z: number) {
 	const ridge = distance(lookout, { x, z });
 	loam.lerp(tint(0x6d6160), 1 - smooth(2.5, 6.7, ridge));
 	let cover = (1 - frost) * (1 - sand) * smooth(0, 2.2, path);
+	if (Math.abs(x) > rim) {
+		const weight = smooth(rim, neck, Math.abs(x));
+		const rock = tint(0x9c3d2a).lerp(tint(0xffad56), damp).lerp(tint(0xf29b4d), 1 - smooth(1, 9, Math.abs(z)));
+		const moss = tint(0x144254).lerp(tint(0x388378), damp);
+		loam.lerp(x < 0 ? rock : moss, weight);
+		cover *= 1 - weight * (x < 0 || height(x, z) < fenLevel ? 1 : .45);
+	}
 	for (const pool of springs) {
 		const edge = distance({ x, z }, pool) - pool.radius;
 		if (edge >= 2) continue;
@@ -179,6 +216,10 @@ const water = function(clock: THREE.Uniform<number>, dusk: THREE.Uniform<number>
 			batch.face(center, rim(tau * (i + 1) / 32), rim(tau * i / 32), tint(0x096777), edge, edge);
 		}
 	}
+	const poolA: Vec = [neck, fenLevel, -95], poolB: Vec = [width, fenLevel, -95];
+	const poolC: Vec = [width, fenLevel, 95], poolD: Vec = [neck, fenLevel, 95];
+	batch.face(poolA, poolD, poolB, tint(0x194489), tint(0x18a4bb), tint(0x1987a3));
+	batch.face(poolB, poolD, poolC, tint(0x1987a3), tint(0x18a4bb), tint(0x443bbb));
 	const sea = function(x: number, t: number): Vec {
 		return [x, 0, coast(x) - 3 + t];
 	};
@@ -234,9 +275,20 @@ const skerries = function(batch: Facets, rand: Random): void {
 	};
 	for (let i = -205; i <= 205; i += 11) {
 		bluff(i, -202, 3 + rand() * 7.5);
-		if (i > 173) continue;
+		if (i > 173 || Math.abs(i) < 21) continue;
 		for (const side of [-1, 1]) {
-			bluff(202 * side, i, 3 + rand() * 10);
+			bluff(192 * side, i, 12 + rand() * 12);
+		}
+	}
+	arches(batch, rand);
+	for (let i = -88; i <= 88; i += 9) {
+		bluff(edge + 11, i, 8 + 20 * rand());
+		spire(batch, rand, -edge - 10, i, 11, 20 + 28 * rand());
+	}
+	for (let x = 192; x < width; x += 9) {
+		for (const side of [-1, 1]) {
+			bluff(x, side * (breadth + 12), 8 + 20 * rand());
+			spire(batch, rand, -x, side * (breadth + 10), 11, 18 + 27 * rand());
 		}
 	}
 };
@@ -282,8 +334,9 @@ export const landscape = function(stone: SurfaceMap) {
 	const meshes = [sea, islands];
 	const tiles: { x: number; z: number; ground: THREE.Mesh; rocks: THREE.Mesh; pebbles: THREE.Mesh }[] = [];
 	const span = 40;
-	for (let x = -extent; x < extent; x += span) {
+	for (let x = -width; x < width; x += span) {
 		for (let z = -extent; z < extent; z += span) {
+			if ((x >= 200 || x < -200) && (z >= 80 || z < -80)) continue;
 			const ground = earth(x, z, span, land.material);
 			const crags = new Facets();
 			const scatter = new Facets();

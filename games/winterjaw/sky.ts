@@ -8,6 +8,8 @@ export const skyDome = function() {
 	ridge.wrapS = THREE.MirroredRepeatWrapping;
 	const uniforms = {
 		ridge: new THREE.Uniform(ridge),
+		aurora: new THREE.Uniform(0),
+		clock: new THREE.Uniform(0),
 		dawn: new THREE.Uniform(1),
 		dusk: new THREE.Uniform(0),
 		mist: new THREE.Uniform(new THREE.Color()),
@@ -21,6 +23,7 @@ export const skyDome = function() {
 				gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
 			}`,
 		fragmentShader: `
+			uniform float aurora, clock;
 			uniform float dawn;
 			uniform float dusk;
 			uniform vec3 mist;
@@ -47,14 +50,28 @@ export const skyDome = function() {
 				float depth = smoothstep(-.005, .30, h);
 				peaks = mix(mist, peaks, (1. - .19 * dawn) * (.33 + .51 * depth));
 				peaks += amber * (.32 * exp(-d * 6.) + .59 * exp(-d * 16.));
-				vec3 color = mix(sky, peaks, smoothstep(.25, .78, rock.a));
+				if (aurora > .001) {
+					float t = clock * .14;
+					float line = v.y - .36 - .12 * sin(4. * a + t) - .05 * sin(11. * a - t);
+					float ray = .72 + .18 * sin(82. * a + t) + .1 * cos(175. * a - t);
+					float ribbon = smoothstep(-.035, .016, line) * exp(-6. * max(0., line));
+					sky += aurora * ray * ribbon * mix(vec3(.03,.88,.67), vec3(.61,.19,1.), smoothstep(.0,.2,line));
+					vec2 st = vec2(a, asin(v.y)) * 93.;
+					float star = fract(sin(dot(floor(st), vec2(12.99,78.23))) * 43758.);
+					sky += aurora * step(.972, star) * (1. - smoothstep(.0,.14,length(fract(st) - .5)));
+				}
+				// Where atan wraps, the coarse ridge mip can draw a line in the open southern sky.
+				float ridgeAlpha = (1. - coast) * smoothstep(.25, .78, rock.a);
+				vec3 color = mix(sky, peaks, ridgeAlpha);
 				color = mix(mist, color, smoothstep(-.02, .079, v.y));
 				gl_FragColor = vec4(color, 1.);
 				#include <colorspace_fragment>
 			}`,
 	});
 	const mesh = new THREE.Mesh(new THREE.SphereGeometry(380, 32, 20), material);
-	const update = function(dawn: boolean, dusk: number, mist: THREE.Color, eye: THREE.Vector3) {
+	const update = function(dawn: boolean, dusk: number, mist: THREE.Color, eye: THREE.Vector3, time: number, aurora: number) {
+		uniforms.clock.value = time;
+		uniforms.aurora.value = aurora;
 		uniforms.dawn.value = dawn ? 1 : 0;
 		uniforms.dusk.value = dusk;
 		uniforms.mist.value.copy(mist);
