@@ -3,8 +3,9 @@ import {
 	MeshBasicMaterial, type MeshLambertMaterial, Skeleton, SkinnedMesh, Sphere,
 	Uint16BufferAttribute, Vector3,
 } from 'three';
-import { foot, gait } from './footwork';
+import { foot, gait, type Species, type Step } from './footwork';
 import { furMaterial, groom, type Groom } from './fur';
+import { smooth } from './terrain';
 
 export type Coat = {
 	fur: string;
@@ -36,9 +37,9 @@ export type Creature = {
 	dispose: () => void;
 };
 
-type Species = 'wolf' | 'deer' | 'boar' | 'hare';
 type Point = readonly [number, number, number];
 type Joint = { bone: Bone; origin: Vector3; index: number };
+type Binding = Joint & { blend?: { joint: Joint; weight: (p: Vector3) => number } };
 type Section = readonly [position: number, center: number, width: number, radius: number, offsetX?: number];
 type Paint = Color | ((section: number, band: number) => Color);
 type Pigment = Color | ((point: Point) => Color);
@@ -58,8 +59,8 @@ const skins = new Map<string, {
 	users: number;
 }>();
 
-// One skin per animal. All rigid parts share the same vertex buffers, including
-// the small tufts, fangs and paws. Only the irises and catchlights are unlit.
+// One skin per animal. Use the same joint weights on the coat and the surface
+// beneath it, so the fur bends with the back and the roots of the limbs.
 const buildSkin = function(key: string, cut: number) {
 	const shared = skins.get(key);
 	const bones: Bone[] = [];
@@ -82,12 +83,13 @@ const buildSkin = function(key: string, cut: number) {
 		return { bone, origin, index: bones.push(bone) - 1 };
 	};
 
-	const vertex = function(part: Joint, p: Vector3, color: Color, u = .5, v = .03): number {
+	const vertex = function(part: Binding, p: Vector3, color: Color, u = .5, v = .03): number {
 		const index = positions.length / 3;
+		const weight = part.blend?.weight(p) ?? 0;
 		positions.push(p.x + part.origin.x, p.y + part.origin.y, p.z + part.origin.z);
 		colors.push(color.r, color.g, color.b);
-		joints.push(part.index, 0, 0, 0);
-		weights.push(1, 0, 0, 0);
+		joints.push(part.index, part.blend?.joint.index ?? 0, 0, 0);
+		weights.push(1 - weight, weight, 0, 0);
 		uv.push(u, v);
 		return index;
 	};
@@ -104,7 +106,7 @@ const buildSkin = function(key: string, cut: number) {
 
 	// Share vertices between rings so shading and markings flow over the skin.
 	// Band 0 is the dorsal/front edge. Higher bands wrap around to the belly.
-	const loft = function(part: Joint, axis: 'y' | 'z', paint: Paint, sections: readonly Section[], bands = 8, style?: Groom, yaw = 0) {
+	const loft = function(part: Binding, axis: 'y' | 'z', paint: Paint, sections: readonly Section[], bands = 8, style?: Groom, yaw = 0) {
 		if (shared) return;
 		const detailed = style !== 'short' && (style || typeof paint === 'function');
 		const count = detailed ? bands * 2 : bands;
@@ -415,7 +417,7 @@ const preyFace = function(skin: Skin, head: Joint, kind: Exclude<Species, 'wolf'
 	return { ears, eyes };
 };
 
-const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: Joint, kind: Species, coat: Coat) {
+const pelt = function(skin: Skin, spine: Joint, hips: Joint, neck: Joint, tail: Joint, tip: Joint, kind: Species, coat: Coat) {
 	const { loft, tuft } = skin;
 	const fur = new Color(coat.fur);
 	const pale = new Color(coat.chest);
@@ -427,7 +429,8 @@ const pelt = function(skin: Skin, spine: Joint, neck: Joint, tail: Joint, tip: J
 	const boar = kind === 'boar';
 	const hare = kind === 'hare';
 	const bulk = boar ? 1.35 : hare ? 1.25 : 1;
-	loft(spine, 'z', (i, band) => {
+	const back: Binding = wolf ? { ...spine, blend: { joint: hips, weight: p => 1 - smooth(-.42, .24, p.z) } } : spine;
+	loft(back, 'z', (i, band) => {
 		if (band >= 5 || band === 4 && i > 6) return pale;
 		if (band === 4) return under;
 		if (coat.pattern === 1 && i < 7 && band < 2) return band === 0 ? mantle : blend(mantle, fur, .26);
@@ -512,11 +515,13 @@ const leg = function(skin: Skin, spine: Joint, kind: Species, coat: Coat, height
 	const ankle = joint(knee, 0, -lower, 0);
 	const paw = joint(ankle, 0, -heel, 0);
 	const thigh = (front ? .121 : .14) * width;
-	loft(shoulder, 'y', (i, band) => (kind === 'wolf' && i < 4) ? blend(fur, pale, .69 - i * .21) : i < 2 && band > 2 ? blend(fur, pale, .21) : fur, [
+	const inset = kind === 'wolf' && !front ? -.082 * side : 0;
+	const muscle: Binding = kind === 'wolf' ? { ...shoulder, blend: { joint: spine, weight: p => smooth(-.26, .15, p.y) } } : shoulder;
+	loft(muscle, 'y', (i, band) => (kind === 'wolf' && i < 4) ? blend(fur, pale, .69 - i * .21) : i < 2 && band > 2 ? blend(fur, pale, .21) : fur, [
 		[-upper - .06, 0, 0, 0], [-upper - .019, 0, .059 * width, .064], [-upper, 0, .063 * width, .075],
 		[-upper * .58, .023, thigh * .71, front ? .109 : .15],
 		[-upper * .15, -.017, thigh, front ? .142 : .189],
-		[.093, -.032, thigh * .95, .146], [.173, -.04, .073, .096], [.211, -.042, 0, 0],
+		[.093, -.032, thigh * .95, .146, inset * .55], [.173, -.04, .073, .096, inset], [.211, -.042, 0, 0, inset],
 	], 8, kind === 'wolf' ? 'thigh' : 'short');
 	loft(knee, 'y', (i) => blend(fur, pale, kind === 'wolf' ? min(1, 1.43 - i * .2) : i < 2 ? .67 : .25), [
 		[-lower - .049, 0, 0, 0], [-lower - .024, 0, .041 * width, .039], [-lower, 0, .049 * width, .049],
@@ -549,7 +554,43 @@ const leg = function(skin: Skin, spine: Joint, kind: Species, coat: Coat, height
 		}
 	}
 
-	return foot(shoulder.bone, knee.bone, ankle.bone, paw.bone, front, footHeight);
+	return foot(spine.bone, shoulder.bone, knee.bone, ankle.bone, paw.bone, front, footHeight);
+};
+
+// Transfer weight over each supporting limb. On a walk the body arcs over
+// the planted paw, while a trotting leg compresses like a spring under load.
+const wolfStride = function(step: Step, chest: Bone, hips: Bone, neck: Bone, head: Bone, tail: Bone, tip: Bone) {
+	const { moving, walk, run, carriage } = step;
+	const fore = 2 * PI * (step.phase - .16 - .12 * walk);
+	const hind = fore + PI * (1 - .5 * walk);
+	const weight = moving * (1 - run);
+	const rise = weight * (.019 * walk - .027 * (1 - walk));
+	const shift = weight * (.012 + .017 * walk);
+	const reach = weight * (.033 + .026 * walk);
+	hips.position.copy(chest.position);
+	hips.rotation.copy(chest.rotation);
+	chest.position.y += rise * cos(2 * fore);
+	chest.position.x -= shift * cos(fore);
+	chest.rotation.y -= reach * sin(fore);
+	chest.rotation.z -= weight * .055 * cos(fore);
+	hips.position.y += rise * cos(2 * hind - .35);
+	hips.position.x -= shift * cos(hind);
+	hips.rotation.y -= reach * sin(hind);
+	hips.rotation.z -= weight * .083 * cos(hind - .26);
+
+	// Let the neck absorb the shoulder roll and keep the eyes on the trail.
+	const nod = weight * (.077 * walk - .012) * cos(2 * fore - 1.06);
+	neck.rotation.x += nod;
+	neck.rotation.y += reach * sin(fore - .52);
+	neck.rotation.z += weight * .043 * cos(fore);
+	head.rotation.x -= nod * .68;
+	head.rotation.y += weight * .019 * cos(fore - .44);
+
+	// The brush hangs lower at a walk. Its tip trails the turn of the hips.
+	tail.rotation.x += carriage * (.493 - .19 * walk) + rise * .94 * cos(2 * hind - 1.4);
+	tail.rotation.y += moving * .12 * sin(hind - .98);
+	tip.rotation.x += rise * 1.24 * cos(2 * hind - 2.57);
+	tip.rotation.y += moving * .109 * sin(hind - 2.07);
 };
 
 const create = function(kind: Species, coat: Coat): Creature {
@@ -558,23 +599,24 @@ const create = function(kind: Species, coat: Coat): Creature {
 	const hare = kind === 'hare';
 	const height = deer ? 1.012 : hare ? .564 : kind === 'boar' ? .651 : .819;
 	const spine = skin.joint(null, 0, height, 0);
+	const hips = kind === 'wolf' ? skin.joint(null, 0, height, 0) : spine;
 	const neck = skin.joint(spine, 0, .02, .301);
 	const head = skin.joint(neck, 0, deer ? .714 : .366, deer ? .432 : .49);
 	const jaw = skin.joint(head, 0, -.089, .116);
-	const tail = skin.joint(spine, 0, .061, -.62);
+	const tail = skin.joint(hips, 0, .061, -.62);
 	const tip = skin.joint(tail, 0, 0, -.414);
-	pelt(skin, spine, neck, tail, tip, kind, coat);
+	pelt(skin, spine, hips, neck, tail, tip, kind, coat);
 	const { ears, eyes } = kind === 'wolf'
 		? wolfFace(skin, head, jaw, coat)
 		: preyFace(skin, head, kind, new Color(coat.fur), new Color(coat.chest));
-	const legs = sides.flatMap((s) => [leg(skin, spine, kind, coat, height, s, true), leg(skin, spine, kind, coat, height, s, false)]);
+	const legs = sides.flatMap((s) => [leg(skin, spine, kind, coat, height, s, true), leg(skin, hips, kind, coat, height, s, false)]);
 	const { root, dispose } = skin.finish();
 	if (hare) {
 		root.scale.set(.43, .435, .355);
 		head.bone.scale.setScalar(1.26);
 		tail.bone.scale.setScalar(1.49);
 	}
-	const strideAt = gait(root, hare, legs);
+	const strideAt = gait(root, kind, legs);
 	const pose = function(p: Pose) {
 		const t = p.time;
 		const alive = 1 - p.death;
@@ -585,38 +627,43 @@ const create = function(kind: Species, coat: Coat): Creature {
 		const landing = sin(PI * max(0, (p.leap - .78) / .22));
 		const jump = min(1, p.leap / .78);
 		const tuck = jump < 1 ? sin(PI * jump) : 0;
-		const step = strideAt(t, tuck > 0 || p.death > 0);
+		const step = strideAt(t, tuck > 0 || p.death > 0, p.turn);
 		const { moving, run } = step;
+		const turn = step.wolf ? step.turn : p.turn;
+		const carriage = step.wolf ? step.carriage : moving;
 		const stride = 2 * PI * step.phase;
 		const pant = sin(t * 3.1);
 		const cry = min(1, sin(PI * p.howl) * 1.4);
 		const recoil = sin(PI * p.hit);
 		const fall = p.death * p.death * (3 - 2 * p.death);
 		const feed = p.rest * alive;
-		const idle = (1 - moving) * (1 - feed) * (1 - cry) * alive;
-		const bob = moving * (.021 * (1 - run) * cos(2 * stride) - run * .045 * cos(2 * stride - .55));
+		const idle = (1 - carriage) * (1 - feed) * (1 - cry) * alive;
+		const bounce = step.wolf ? 0 : moving * (1 - run);
+		const bob = .021 * bounce * cos(2 * stride) - moving * run * .045 * cos(2 * stride - .55);
 		const pitch = .12 * moving * run * cos(stride) + .16 * feed + .092 * strike - .19 * recoil - .114 * cry - .25 * sin(2 * PI * jump);
 		const y = height - .038 * moving + .009 * idle * pant + bob - .111 * roll - .047 * feed - .071 * recoil - .138 * landing;
 		spine.bone.position.set(-.181 * roll, y + .65 * tuck + (.232 - y) * fall, .204 * strike - .095 * recoil);
-		spine.bone.rotation.set(pitch, .053 * sin(stride) * moving + .42 * sweep, -.133 * p.turn + .45 * roll + 1.55 * fall);
-		for (const leg of legs) leg.solve(root, spine.bone, tuck, fall);
+		spine.bone.rotation.set(pitch, .053 * sin(stride) * (bounce + moving * run) + .42 * sweep, -.133 * turn + .45 * roll + 1.55 * fall);
 		const lower = (deer ? 1.87 : 1.087) * feed + (kind === 'boar' ? .47 : 0);
 		neck.bone.rotation.set(
-			.046 * idle * pant + .152 * moving - .144 * cry + lower + .13 * strike - .26 * recoil + .39 * fall,
-			.212 * p.turn + .38 * sweep, 0,
+			.046 * idle * pant + .152 * carriage - .144 * cry + lower + .13 * strike - .26 * recoil + .39 * fall,
+			.212 * turn + .38 * sweep, 0,
 		);
 		head.bone.rotation.set(
-			-.094 * moving - .668 * cry - .397 * feed + .049 * idle * sin(1.8 * t) - pitch * .61 + .143 * recoil,
-			.121 * idle * sin(t * .89) + .139 * p.turn + .2 * sweep,
+			-.094 * carriage - .668 * cry - .397 * feed + .049 * idle * sin(1.8 * t) - pitch * .61 + .143 * recoil,
+			.121 * idle * sin(t * .89) + .139 * turn + .2 * sweep,
 			.084 * idle * sin(t * .7) + .133 * recoil - .27 * strike * direction,
 		);
 		const snap = .52 * sin(PI * min(1, p.bite / .45));
 		jaw.bone.rotation.x = (.037 + .022 * pant + moving * .13 * (1 - strike) + .45 * cry + snap + feed * (.18 + .131 * sin(t * 9))) * alive;
-		tail.bone.rotation.set((hare ? .31 : -.88) + .554 * moving + .07 * sin(t * 2) * alive + .22 * tuck, -.37 * p.turn + .178 * sin(2.3 * t) * alive + moving * .152 * sin(stride), 0);
-		tip.bone.rotation.set(.197 + .147 * sin(t * 1.77) * alive + run * .078 * cos(stride), .17 * sin(t * 2 - 1) * alive - .213 * p.turn, 0);
+		const wag = step.wolf ? 0 : moving;
+		tail.bone.rotation.set((hare ? .31 : -.88) + .554 * wag + .07 * sin(t * 2) * alive + .22 * tuck, -.37 * turn + .178 * sin(2.3 * t) * alive + wag * .152 * sin(stride), 0);
+		tip.bone.rotation.set(.197 + .147 * sin(t * 1.77) * alive + run * .078 * cos(stride) * (step.wolf ? moving : 1), .17 * sin(t * 2 - 1) * alive - .213 * turn, 0);
+		if (step.wolf) wolfStride(step, spine.bone, hips.bone, neck.bone, head.bone, tail.bone, tip.bone);
+		for (const leg of legs) leg.solve(step, tuck, fall);
 		for (const [index, ear] of ears.entries()) {
 			const flick = max(0, sin(t * 2.43 + index * 1.9) - .91) * 3.8;
-			ear.rotation.x = -.52 * moving - .82 * strike - .32 * cry - .92 * recoil - flick * alive - .47 * fall;
+			ear.rotation.x = -.52 * carriage - .82 * strike - .32 * cry - .92 * recoil - flick * alive - .47 * fall;
 			ear.rotation.y = (index * 2 - 1) * (.15 + flick + .16 * sin(1.4 * t)) * alive;
 		}
 		const blink = min(1, max(.04, (1 + cos(t * 1.43)) * 178)) * alive;
