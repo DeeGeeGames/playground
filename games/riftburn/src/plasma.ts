@@ -12,6 +12,7 @@ import {
 	type Run,
 	type Spark,
 } from './model';
+import { windupCel } from './motion';
 import { coral, cyan, ellipse, glow, gold, poly, text, white, type Brush } from './paint';
 
 const { sin, cos, min, max } = Math;
@@ -236,10 +237,10 @@ export const aura = function (c: Brush, s: Run, t: number) {
 		shell(c, 42 + wave * 95, light, t * 2, 0.82 * sin(wave * Math.PI));
 		c.restore();
 	}
-	if (rush && rush.frame < 0) {
-		for (const side of [-1, 1]) {
-			const x = p.facing * (side < 0 ? -43 : 35);
-			const y = side < 0 ? -53 : -49;
+	const windup = rush && windupCel(p);
+	if (windup) {
+		for (const [dx, y] of p.y < stand ? windup.air : windup.ground) {
+			const x = p.facing * dx;
 			glow(c, light, x, y, 16 + 23 * build);
 			glow(c, white, x, y, 6 + 10 * build);
 		}
