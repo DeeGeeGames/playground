@@ -3,6 +3,7 @@ import {
 	Group, LinearFilter, LinearMipmapLinearFilter, Mesh, Points, RepeatWrapping, RingGeometry,
 	Scene, ShaderMaterial, SphereGeometry, WebGLCubeRenderTarget, type WebGLRenderer,
 } from 'three';
+import type { Sector } from './sectors';
 import type { Site } from './model';
 
 // Bake the brush texture once. The four channels hold progressively finer,
@@ -59,6 +60,7 @@ const light = `
 `;
 
 const skyShader = light + `
+	uniform float climate;
 	void main() {
 		vec3 d = normalize(local);
 		// Warp the dust lane on the unit sphere to avoid a seam behind the ship.
@@ -90,18 +92,42 @@ const skyShader = light + `
 		rgb += fire*(.33*exp(-4.2*radius) + .79*exp(-17.*radius));
 		rgb += vec3(1.,.87,.53)*.35*exp(-42.*radius);
 		rgb += fire*.23*exp(-220.*abs(d.y-sun.y)-5.*radius);
-		rgb = mix(rgb,vec3(1.,.99,.82),1.-cut(.034,radius));
+		if (climate < 2.) rgb = mix(rgb,vec3(1.,.99,.82),1.-cut(.034,radius));
+		if (climate == 1.) {
+			// Vertical curtains of polar light cross the ice belt on both sides.
+			float longitude = d.x+.57*d.z;
+			float fold = .085*sin(9.*longitude + 2.*d.z) + .17*noiseAt(vec2(longitude*1.6,.27));
+			float ray = noiseAt(vec2(longitude*3.,d.y*.05))+.5*noiseAt(vec2(longitude*11.,.3));
+			float arc = d.y + .055 + fold;
+			rgb = rgb.bgr * vec3(.42,.79,1.45) + vec3(.003,.03,.095);
+			rgb += vec3(.06,.82,.64)*exp(-abs(arc)*(arc>0.?7.:50.))*(.6+ray);
+			rgb += vec3(.36,.18,.86)*exp(-20.*abs(arc-.19))*(.64+ray);
+			rgb += vec3(.25,.64,1.) * exp(-9.*abs(d.y+.31));
+		}
+		if (climate == 2.) {
+			// A black sun with a ragged white-hot limb and a gravitational arc.
+			float r = length(d - normalize(vec3(.32,.05,-1.)));
+			float blaze = abs(r-.163);
+			float ring = abs(d.y+.065*d.x-.05);
+			rgb = rgb*vec3(1.35,.38,.8) + vec3(.085,.008,.048);
+			rgb += vec3(1.,.23,.04)*exp(-blaze*6.)*(.8+billow*1.4);
+			rgb += vec3(1.,.61,.18)*(exp(-blaze*70.)*1.5+exp(-ring*120.-r*2.));
+			rgb += vec3(.92,.74,.33)*exp(-abs(r-.162)*350.);
+			rgb = mix(vec3(.041,.012,.083)+vec3(.44,.018,.02)*exp(-blaze*29.),rgb,cut(.157,r));
+		}
 		gl_FragColor = vec4(rgb,1.);
 	}
 `;
 
-const stars = function (random: () => number) {
+const stars = function (random: () => number, sector: Sector) {
 	const positions: number[] = [];
 	const brightness: number[] = [];
 	for (let i=0; i<12500; i++) {
 		const y = 2*random()-1, a = random()*2*Math.PI;
 		const r = Math.sqrt(1-y*y);
-		positions.push(r*Math.cos(a), y, r*Math.sin(a));
+		const x = r*Math.cos(a), z = r*Math.sin(a);
+		if (sector === 'Cinder Crown' && Math.hypot(x-.304,y-.048,z+.951)<.16) continue;
+		positions.push(x, y, z);
 		brightness.push(random() ** 4);
 	}
 	const batch = new BufferGeometry();
@@ -189,7 +215,7 @@ const ringShader = light + `
 	}
 `;
 
-export const createSky = function (group: Group, sites: readonly Site[], random: () => number, renderer: WebGLRenderer) {
+export const createSky = function (group: Group, sites: readonly Site[], random: () => number, renderer: WebGLRenderer, sector: Sector) {
 	const brush = { value: brushMap(random) };
 	const sky = new Group();
 	// The nebula never moves relative to the star field. Paint it into six
@@ -197,7 +223,7 @@ export const createSky = function (group: Group, sites: readonly Site[], random:
 	const atlas = new WebGLCubeRenderTarget(768, { depthBuffer: false });
 	const source = new Scene();
 	const ink = new ShaderMaterial({
-		side: BackSide, uniforms: { brush }, vertexShader, fragmentShader: skyShader, depthWrite: false,
+		side: BackSide, uniforms: { brush, climate: { value: sector === 'Rim' ? 0 : sector === 'Frostline' ? 1 : 2 } }, vertexShader, fragmentShader: skyShader, depthWrite: false,
 	});
 	const shape = new SphereGeometry(46000,24,16);
 	source.add(new Mesh(shape,ink));
@@ -212,24 +238,24 @@ export const createSky = function (group: Group, sites: readonly Site[], random:
 		`,
 	}));
 	dome.renderOrder = -1;
-	const lights = stars(random);
+	const lights = stars(random, sector);
 	lights.frustumCulled = false;
 	sky.add(dome,lights);
 	group.add(sky);
 
 	const worlds = sites.filter(s => s.kind === 'planet').map(function (site, i) {
-		const radius = i ? 2250 : 3180;
+		const radius = sector === 'Frostline' ? 4370 : sector === 'Cinder Crown' ? 3600 : i ? 2250 : 3180;
 		const system = new Group();
 		// Also leave room below the lowest flight deck for the chase camera.
 		system.position.set(site.x,-radius-1240,site.z);
 		system.rotation.z = i === 0 ? .43 : -.19;
 		const dye = { value: new Color(site.color) };
 		const globe = new Mesh(new SphereGeometry(1,84,52), new ShaderMaterial({
-			uniforms: { brush, dye, region: { value: i } }, vertexShader, fragmentShader: planetShader,
+			uniforms: { brush, dye, region: { value: sector === 'Rim' ? i : 1 } }, vertexShader, fragmentShader: planetShader,
 		}));
 		globe.scale.setScalar(radius);
 		system.add(globe);
-		if (i !== 1) {
+		if (i !== 1 && sector !== 'Frostline') {
 			const ring = new Mesh(new RingGeometry(1.18,1.76,144).rotateX(-Math.PI/2), new ShaderMaterial({
 				uniforms: { dye }, vertexShader, fragmentShader: ringShader, transparent: true, depthWrite: false, side: DoubleSide,
 			}));

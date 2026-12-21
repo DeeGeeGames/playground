@@ -180,6 +180,25 @@ const mixer = function (ctx: AudioContext) {
 
 	return {
 		cue, cancelCharge,
+		// Two short pulls and one long pull on the water train's whistle.
+		whistle() {
+			for (const [at, duration] of [[0, 0.19], [0.29, 0.19], [0.62, 0.91]] as const) {
+				const start = ctx.currentTime + at;
+				for (const [hz, strength] of [[392, 0.085], [494, 0.045], [781, 0.018]] as const) {
+					const pipe = ctx.createOscillator();
+					const envelope = bus(effects, 0);
+					pipe.connect(envelope);
+					pipe.frequency.setValueAtTime(hz * 0.94, start);
+					pipe.frequency.exponentialRampToValueAtTime(hz, start + 0.08);
+					pipe.frequency.setTargetAtTime(hz * 0.95, start + duration, 0.15);
+					envelope.gain.setValueAtTime(0, start);
+					envelope.gain.linearRampToValueAtTime(strength, start + 0.07);
+					envelope.gain.setTargetAtTime(0, start + duration, 0.1);
+					pipe.start(start);
+					pipe.stop(start + duration + 0.55);
+				}
+			}
+		},
 		drive(speed:number, spool:number) {
 			const thrust=Math.min(1,Math.abs(speed)/70);
 			engine.gain.setTargetAtTime(.022*thrust+.012*spool,ctx.currentTime,.16);
@@ -262,6 +281,7 @@ export const createAudio = function () {
 		},
 		cue(name: Cue, seconds?: number) { mix?.cue(name, seconds); },
 		cancelCharge() { mix?.cancelCharge(); },
+		whistle() { mix?.whistle(); },
 		dispose() {
 			disposed = true;
 			document.removeEventListener('visibilitychange', visibility);

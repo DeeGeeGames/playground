@@ -262,6 +262,8 @@ export type World = {
 	order: { yaw: number; lift: number; time: number };
 	player: Ship;
 	ships: Ship[];
+	parked: Ship[];
+	localSites: Site[];
 	time: number;
 	sites: Site[];
 	shots: Shot[];

@@ -1,3 +1,4 @@
+import { outerRaiders, outerSites, outerTraders, sectorOf } from './sectors';
 import { freshSystems, resetSystems } from './systems';
 import { freshLife, freeHold, afterWork, onTow, releaseFavor, portFaction } from './livelihood';
 import { freshStory, belt, record, ready, objective, standing, log } from './story';
@@ -93,13 +94,15 @@ const makeSites = function (): Site[] {
 			story: 'Fly within 178 m for the cargo bond and fuel.',
 		});
 	}
+	for (const [kind, name, x, y, z, color, risk, story] of outerSites)
+		sites.push({ id: sites.length, kind, name, x, y, z, color, risk, story, taken: false });
 	return sites;
 };
 export const flagship = 110;
 const outlaws = [
 	['Little Crow', 580, 60, -1660, 0],
 	['Ruby Knives', 3920, 200, -4630, 0],
-	['Picket', -3090, 20, -4360, 1],
+	['Picket', -4110, 20, -4750, 1],
 	['Dust Devil', 3090, -170, 2650, 1],
 	['Black Powder', -3700, 220, 3840, 1],
 	['Tin Soldier', 7040, -170, 1880, 2],
@@ -108,6 +111,7 @@ const outlaws = [
 	['Banshee', 630, 90, 4660, 0],
 	['Double Cross', -5110, -180, -6480, 1],
 	['Foreclosure', -7810, -35, -7930, 3],
+	...outerRaiders,
 ] as const;
 const makeShip = function (id: number, name: string, faction: Ship['faction'], hull: number, at: Point, yaw: number): Ship {
 	const h = hulls[hull] ?? hulls[0];
@@ -163,13 +167,23 @@ export const buildWorld = function (seed = 0, danger = 0): World {
 		s.route = (i + 1) % 5;
 		ships.push(s);
 	}
+	for (const [i, [name, port, route]] of outerTraders.entries()) {
+		const start = sites[port];
+		if (!start) continue;
+		const ship = makeShip(55 + i, name, 'trader', 1, { x: start.x + 310, y: start.y + 90, z: start.z + 250 }, 0);
+		ship.route = route;
+		ships.push(ship);
+	}
+	const localSites = sites.filter(s => sectorOf(s.id) === 'Rim');
 	return {
 		player,
 		story: freshStory(seed, danger),
-		rocks: belt(seed, sites),
+		rocks: belt(seed, localSites),
 		order: { yaw: 0, lift: 0, time: 0 },
-		ships,
+		ships: ships.filter(s => sectorOf(s.id) === 'Rim'),
+		parked: ships.filter(s => sectorOf(s.id) !== 'Rim'),
 		sites,
+		localSites,
 		time: 0,
 		shots: [],
 		bursts: [],
@@ -210,7 +224,7 @@ export const buildWorld = function (seed = 0, danger = 0): World {
 	};
 };
 export const heading = function (w: World, id = w.nav) {
-	return w.sites.find(s => s.id === id) ?? w.ships.find(s => s.id === id);
+	return w.sites[id] ?? w.ships.find(s => s.id === id) ?? w.parked.find(s => s.id === id);
 };
 export const near = function (w: World, dest: Site) {
 	return distance(w.player, dest) <= (dest.kind === 'port' ? 445 : 360);
@@ -228,7 +242,7 @@ export const deed = function (w: World) {
 export const offerings = function (w: World): Job[] {
 	const c = w.captain,
 		hold = freeHold(w);
-	const ports = w.sites
+	const ports = w.localSites
 		.filter(d => d.kind === 'port' && c.port !== d.id)
 		.sort((a, b) => distance(w.player, a) - distance(w.player, b));
 	const pay = function (n: number) {
@@ -264,7 +278,7 @@ export const offerings = function (w: World): Job[] {
 	for (const s of hunters.slice(0, 2))
 		list.push({ type: 'bounty', target: s.id, tons: 0, goods: s.name, pay: pay(320 + 130 * s.hull) });
 	for (const kind of ['planet', 'wreck']) {
-		const dest = w.sites
+		const dest = w.localSites
 			.filter(s => s.kind === kind)
 			.sort(
 				(a, b) =>
@@ -304,7 +318,7 @@ export const settle = function (w: World, id: number, salvage: number, message: 
 		const heal = skill(w, 2) * 10;
 		for (const hand of c.crew) hand.hp = Math.min(100, hand.hp + heal);
 	}
-	const xp = train(team, fee ? (id < 5 ? 18 : 45) : 24);
+	const xp = train(team, fee ? (w.sites[id]?.kind === 'port' ? 18 : 45) : 24);
 	c.cash += fee + salvage;
 	record(w, id, !!fee);
 	const favor = afterWork(w, id, team);
@@ -404,6 +418,7 @@ export const warrant = function (w: World) {
 	a.danger = 2;
 	a.issued = w.time;
 	a.warrant = w.serial++;
-	w.ships.push(starMark(w, a.warrant));
+	const fleet = a.sector === 'Rim' ? w.ships : w.parked;
+	fleet.push(starMark(w, a.warrant));
 	a.known.push(a.warrant);
 };

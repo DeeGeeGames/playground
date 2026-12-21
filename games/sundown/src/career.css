@@ -76,7 +76,7 @@
 	[data-screen=pause] .system {gap:2px;max-width:98vw}
 	[data-screen=pause] .system button {padding:.33em}
 	[data-screen=pause] .orders {right:1%;max-width:64vw;top:34%}
-	[data-screen=pause] .status {top:26%}
+	[data-screen=helm] .status,[data-screen=pause] .status {top:max(26%,11.5rem)}
 	.overlay footer button {padding:.28em .45em}
 	.port nav kbd {display:none}
 }
@@ -112,4 +112,55 @@
 	.hud .marker.edge {max-width:29vw}
 	.hud .marker.edge span {display:block;white-space:normal}
 	[data-screen=pause] .hud .target small {letter-spacing:0;font-size:.8rem}
+}
+
+/* Long-distance radio. Leave the upper left open for the moving rail consist. */
+.overlay:is(.wire,.radio) {
+	background:linear-gradient(0deg,#070a1afa,transparent 68%),linear-gradient(-90deg,#10091bda,transparent 65%);
+	align-items:center;justify-content:space-between;gap:3vw
+}
+.overlay:is(.wire,.radio) section {flex:none;width:43vw}
+.overlay:is(.wire,.radio) h1 {font-size:clamp(1.5rem,2.8vw,2.3rem)}
+.call {align-self:flex-end;flex:1;margin-bottom:2vh;text-shadow:0 2px 4px #070921;animation:receive .5s ease-out}
+.call strong {font-size:clamp(1.55rem,3.12vw,2.9rem);margin:.1em 0 .4em}
+.call .line {display:flex;border-block:1px solid #f2d09a66;background:#0e1526ae}
+.line span {flex:1;padding:.45em .65em;font-size:1.05rem;border-bottom:3px solid var(--gold)}
+.line b {display:block;font-size:.8em;letter-spacing:.12em;color:var(--gold)}
+.line .open {border-color:var(--mint)}
+.line .open b {color:var(--mint)}
+.line .sealed {color:#c3bac2;border-color:#676882}
+.line .sealed b {color:#aea8b2}
+.speech {display:flex;align-items:flex-start;gap:1em;margin-top:1rem;font:600 1.08rem/1.38 Body,sans-serif;text-transform:none;letter-spacing:0}
+.call .portrait {width:3.3rem;height:3.3rem}
+.other {margin:.6em 0 0;color:#abefec;font:600 .95rem/1.3 Body,sans-serif;text-transform:none;letter-spacing:0}
+.overlay:is(.wire,.radio) section>small {display:none}
+.overlay:is(.wire,.radio) .detail {min-height:4.9em}
+.overlay:is(.radio,.wire) .row:has(.portrait) {padding:.2em}
+.hud .place .band {color:#ffe3bd;font-size:.82rem;letter-spacing:.025em}
+@keyframes receive {from{opacity:.1;transform:translateY(.6rem)}}
+@media(min-aspect-ratio:1/1) and (max-height:540px) {
+	.overlay:is(.wire,.radio) {padding:2vh 2vw;gap:2vw}
+	.overlay:is(.wire,.radio) section {width:47vw}
+	.call {margin-bottom:0}
+	.call strong {font-size:1.45rem}
+	.call small {font-size:.8rem}
+	.call .line span {padding:.25em;font-size:.93rem}
+	.call .portrait {width:2rem;height:2rem}
+	.speech {font-size:.95rem;gap:.5rem;margin-top:.45rem}
+	.other {font-size:.86rem}
+	.overlay:is(.wire,.radio) .detail {min-height:3.6em}
+}
+@media(max-aspect-ratio:1/1) {
+	.overlay:is(.wire,.radio) {padding:1.5vh 3vw 2vh;flex-direction:column;justify-content:flex-end;gap:1vh}
+	.overlay:is(.wire,.radio) section,.call {width:min(100%,60vh);flex:0 1 auto}
+	.call {margin:0;align-self:center;flex:none}
+	.call strong {font-size:1.65rem;margin-bottom:.18em}
+	.call .line span {font-size:.96rem;padding:.32em .45em}
+	.speech {font-size:1rem;margin-top:.55rem;line-height:1.25;gap:.6rem}
+	.call .portrait {width:2.5rem;height:2.5rem}
+	.other {font-size:.9rem}
+	.overlay:is(.wire,.radio) section {min-height:0;max-height:44vh;padding:.6rem .8rem}
+	.overlay:is(.wire,.radio) h1 {font-size:1.5rem}
+	.overlay:is(.wire,.radio) .detail {min-height:3.6em}
+	.call>small {display:none}
 }

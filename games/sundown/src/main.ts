@@ -1,6 +1,8 @@
+import { jump } from './travel';
+import { locked, sectorOf, sectors, type Sector } from './sectors';
 import { brand } from './brand';
 import { journal, orders, radio } from './bridge';
-import { chapter, dispatch, lead, reveal, log, sweep } from './story';
+import { alternative, beat, chapter, dispatch, ending, sign, lead, reveal, log, sweep } from './story';
 import { activeFavor } from './livelihood';
 import { html, render, svg } from 'lit-html';
 import { WebGLRenderer } from 'three';
@@ -84,7 +86,8 @@ const start = async function (root: HTMLElement) {
 		stopping = false,
 		lastSave = 0,
 		storage = true;
-	let tip = '',
+	let tipRow = 0,
+		tip = '',
 		until = 0,
 		focus = '',
 		volume = 0.65;
@@ -111,14 +114,20 @@ const start = async function (root: HTMLElement) {
 		lastSave = w.time;
 	};
 	const notify = function (message: string) {
+		tipRow = index;
 		tip = message;
 		until = performance.now() + 2700;
 	};
-	let chartReturn = -1,
+	let portReturn = -1,
+		chartReturn = -1,
 		radioReturn = 0;
 	const go = function (next: Screen, at = 0) {
 		if (busy || stopping) return;
-		if (next === 'radio' && screen !== 'journal') chartReturn = screen === 'nav' ? index : -1;
+		if (next === 'radio' && screen !== 'journal') {
+			chartReturn = screen === 'nav' ? index : -1;
+			portReturn = screen === 'port' ? index : -1;
+		}
+		if (next === 'wire') audio.whistle();
 		if (next === 'journal') radioReturn = index;
 		busy = true;
 		input.clear();
@@ -138,7 +147,7 @@ const start = async function (root: HTMLElement) {
 		audio.cancelCharge();
 		go('title');
 	};
-	const enter = function (next: World, id: number) {
+	const enter = function (next: World, id: number, fresh = false) {
 		slot = id;
 		camera.dispose();
 		Object.assign(w, next);
@@ -151,7 +160,7 @@ const start = async function (root: HTMLElement) {
 		site = undefined;
 		gear = 0;
 		lastSave = w.time;
-		go('helm');
+		go(fresh ? 'wire' : 'helm');
 	};
 	const resume = function (i: number) {
 		const data = readSlot(i);
@@ -160,9 +169,10 @@ const start = async function (root: HTMLElement) {
 	};
 	const begin = function (danger: number) {
 		const next = buildWorld(Math.floor(Math.random() * 1e8), danger);
-		next.nav = 0;
-		log(next, 'June · We owe the Company a ship. The water deeds may buy it back.');
-		enter(next, candidate);
+		next.nav = 5;
+		reveal(next, 5);
+		log(next, dispatch(next));
+		enter(next, candidate, true);
 		checkpoint();
 	};
 	const startNew = function () {
@@ -188,7 +198,26 @@ const start = async function (root: HTMLElement) {
 	const flight = function () {
 		go('helm');
 	};
+	const cross = function (sector: Sector) {
+		const reason = jump(w, sector);
+		if (reason) {
+			audio.cue('deny');
+			notify(reason);
+			return false;
+		}
+		camera.dispose();
+		camera = createView();
+		audio.cue('jump');
+		return true;
+	};
+	const travel = function (sector: Sector) {
+		if (!cross(sector)) return;
+		checkpoint();
+		flight();
+	};
 	const plot = function (id: number) {
+		if (sectorOf(id) !== w.story.sector && !cross(sectorOf(id))) return;
+		reveal(w, id);
 		course(w, id);
 		camera.center();
 		checkpoint();
@@ -225,6 +254,7 @@ const start = async function (root: HTMLElement) {
 		boardingHealth = team.map(hand => hand.hp);
 		away = createAway(mission, team, (prize ? 1 + prize.hull : (site?.risk ?? 1)) + Number(w.story.danger > 0), audio.cue, {
 			siteId: site?.id ?? prize?.id ?? -1,
+			choice: w.story.choice,
 			gear,
 			seed: w.story.seed + c.visits.length + c.jobs + c.kills,
 		});
@@ -233,6 +263,7 @@ const start = async function (root: HTMLElement) {
 		go('away');
 	};
 	const conclude = function (won: boolean) {
+		const before = beat(w);
 		const report = away?.info();
 		away?.dispose();
 		away = undefined;
@@ -267,7 +298,8 @@ const start = async function (root: HTMLElement) {
 			tell(w, w.notice + ' · ' + detail, 7);
 		}
 		checkpoint();
-		flight();
+		if (won && before !== beat(w)) go('wire');
+		else flight();
 	};
 	const interact = function () {
 		const mark = enemy(w);
@@ -330,7 +362,10 @@ const start = async function (root: HTMLElement) {
 			case 'files':
 			case 'intro':
 				return go('title', fromTitle);
+			case 'wire':
+				return flight();
 			case 'radio':
+				if (portReturn >= 0) return go('port', portReturn);
 				return chartReturn >= 0 ? go('nav', chartReturn) : go('pause');
 			case 'orders':
 				return go('pause');
@@ -360,7 +395,7 @@ const start = async function (root: HTMLElement) {
 	};
 	const stations = function () {
 		const marks: (Site | Ship)[] = [
-			...w.sites.filter(
+			...w.localSites.filter(
 				d => !d.taken && (w.story.known.includes(d.id) || d.id === c.contract?.target || d.id === w.nav || d.id === lead(w)),
 			),
 			...w.ships.filter(
@@ -477,16 +512,16 @@ const start = async function (root: HTMLElement) {
 			case 'intro':
 				return {
 					label: 'Copperhead · Log ' + (candidate + 1),
-					title: 'A borrowed ship',
+					title: 'A dead line rings',
 					items: [
 						{
-							title: 'Ride out',
+							title: 'Answer the call',
 							value: 'Frontier',
 							detail: 'Standard pressure. June and Abel will talk you through your first flight.',
 							run: () => begin(0),
 						},
 						{
-							title: 'Ride out',
+							title: 'Answer the call',
 							value: 'Outlaw',
 							detail: 'Faster, heavier enemy fire and reinforced away sites. Same lien, thinner margins.',
 							run: () => begin(1),
@@ -519,8 +554,17 @@ const start = async function (root: HTMLElement) {
 						...(!opening ? [{ title: 'Save & return to title', run: saveExit }] : []),
 					],
 				};
+			case 'wire':
 			case 'radio':
-				return radio(w, plot, notify, checkpoint, () => go('journal'), flight, menuBack);
+				return radio(w, screen === 'wire', {
+					plot, notify, save: checkpoint, journal: () => go('journal'), resume: flight, back: menuBack, travel,
+					answer(choice) {
+						sign(w, choice);
+						checkpoint();
+						audio.cue('level');
+						go('wire');
+					},
+				});
 			case 'journal':
 				return journal(w, menuBack);
 			case 'orders':
@@ -533,7 +577,7 @@ const start = async function (root: HTMLElement) {
 				};
 			case 'nav':
 				return {
-					label: activeFavor(w)?.title ?? chapter(w),
+					label: w.story.sector + ' · ' + (activeFavor(w)?.title ?? chapter(w)),
 					title: 'Set course',
 					items: stations().map(function (s) {
 						const type = 'kind' in s ? s.kind : 'outlaw';
@@ -568,7 +612,7 @@ const start = async function (root: HTMLElement) {
 						{
 							title: 'Deploy squad',
 							value: team.length + ' ready',
-							detail: briefing(mission, site?.id ?? prize?.id ?? -1),
+							detail: briefing(mission, site?.id ?? prize?.id ?? -1, w.story.choice),
 							run: deploy,
 						},
 						{
@@ -656,6 +700,11 @@ const start = async function (root: HTMLElement) {
 							title: 'Manage the reactor',
 							detail:
 								'Route one pip at a time from the strongest other bank. Guns charge, reload and hit harder. Shields regenerate and sustain brace. Drive speeds up thrust and turns.',
+							run: close.run,
+						},
+						{
+							title: 'Follow the train',
+							detail: 'Choose Radio on the chart or at port. Survey a planet to open Frostline. Board the Nightjar and choose a side for Cinder Crown. Jump after five quiet seconds.',
 							run: close.run,
 						},
 						{
@@ -928,7 +977,7 @@ const start = async function (root: HTMLElement) {
 			return;
 		}
 		if (screen === 'title' && cmd === 'pause') return choose(index);
-		if (screen === 'nav' && cmd === 'track') return go('radio');
+		if ((screen === 'nav' || screen === 'port') && cmd === 'track') return go('radio');
 		if (cmd === 'back' || cmd === 'pause' || (cmd === 'nav' && screen === 'nav')) return menuBack();
 		if (cmd === 'ok') return screen === 'guide' ? menuBack() : choose(index);
 		const direction = cmd === 'up' || cmd === 'left' || cmd === 'sink' ? -1 : 1;
@@ -988,15 +1037,27 @@ const start = async function (root: HTMLElement) {
 			)}
 		</div>`;
 	};
+	const telegram = function () {
+		const line = dispatch(w);
+		const speaker = line.startsWith('June · ') ? 0 : line.startsWith('Abel · ') ? 1 : undefined;
+		return html`<div class="telegram">
+			<div class="line">${sectors.map(s => html`<span class="${s === w.story.sector ? 'here' : locked(w, s) ? 'sealed' : 'open'}">${s}<b>${s === w.story.sector ? 'Here' : locked(w, s) ? 'Locked' : 'Open'}</b></span>`) }</div>
+			<div class="speech">${speaker !== undefined ? portrait(speaker) : ''}<div>${line}</div></div>
+			${alternative(w) ? html`<div class="other">${alternative(w)}</div>` : ''}
+		</div>`;
+	};
 	const panel = function () {
 		const page = menu(),
 			list = page.items;
+		const transmission = screen === 'radio' || screen === 'wire';
 		index = Math.max(0, Math.min(index, list.length - 1));
 		return html`<div class="overlay ${screen === 'orders' ? 'bridge' : screen}">
 			${screen === 'nav' ? chart() : ''}
+			${transmission ? html`<aside class="call"><small>Freight 09 &nbsp; / &nbsp; ${w.story.sector}</small>
+				<strong>${page.label}</strong>${telegram()}</aside>` : ''}
 			<section>${screen === 'title' ? html`${brand()}<small class="kicker"><i></i> A frontier western <i></i></small>` : html`<small>${page.label}</small><h1>${page.title}</h1>`}
-				${screen === 'intro' ? html`<div class="intro-copy">“June here. Company’s calling in our note. There’s an old survey vault at Red Bluff and somebody’s paying good money to keep it shut. Find a claim, find a mail wreck, and we might just keep flying.”</div>` : ''}
-				${screen === 'deed' ? html`<div class="intro-copy">${dispatch(w)}<br>${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'} · ${c.kills} ${c.kills === 1 ? 'ship' : 'ships'} taken · ${w.story.rescues} ${w.story.rescues === 1 ? 'freighter' : 'freighters'} saved</div>` : ''}
+				${screen === 'intro' ? html`<div class="intro-copy">“June, it’s Ma. They cut the radio so I wired the whistle to the rail. Get the survey key at Red Bluff. Three towns’ worth of water on this train and I can’t stop it.”</div>` : ''}
+				${screen === 'deed' ? html`<div class="intro-copy">${ending(w)}<br>${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'} · ${c.kills} ${c.kills === 1 ? 'ship' : 'ships'} taken · ${w.story.rescues} ${w.story.rescues === 1 ? 'freighter' : 'freighters'} saved</div>` : ''}
 				${screen === 'credits' ? html`<div class="intro-copy">For the ones who keep the engines running long after the last train leaves.</div>` : ''}
 				${screen === 'port' ? html`<nav>${k('LB', 'Q')}${tabs.map(t => html`<button class=${tab === t ? 'chosen' : ''} @click=${() => switchTab(t)}>${t}</button>`)}${k('RB', 'E')}</nav>` : ''}
 				${screen === 'port' || screen === 'nav' ? manifest(w) : ''}
@@ -1014,6 +1075,7 @@ const start = async function (root: HTMLElement) {
 								screen === 'nav' ||
 								screen === 'journal' ||
 								screen === 'radio' ||
+								screen === 'wire' ||
 								screen === 'team' ||
 								screen === 'orders')
 						) {
@@ -1023,8 +1085,8 @@ const start = async function (root: HTMLElement) {
 						else index = i;
 					}}>${row.portrait !== undefined ? portrait(row.portrait) : ''}<span>${row.title}</span><b>${row.value}</b></button>`,
 				)}</div>
-				<div class="detail">${list[index]?.detail}</div>
-				<footer>${screen === 'nav' ? html`<button @click=${() => go('radio')}>${k('Y', 'T')}Radio</button>` : ''}${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} ${screen === 'title' ? '' : html`<button @click=${menuBack}>${k('B', 'Esc')}${screen === 'port' && !nested(state) ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button>`}</footer>
+				<div class="detail">${transmission && tip && index === tipRow ? html`<b class="gold">${tip}</b>` : list[index]?.detail}</div>
+				<footer>${screen === 'nav' || screen === 'port' ? html`<button @click=${() => go('radio')}>${k('Y', 'T')}Radio</button>` : ''}${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} ${screen === 'title' ? '' : html`<button @click=${menuBack}>${k('B', 'Esc')}${screen === 'wire' ? 'Fly' : screen === 'port' && !nested(state) ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button>`}</footer>
 			</section></div>`;
 	};
 	const paint = function () {
@@ -1038,16 +1100,19 @@ const start = async function (root: HTMLElement) {
 					? deckHud(away, team, device, send)
 					: panel();
 		render(
-			html`${page}${tip ? html`<div class="toast">${tip}</div>` : ''}
+			html`${page}${tip && screen !== 'radio' && screen !== 'wire' ? html`<div class="toast">${tip}</div>` : ''}
 			${!storage || audio.locked() ? html`<span class="warning">${!storage ? 'Session only · Save unavailable' : 'Tap or press a key for audio'}</span>` : ''}`,
 			ui,
 		);
 		const id = screen + '-' + tab + index;
 		if (focus !== id) {
-			if (device !== 'touch' || index === 0) ui.querySelector('.row.chosen')?.scrollIntoView({ block: 'nearest' });
+			if (device !== 'touch' || index === 0 || !focus) ui.querySelector('.row.chosen')?.scrollIntoView({ block: 'nearest' });
 			focus = id;
 		}
 	};
+	window.addEventListener('resize', function () {
+		focus = '';
+	}, { signal });
 	canvas.addEventListener(
 		'webglcontextlost',
 		function (e) {
@@ -1131,6 +1196,7 @@ const start = async function (root: HTMLElement) {
 					  screen === 'guide' ||
 					  screen === 'nav' ||
 					  screen === 'radio' ||
+					  screen === 'wire' ||
 					  screen === 'orders' ||
 					  screen === 'journal'
 					? 'pause'
@@ -1162,6 +1228,7 @@ const start = async function (root: HTMLElement) {
 				dt,
 				screen === 'port' || opening || screen === 'deed' || screen === 'credits',
 				opening || screen === 'deed' || screen === 'credits',
+				screen === 'wire' || screen === 'radio',
 			);
 		paint();
 	};

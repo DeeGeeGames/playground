@@ -1,3 +1,4 @@
+import { bellfoundry, nightjar, tallOrder } from './sectors';
 import type { Beacon, Mission, Spot, Wall } from './away';
 
 export const gearOptions = [
@@ -6,7 +7,7 @@ export const gearOptions = [
 	{ name: 'Bulwark', detail: 'Block all squad damage for eight seconds. One use.' },
 ] as const;
 
-export type Field = 'mine' | 'solar' | 'sulfur' | 'post' | 'brig' | 'payroll' | 'raider' | 'home';
+export type Field = 'ice' | 'frozen' | 'bells' | 'auction' | 'mine' | 'solar' | 'sulfur' | 'post' | 'brig' | 'payroll' | 'raider' | 'home';
 type Story = {
 	field: Field;
 	title: string;
@@ -126,11 +127,70 @@ const defense: Story = {
 	cache: 'Take raider spoils',
 };
 
-export const dispatchSite = function (kind: Mission, siteId: number) {
+const glacier: Story = {
+	field: 'ice',
+	title: 'Pale Horse',
+	rooms: ['Ice shelf', 'Sunken town'],
+	brief: 'Somebody’s warming the chapel. Drive the ice cutters off and log the heat source.',
+	unlock: 'Thaw the lift',
+	bypass: 'Vent the steam line',
+	work: 'secure',
+	goal: 'Log the hot spring',
+	rescue: 'Free the bell ringer',
+	cache: 'Lift the poor box',
+};
+const tender: Story = {
+	field: 'frozen',
+	title: 'Nightjar',
+	rooms: ['Frost locks', 'Telegraph car'],
+	brief: 'Follow the whistle through the frozen mail car. Take the route cylinder and outrun the cutters.',
+	unlock: 'Light the thaw coils',
+	bypass: 'Silence the klaxon',
+	work: 'escape',
+	goal: 'Take Ma’s cylinder',
+	rescue: 'Save the wire clerk',
+	cache: 'Pocket the rail bonds',
+};
+const relay: Story = {
+	field: 'bells',
+	title: 'Bellfoundry',
+	rooms: ['Casting yard', 'Signal tower'],
+	brief: 'Tune the freight bells. Start the broadcast and keep a hand in the ring until all three towns answer.',
+	unlock: 'Lift the clappers',
+	bypass: 'Divert molten brass',
+	work: 'relay',
+	goal: 'Broadcast the deeds',
+	rescue: 'Save the switchman',
+	cache: 'Take a gold clapper',
+};
+const auction: Story = {
+	field: 'auction',
+	title: 'Tall Order',
+	rooms: ['Bid floor', 'Counting room'],
+	brief: 'The auctioneer kept a duplicate. Empty both safes before the guards cut off your escape.',
+	unlock: 'Unlock the gallery',
+	bypass: 'Cut the vault alarm',
+	work: 'sweep',
+	goal: 'Steal the auction rolls',
+	rescue: 'Free the bookkeeper',
+	cache: 'Take the winning bid',
+};
+
+export const dispatchSite = function (kind: Mission, siteId: number, choice = 0) {
 	switch (kind) {
 		case 'planet':
+			if (siteId === 23) return glacier;
+			if (siteId === bellfoundry) return choice === 1 ? relay : {
+				...relay, brief: 'Transmit the new smelter prices. Keep a hand at the tower until the bids come through.',
+				goal: 'Broadcast ore prices',
+			};
 			return siteId === 7 ? brimstone : siteId === 6 ? prairie : bluff;
 		case 'wreck':
+			if (siteId === nightjar) return tender;
+			if (siteId === tallOrder) return choice === 2 ? auction : {
+				...auction, brief: 'The auctioneer sold prisoners as deckhands. Steal both rolls to get their names.',
+				goal: 'Find the missing names',
+			};
 			return siteId === 10 ? belle : siteId === 9 ? glory : mayflower;
 		case 'boarding':
 			return siteId === 110 ? foreclosure : raid;
@@ -138,8 +198,8 @@ export const dispatchSite = function (kind: Mission, siteId: number) {
 			return defense;
 	}
 };
-export const briefing = function (kind: Mission, siteId: number) {
-	return dispatchSite(kind, siteId).brief;
+export const briefing = function (kind: Mission, siteId: number, choice = 0) {
+	return dispatchSite(kind, siteId, choice).brief;
 };
 
 // Paths leave open lanes along both walls and between the entrance and objective.

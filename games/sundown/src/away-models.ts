@@ -200,6 +200,10 @@ export const miniature = function (unit: Pawn, ink: Ink) {
 };
 
 const palette = {
+	frozen: { tiles: ['#295581', '#346896'], trim: '#638bcf', metal: '#213551', lamp: '#8afffa' },
+	auction: { tiles: ['#62273f', '#743447'], trim: '#cb7a35', metal: '#341b38', lamp: '#ffcc69' },
+	ice: { tiles: ['#4679b7', '#76b9ca'], trim: '#4461ac', metal: '#1a3153', lamp: '#99fff2' },
+	bells: { tiles: ['#92323c', '#b4403d'], trim: '#f0792a', metal: '#422638', lamp: '#ffcc45' },
 	planet: { tiles: ['#c76d48', '#d87a49'], trim: '#8d402e', metal: '#713e34', lamp: '#ffb355' },
 	wreck: { tiles: ['#244450', '#2d5061'], trim: '#385e6c', metal: '#263446', lamp: '#69dcda' },
 	post: { tiles: ['#34586c', '#406376'], trim: '#a35e32', metal: '#253650', lamp: '#ffbb60' },
@@ -210,6 +214,8 @@ const palette = {
 } as const;
 
 const geology = function (danger: number) {
+	if (danger === 0) return ['#4889b7', '#84d5eb', '#2c4c87', '#4c89b8', '#b2faf6', '#386fa4'] as const;
+	if (danger === 4) return ['#993043', '#c05645', '#391a44', '#8b2858', '#ff873c', '#6a2a3c'] as const;
 	if (danger === 2) return ['#458c97', '#89cbb5', '#313957', '#436c81', '#a7f4d5', '#2f626f'] as const;
 	if (danger >= 3) return ['#ac5a40', '#db8445', '#472333', '#a63c24', '#ffc04d', '#84482b'] as const;
 	return ['#c76d48', '#df8655', '#672d35', '#a84228', '#eb833e', '#ad5639'] as const;
@@ -226,7 +232,7 @@ const rock = function (p: Parts, variant: number, danger: number) {
 		p.gem(peak, -18, 57, 6, 34, 18, 38);
 		return;
 	}
-	if (variant === 2) return;
+	if (variant === 2 || danger === 0 || danger === 4) return;
 	p.rod('#47634d', 7, [-23, 21, 19], [-23, 79, 19], 6);
 	for (const d of [-1, 1]) {
 		const h = 52 + d * 5;
@@ -291,6 +297,23 @@ export const pickup = function (type: 'kit' | 'case' | 'helm', ink: Ink) {
 // footprint as the rocks and sealed freight it replaces.
 const fixture = function (p: Parts, field: Deck['field'], lamp: string) {
 	switch (field) {
+		case 'frozen':
+		case 'ice':
+			for (const i of [-1, 0, 1]) {
+				const height = i === 0 ? 116 : 81;
+				const ice = i === 0 ? '#a2f8ff' : '#43b9e5';
+				p.taper(ice,i*23,height*.32,15,13,23,height*.64).rotation.z = -.13*i;
+				p.taper(ice,i*26,height*.78,15,1,14,height*.38).rotation.z = -.13*i;
+			}
+			return;
+		case 'bells':
+			for (const s of [-1,1]) p.box(dark,40*s,52,16,9,104,18);
+			p.box(steel,0,103,16,100,10,25);
+			p.rod(gold,8,[0,32,16],[0,100,16]);
+			p.taper(gold,0,62,16,18,28,43);
+			p.taper('#ffad25',0,41,16,26,35,12);
+			p.taper(lamp,0,35,16,35,35,5,1);
+			return;
 		case 'mine':
 			p.taper(steel, 0, 13, 16, 31, 40, 18);
 			for (const s of [-1, 1]) p.rod('#a75123', 6, [s * 29, 12, 16], [s * 11, 95, 16]);
@@ -336,6 +359,7 @@ const fixture = function (p: Parts, field: Deck['field'], lamp: string) {
 					p.box('#647381', s * 32, 36, 16 + j * 12, 5, 62, 5);
 				}
 			return;
+		case 'auction':
 		case 'payroll':
 			p.box(dark, 0, 31, 16, 78, 63, 73);
 			p.box(steel, 0, 31, 52, 66, 56, 7);
@@ -355,10 +379,11 @@ const fixture = function (p: Parts, field: Deck['field'], lamp: string) {
 // camera can follow the squad all the way to the perimeter.
 export const terrain = function (deck: Deck, ink: Ink) {
 	const { kind, field, walls, final } = deck;
-	const danger = field === 'solar' ? 2 : field === 'sulfur' ? 3 : 1;
+	const danger = field === 'ice' ? 0 : field === 'bells' ? 4 : field === 'solar' ? 2 : field === 'sulfur' ? 3 : 1;
 	const root = new Group();
 	const p = assemble(root);
-	const theme = field === 'post' || field === 'brig' || field === 'payroll' ? palette[field] : palette[kind];
+	const theme = field === 'mine' || field === 'solar' || field === 'sulfur' || field === 'home' || field === 'raider'
+		? palette[kind] : palette[field];
 	const planet = kind === 'planet';
 	p.box(theme.metal, 0, -32, 0, 3100, 50, 2900);
 	if (planet) {
