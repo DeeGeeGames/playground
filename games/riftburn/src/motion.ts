@@ -1,4 +1,17 @@
-import { clamp, direction, distance, dt, nearest, stand, targetScore, viewOffset, type Foe, type Point, type Run } from './model';
+import {
+	clamp,
+	direction,
+	distance,
+	dt,
+	nearest,
+	stand,
+	targetScore,
+	viewOffset,
+	windupFrames,
+	type Foe,
+	type Point,
+	type Run,
+} from './model';
 
 const { abs, atan2, cos, sin, sign, PI } = Math;
 const rad = PI / 180;
@@ -9,6 +22,28 @@ const shortArc = function (angle: number) {
 };
 const approach = function (current: number, goal: number, step: number) {
 	return abs(goal - current) <= step + Number.EPSILON ? goal : current + sign(goal - current) * step;
+};
+
+// Each rush cel carries the two palm offsets from the torso for each row.
+const windup = {
+	open:   { column: 0, ground: [[-14, -23], [27, -26]], air: [[-14, -23], [27, -26]] },
+	pivot:  { column: 1, ground: [[-28, -22], [28, -22]], air: [[-28, -24], [28, -24]] },
+	spread: { column: 2, ground: [[-51, -29], [46, -29]], air: [[-45, -31], [42, -31]] },
+	peak:   { column: 3, ground: [[-43, -53], [35, -49]], air: [[-43, -53], [35, -49]] },
+	sweep:  { column: 4, ground: [[-44, -25], [35, -30]], air: [[-40, -29], [35, -35]] },
+	push:   { column: 5, ground: [[-17, -8], [58, -8]], air: [[-25, -15], [44, -16]] },
+	rise:   { column: 6, ground: [[0, -4], [26, -5]], air: [[-1, -13], [22, -16]] },
+} as const;
+
+export const dashTilt = 0.4;
+export const windupCel = function (p: Run['p']) {
+	const dash = p.dash;
+	if (!dash || dash.frame >= 0) return;
+	if (dash.frame === -windupFrames) return p.turn * p.facing < 0 ? windup.pivot : windup.open;
+	if (dash.frame === 1 - windupFrames) return windup.spread;
+	if (dash.frame === -2) return windup.sweep;
+	if (dash.frame === -1) return dash.direction.y <= -dashTilt ? windup.rise : windup.push;
+	return windup.peak;
 };
 
 export const turnFoe = function (f: Foe, playerX: number) {

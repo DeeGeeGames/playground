@@ -78,7 +78,7 @@ const fighter = function (c: Brush, s: Run, t: number, reduced: boolean) {
 		pose = p.vy < -126 ? 'hurt' : 'fall';
 		phase = p.vy < -126 ? (p.vy + 405) / 279 : min(1, (p.vy + 126) / 620);
 	} else if (p.dash) {
-		pose = p.dash.frame < 0 ? 'windup' : 'dash';
+		pose = 'dash';
 		phase = p.dash.frame / (dashFrames - 1);
 	} else if (p.swing) {
 		pose = p.step === 3 ? 'spin' : p.step === 2 ? 'kick' : 'jab';

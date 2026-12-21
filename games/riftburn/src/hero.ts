@@ -1,5 +1,5 @@
 import { clamp, stand, type Run } from './model';
-import { casting } from './motion';
+import { casting, dashTilt, windupCel } from './motion';
 import { load, type Brush } from './paint';
 
 // [row, first column, cel count]. Each cel is anchored on the torso,
@@ -20,23 +20,21 @@ const clips = {
 	down: [10, 0, 8],
 	idle: [11, 0, 8],
 } as const;
-export type Pose = keyof typeof clips | 'windup';
+export type Pose = keyof typeof clips;
 
 let sheet: HTMLImageElement | undefined;
 let dash: HTMLImageElement | undefined;
-let windup: HTMLImageElement | undefined;
-let airWindup: HTMLImageElement | undefined;
+let rush: HTMLImageElement | undefined;
 let turns: HTMLImageElement | undefined;
 let aerial: HTMLImageElement | undefined;
 let cast: HTMLImageElement | undefined;
 let overhead: HTMLImageElement | undefined;
 let downward: HTMLImageElement | undefined;
 export const loadHero = async function () {
-	[sheet, dash, windup, airWindup, turns, aerial, cast, downward, overhead] = await Promise.all([
+	[sheet, dash, rush, turns, aerial, cast, downward, overhead] = await Promise.all([
 		load('hero/hero'),
 		load('hero/dash'),
-		load('hero/windup'),
-		load('hero/windup-air'),
+		load('hero/rush'),
 		load('hero/turn'),
 		load('hero/aerial'),
 		load('hero/cast'),
@@ -57,7 +55,7 @@ const drawBase = function (c: Brush, pose: keyof typeof clips, phase: number) {
 };
 
 const drawDash = function (c: Brush, dy: number, phase: number, y: number) {
-	if (Math.abs(dy) < 0.4) return drawBase(c, 'dash', phase);
+	if (Math.abs(dy) < dashTilt) return drawBase(c, 'dash', phase);
 	if (dy > 0 && y === stand) return drawBase(c, 'jump', 1);
 	const row = phase < 0.15 ? 0 : phase < 0.32 || Math.abs(dy) < 0.83 ? 1 : phase < 0.85 ? 2 : 3;
 	cel(c, dash, dy > 0 ? 1 : 0, row, 320);
@@ -82,9 +80,12 @@ const sequence = function (c: Brush, row: number, frames: number[], phase: numbe
 
 export const drawHero = function (c: Brush, p: Run['p'], pose: Pose, phase: number, t: number) {
 	const air = p.y < stand;
-	if (pose === 'windup') {
+	const windup = pose === 'dash' && windupCel(p);
+	if (windup && rush) {
 		c.scale(p.facing, 1);
-		return cel(c, air ? airWindup : windup, 0, 0);
+		// Each cel already matches its size on the canvas. Keep the outlines crisp as the camera moves.
+		c.imageSmoothingEnabled = false;
+		return c.drawImage(rush, windup.column * 200, air ? 170 : 0, 200, 170, -80, -68, 160, 136);
 	}
 	const retract = pose === 'cast' && p.cast === 0.5 && p.turn * p.facing < 0;
 	if (p.turn !== p.facing && !retract && pose !== 'down' && !p.fall) {
