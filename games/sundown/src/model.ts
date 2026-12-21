@@ -1,3 +1,7 @@
+import type { Systems } from './systems';
+import type { Livelihood } from './livelihood';
+import type { Story } from './story';
+
 export type Point = { x: number; y: number; z: number };
 export type Site = Point & {
 	id: number;
@@ -8,7 +12,7 @@ export type Site = Point & {
 	risk: number;
 	story: string;
 };
-export type Crew = { id: number; hp: number; xp: number; station: number };
+export type Crew = { id: number; hp: number; xp: number; station: number; perk: number; loyalty: number };
 export const crewDefs = [
 	{
 		name: 'June Calder',
@@ -102,6 +106,10 @@ export const kits = [
 	{ name: 'Saddle bags', note: '+6 tons of freight' },
 	{ name: 'Hot injectors', note: '+20% speed and steering' },
 	{ name: 'Trauma lockers', note: 'Half damage to crew on hull hits' },
+	{ name: 'Long-haul pumps', note: '45% less fuel burn' },
+	{ name: 'Grow beds', note: 'Halve watch rations' },
+	{ name: 'Cargo webbing', note: 'Protect trade goods during a tow' },
+	{ name: 'Dispatch relay', note: 'Officer orders recharge 20% faster' },
 ] as const;
 export const weapons = [
 	{
@@ -134,7 +142,7 @@ export const weapons = [
 		arc: 'Seeking',
 		wind: 3,
 		reload: 13,
-		range: 1900,
+		range: 2100,
 		hit: 82,
 		ion: 0.45,
 		speed: 260,
@@ -179,6 +187,7 @@ export const weapons = [
 ] as const;
 export type Weapon = (typeof weapons)[number];
 export type Ship = Point & {
+	systems: Systems;
 	id: number;
 	name: string;
 	faction: 'player' | 'raider' | 'trader';
@@ -210,6 +219,7 @@ export type Ship = Point & {
 };
 export type Shot = Point & {
 	source: number;
+	aim: number;
 	target: number;
 	from: Point;
 	type: Weapon['type'] | 'pod';
@@ -229,8 +239,10 @@ export type Job = {
 	pay: number;
 	tons: number;
 	goods: string;
+	deadline?: number;
 };
 export type Captain = {
+	life: Livelihood;
 	cash: number;
 	crew: Crew[];
 	tiers: number[];
@@ -245,6 +257,9 @@ export type Captain = {
 	defeated: number[];
 };
 export type World = {
+	story: Story;
+	rocks: (Point & { radius: number })[];
+	order: { yaw: number; lift: number; time: number };
 	player: Ship;
 	ships: Ship[];
 	time: number;
@@ -260,6 +275,7 @@ export type World = {
 	quiet: number;
 	shake: number;
 	pinned: boolean;
+	pulse: number;
 	nav: number;
 	pilot: boolean;
 	invasion: boolean;
@@ -270,7 +286,7 @@ export type World = {
 };
 export const skill = function (w: World, id: number) {
 	const c = w.captain.crew.find(v => v.id === id && v.hp > 0);
-	return c ? level(c) : 0;
+	return c ? Math.max(0, level(c) + Number(c.perk === 1) + Number(c.loyalty >= 90) - Number(c.loyalty < 35)) : 0;
 };
 export const frame = function (s: Ship) {
 	return hulls[s.hull] ?? hulls[0];

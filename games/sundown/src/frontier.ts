@@ -1,5 +1,7 @@
+import { freshSystems, resetSystems } from './systems';
+import { freshLife, freeHold, afterWork, onTow, releaseFavor, portFaction } from './livelihood';
+import { freshStory, belt, record, ready, objective, standing, log } from './story';
 import {
-	capacity,
 	clamp,
 	crewDefs,
 	distance,
@@ -10,7 +12,6 @@ import {
 	skill,
 	tell,
 	weapons,
-	type Captain,
 	type Crew,
 	type Job,
 	type Point,
@@ -69,7 +70,19 @@ const makeSites = function (): Site[] {
 	] as const) {
 		sites.push({
 			id: sites.length,
-			name: 'Lost cargo',
+			name:
+				[
+					'Lost cargo',
+					'Medic chest',
+					'Water bond',
+					'Spare coil',
+					'Fuel drums',
+					'Ore sample',
+					'Cattle tags',
+					'Depot key',
+					'Payroll',
+					'Seed bank',
+				][sites.length - landmarks.length] ?? 'Lost cargo',
 			kind: 'cache',
 			x,
 			y,
@@ -77,7 +90,7 @@ const makeSites = function (): Site[] {
 			risk: 0,
 			taken: false,
 			color: 0x77ffbc,
-			story: 'A crate bearing a freight bond.',
+			story: 'Fly within 178 m for the cargo bond and fuel.',
 		});
 	}
 	return sites;
@@ -102,6 +115,7 @@ const makeShip = function (id: number, name: string, faction: Ship['faction'], h
 	const cap = faction === 'raider' ? h.shield - 12 : h.shield;
 	return {
 		id,
+		systems: freshSystems(),
 		name,
 		faction,
 		hull,
@@ -138,7 +152,7 @@ export const raider = function (i: number, id = 100 + i) {
 	s.delay = 3;
 	return s;
 };
-export const buildWorld = function (): World {
+export const buildWorld = function (seed = 0, danger = 0): World {
 	const sites = makeSites();
 	const player = makeShip(1, hulls[0].name, 'player', 0, { x: 0, y: 0, z: 0 }, 0);
 	const ships = outlaws.map((_, i) => raider(i));
@@ -151,6 +165,9 @@ export const buildWorld = function (): World {
 	}
 	return {
 		player,
+		story: freshStory(seed, danger),
+		rocks: belt(seed, sites),
+		order: { yaw: 0, lift: 0, time: 0 },
 		ships,
 		sites,
 		time: 0,
@@ -164,6 +181,7 @@ export const buildWorld = function (): World {
 		quiet: 20,
 		shake: 0,
 		pinned: false,
+		pulse: 0,
 		nav: 0,
 		pilot: false,
 		invasion: false,
@@ -172,10 +190,11 @@ export const buildWorld = function (): World {
 		serial: 200,
 		reinforcement: 0,
 		captain: {
+			life: freshLife(),
 			cash: 260,
 			crew: [
-				{ id: 0, hp: 100, xp: 0, station: 1 },
-				{ id: 1, hp: 100, xp: 0, station: 2 },
+				{ id: 0, hp: 100, xp: 0, perk: 0, loyalty: 65, station: 1 },
+				{ id: 1, hp: 100, xp: 0, perk: 0, loyalty: 65, station: 2 },
 			],
 			tiers: [1, 1, 0, 0, 0, 0],
 			fitted: [0, 1],
@@ -199,36 +218,46 @@ export const near = function (w: World, dest: Site) {
 export const dollars = function (n: number) {
 	return '$' + n.toLocaleString('en-US');
 };
-export const logbook = function (c: Captain) {
-	if (c.freed) return 'Free captain · ' + c.jobs + ' jobs paid';
-	if (!c.defeated.includes(flagship)) return 'Earn your deed · ' + Math.min(5, c.jobs) + '/5 jobs · Hunt Foreclosure';
-	return 'Earn your deed · ' + c.jobs + '/5 jobs · Foreclosure down';
-};
+export const logbook = objective;
 export const deed = function (w: World) {
-	const c = w.captain;
-	if (c.freed || c.jobs < 5 || !c.defeated.includes(flagship)) return false;
-	c.freed = true;
-	c.cash += 1500;
+	if (w.captain.freed || !ready(w)) return false;
+	w.captain.freed = true;
+	w.captain.cash += 1500;
 	return true;
 };
 export const offerings = function (w: World): Job[] {
 	const c = w.captain,
-		hold = capacity(w);
+		hold = freeHold(w);
 	const ports = w.sites
 		.filter(d => d.kind === 'port' && c.port !== d.id)
 		.sort((a, b) => distance(w.player, a) - distance(w.player, b));
 	const pay = function (n: number) {
-		return Math.round(n * (1 + 0.07 * skill(w, 5)));
+		return Math.round(n * (1 + 0.07 * skill(w, 5) + w.story.reputation[portFaction(c.port)] / 800));
 	};
 	const list: Job[] = [];
-	for (const dest of ports.slice(0, 2)) {
+	for (const dest of ports.slice(0, hold ? 2 : 0)) {
+		const tons = Math.min(hold, 4 + ((dest.id + c.jobs) % 4) + 3 * w.player.hull);
 		const goods = ['water filters', 'seed corn', 'copper wire', 'penicillin', 'drill bits'][dest.id] ?? 'mail';
 		list.push({
 			type: 'freight',
 			target: dest.id,
-			tons: hold,
+			tons,
 			goods,
-			pay: pay(80 + hold * 24 + Math.floor(distance(w.player, dest) / 55)),
+			pay: pay(80 + tons * 24 + Math.floor(distance(w.player, dest) / 55)),
+		});
+	}
+	// The relay pays for speed. A late run still earns the base freight rate.
+	const rush = ports[2];
+	if (rush && hold > 0) {
+		const tons = Math.min(4, hold),
+			r = distance(w.player, rush);
+		list.push({
+			type: 'freight',
+			target: rush.id,
+			goods: 'express',
+			tons,
+			pay: pay(100 + tons * 22 + Math.round(r / 85)),
+			deadline: w.time + Math.ceil(r / 228 + 18),
 		});
 	}
 	const hunters = w.ships.filter(s => s.faction === 'raider').sort((a, b) => distance(w.player, a) - distance(w.player, b));
@@ -264,20 +293,36 @@ export const train = function (team: Crew[], amount: number) {
 };
 export const settle = function (w: World, id: number, salvage: number, message: string, team = w.captain.crew) {
 	const c = w.captain;
-	const fee = c.contract?.target === id ? c.contract.pay : 0;
+	const cash = c.cash;
+	const job = c.contract?.target === id ? c.contract : undefined;
+	const rush = job?.deadline !== undefined && job.deadline >= w.time;
+	const fee = (job?.pay ?? 0) * (rush ? 2 : 1);
+	if (job?.deadline) message = rush ? 'Express · Double pay' : 'Late · Base fare';
 	if (fee) {
 		c.jobs++;
 		c.contract = null;
 		const heal = skill(w, 2) * 10;
 		for (const hand of c.crew) hand.hp = Math.min(100, hand.hp + heal);
 	}
-	const xp = train(team, fee ? 60 : 35);
+	const xp = train(team, fee ? (id < 5 ? 18 : 45) : 24);
 	c.cash += fee + salvage;
+	record(w, id, !!fee);
+	const favor = afterWork(w, id, team);
+	for (const trader of w.ships) {
+		if (trader.faction !== 'trader' || trader.target !== id) continue;
+		trader.target = -1;
+		trader.delay = 50;
+		standing(w, portFaction(trader.route), 12);
+		w.story.rescues++;
+		c.cash += 220;
+		message += ' · ' + trader.name + ' saved';
+		log(w, trader.name + ' made port. Escort bonus $220.');
+	}
 	if (id === w.nav && id >= 100) {
 		w.pilot = false;
 		w.nav = c.port;
 	}
-	tell(w, message + ' · +' + dollars(fee + salvage) + xp, 6);
+	tell(w, message + ' · +' + dollars(c.cash - cash) + xp + favor, 6);
 };
 export const refit = function (w: World, hull: number, repair: boolean) {
 	const p = w.player;
@@ -294,13 +339,19 @@ export const refit = function (w: World, hull: number, repair: boolean) {
 export const tow = function (w: World) {
 	const c = w.captain;
 	c.cash -= Math.min(180, Math.floor(c.cash * 0.25));
-	if (c.contract?.type === 'freight') c.contract = null;
+	if (c.contract?.type === 'freight') {
+		releaseFavor(w);
+		c.contract = null;
+	}
+	onTow(w);
+	resetSystems(w.player);
+	w.order.time = 0;
 	const dock = w.sites[c.port];
 	if (dock) Object.assign(w.player, point(dock), { z: dock.z + 330 });
 	w.player.hp = Math.ceil(w.player.max * 0.68);
 	w.player.shields.fill(w.player.cap);
 	w.player.speed = w.player.turn = w.player.lift = w.player.roll = w.player.pitch = 0;
-	w.player.charge = w.player.salvo = w.player.brace = 0;
+	w.player.charge = w.player.salvo = w.player.brace = w.pulse = 0;
 	w.player.target = -1;
 	w.player.drift = { x: 0, y: 0, z: 0 };
 	w.throttle = w.spool = w.braceWait = w.shake = w.until = 0;
@@ -325,12 +376,34 @@ export const tow = function (w: World) {
 // Passing freighters can hand off a consignment over the radio, even far from a dock.
 export const hail = function (w: World) {
 	if (w.captain.contract || w.pilot || w.quiet < 5) return;
-	const ship = w.ships.find(s => s.faction === 'trader' && distance(s, w.player) < 490);
+	const ship = w.ships.find(s => s.faction === 'trader' && s.target < 0 && distance(s, w.player) < 490);
 	if (!ship) return;
 	const dest = w.sites[ship.route];
 	if (!dest || distance(dest, w.player) < 940) return;
-	const tons = capacity(w);
+	const tons = Math.min(freeHold(w), 5 + 3 * w.player.hull);
+	if (!tons) return;
 	const pay = Math.round((125 + tons * 23) * (1 + 0.07 * skill(w, 5)));
 	const job: Job = { type: 'freight', target: ship.route, pay, tons, goods: 'post' };
 	return { ship, dest, job };
+};
+
+export const starMark = function (w: World, id: number) {
+	const s = raider(10, id);
+	const a = w.story;
+	const base = raider((a.cycle * 3 + a.seed) % 10);
+	const at = { x: base.home.x * 1.24, y: base.y, z: base.home.z * 1.18 };
+	Object.assign(s, at);
+	s.home = at;
+	s.name = ['Dry Lightning', 'Wild Bill', 'Tennessee', 'Iron Belle', 'Hail Mary'][a.cycle % 5] ?? 'Black Star';
+	s.hp = s.max = 650 + Math.min(600, a.cycle * 55);
+	return s;
+};
+export const warrant = function (w: World) {
+	const a = w.story;
+	if (!w.captain.freed || a.warrant) return;
+	a.danger = 2;
+	a.issued = w.time;
+	a.warrant = w.serial++;
+	w.ships.push(starMark(w, a.warrant));
+	a.known.push(a.warrant);
 };

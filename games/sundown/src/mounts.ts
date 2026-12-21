@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { clamp, type Point, type Ship, type Shot } from './model';
+import { clamp, type Point, type Ship, type Shot, type World } from './model';
 
 // Hull geometry is laid out on longitudinal X. Flight uses -Z as north and
 // positive yaw to starboard. Keep the simulator's launch points and the
@@ -7,8 +7,8 @@ import { clamp, type Point, type Ship, type Shot } from './model';
 export const tail = function (hull: number, enemy: boolean) {
 	return {
 		driveOffset: hull === 0 ? 30 : 33,
-		span: enemy ? 78 : hull === 1 ? 74 : hull >= 2 ? 85 : 72,
-		mast: hull === 3 || enemy ? 39 : hull === 1 ? 16 : 24,
+		span: hull === 3 ? 106 : hull === 1 ? 89 : hull === 2 ? 78 : enemy ? 78 : 72,
+		mast: hull === 3 ? 51 : enemy ? 39 : hull === 1 ? 13 : 24,
 	};
 };
 export const mounts = [-60, -20, 20, 60] as const;
@@ -28,7 +28,7 @@ export const train = function (i: number, side: number, target: Vector3 | undefi
 	const dx = target.x - (mounts[i] ?? 0), dz = target.z - side * 37;
 	return {
 		yaw: rest + clamp(Math.atan2(-side*dx, side*dz), -1.1, 1.1),
-		pitch: clamp(Math.atan2(target.y - 15, Math.hypot(dx, dz)), -.4, 1),
+		pitch: clamp(Math.atan2(target.y - 15, Math.hypot(dx, dz)), -.95, .95),
 	};
 };
 
@@ -52,4 +52,22 @@ export const muzzle = function (s: Ship, barrel: number, type: Shot['type'], sid
 	const offset = hardpoint(s, barrel, type, side, target ? toLocal(s, target) : undefined);
 	const {x,y,z} = toWorld(s, offset);
 	return {x,y,z};
+};
+
+// Test both pre-fire sight lines and the segment each round traverses in a
+// simulation tick. A moving ship can still duck behind cover after launch.
+export const blocked = function (w: World, a: Point, b: Point) {
+	const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+	const length = x*x + y*y + z*z;
+	if (!length) return false;
+	const crosses = function (p: Point, radius: number) {
+		const dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z;
+		const t = clamp((dx*x + dy*y + dz*z) / length, 0, 1);
+		return (dx - t*x)**2 + (dy - t*y)**2 + (dz - t*z)**2 <= radius**2;
+	};
+	for (const rock of w.rocks) if (crosses(rock, rock.radius)) return true;
+	for (const site of w.sites) {
+		if (site.kind !== 'cache' && crosses(site, site.kind === 'port' ? 157 : 95)) return true;
+	}
+	return false;
 };

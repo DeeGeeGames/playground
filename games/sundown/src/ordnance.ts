@@ -1,7 +1,7 @@
 import { Color, Vector3 } from 'three';
 import type { Ink } from './cel';
-import { clamp, gun, type Burst, type Ship, type Shot, type World } from './model';
-import { muzzle, scale, tail, toWorld, vector } from './mounts';
+import { clamp, distance, gun, type Burst, type Ship, type Shot, type World } from './model';
+import { blocked, muzzle, scale, tail, toWorld, vector } from './mounts';
 import { createParticles, type Particles } from './particles';
 
 const white = new Color(0xfffada), gold = new Color(0xffaf1e), cyan = new Color(0x28eeff);
@@ -16,15 +16,61 @@ const bearings = Array.from({length: 73}, function (_, i) {
 });
 const spread = function (i: number) { return bearings[(i*31)%73] ?? new Vector3(1,0,0); };
 
+// These rounds use the freighter's raid clock. They remain frozen in a
+// tactical pause and never enter the player's projectile/brace simulation.
+const raid = function (fx: Particles, w: World, trader: Ship) {
+	if (trader.target < 100 || trader.delay < 4.8 || trader.delay > 6 || distance(w.player,trader) > 3600) return;
+	const raider = w.ships.find(s => s.id === trader.target);
+	if (!raider || raider.target === w.player.id || blocked(w,raider,trader)) return;
+	const start = vector(muzzle(raider,0,'beam',1,trader));
+	for (let i=0;i<3;i++) {
+		const t = (6-trader.delay-i*.17)/.79;
+		if (t<0 || t>1.1) continue;
+		const end = vector(trader).addScaledVector(spread(i),trader.size*20);
+		const tip = start.clone().lerp(end,Math.min(1,t));
+		fx.streak(start.clone().lerp(end,Math.max(0,t-.11)),tip,2,6,ember,1.35,t);
+		fx.glow(tip,24,ember,1.2);
+		fx.glow(start,42,ember,1-t*6);
+	}
+};
+
+const equipment = [[-127,12,0],[14,18,42],[14,18,-42],[95,15,0]] as const;
+const damageFX = function (fx: Particles, s: Ship, time: number) {
+	const size = scale(s);
+	for (const [i,[x,y,z]] of equipment.entries()) {
+		if ((s.systems.hp[i] ?? 100) >= 30) continue;
+		const start = toWorld(s,new Vector3(x,y,z));
+		const spark = .55+.4*Math.sin(time*26+i*4);
+		fx.glow(start,size*24,ember,spark);
+		for (let j=0;j<5;j++) {
+			const f = (time*1.7+j*.2)%1;
+			const point = start.clone().addScaledVector(spread(i*7+j),size*28*f);
+			point.y += size*22*f;
+			fx.streak(point,point.clone().lerp(start,.3),size,2*size,gold,(1-f)*spark);
+			fx.mist(point,size*(9+20*f),ash,.75*(1-f),j,f);
+		}
+	}
+	for (const side of [-1,1]) {
+		const vent = toWorld(s,new Vector3(-98,22,side*28));
+		if (s.systems.heat > 50) fx.glow(vent,size*27,ember,(s.systems.heat-50)/40);
+		if (!s.systems.vent) continue;
+		for (let i=0;i<8;i++) {
+			const t = (time+i/8)%1;
+			const point = toWorld(s,new Vector3(-98-59*t,22+61*t,side*(28+75*t)));
+			fx.mist(point,size*(14+31*t),white,.79*(1-t),i,t);
+		}
+	}
+};
+
 const exhaust = function (fx: Particles, s: Ship, w: World, far: boolean) {
-	const tint = s.faction === 'raider' ? ember : s.faction === 'trader' ? jade : cyan;
+	const tint = s.systems.surge ? white : s.faction === 'raider' ? ember : s.faction === 'trader' ? jade : cyan;
 	const size = scale(s), throttle = clamp(s.speed/70,0,1);
 	const boost = s === w.player ? w.spool : 0;
 	const {driveOffset:wing, span, mast} = tail(s.hull,s.faction === 'raider');
 	const axis = toWorld(s,new Vector3(-1,0,0)).sub(s).normalize();
 	for (const z of s.hull >= 2 ? [-wing,wing,0] : [-wing,wing]) {
 		const start = toWorld(s, new Vector3(z === 0 ? -144 : -152, 0, z));
-		const flare = .93+.055*Math.sin(z+w.time*29);
+		const flare = s.systems.hp[0] ? .93+.055*Math.sin(z+w.time*29) : .32+.27*Math.sin(z+w.time*19);
 		const radius = size*flare*(19+15*throttle+11*boost);
 		const tip = start.clone().addScaledVector(axis, size * (17+61*throttle+135*boost) * flare);
 		fx.glow(start, radius*1.5, tint, .69);
@@ -38,6 +84,7 @@ const exhaust = function (fx: Particles, s: Ship, w: World, far: boolean) {
 		}
 	}
 	if (far) return;
+	damageFX(fx,s,w.time);
 	for (const side of [-1,1]) {
 		if (s.speed < -1) {
 			const retro = toWorld(s,new Vector3(118, -5, 20*side));
@@ -215,6 +262,7 @@ export const ordnance = function (ink: Ink) {
 		meshes: fx.meshes,
 		begin(w: World) {
 			ink.reset();
+			for (const ship of w.ships) if (ship.faction === 'trader') raid(fx,w,ship);
 			if (last !== w || w.time < previousTime) plumes.clear();
 			previousTime = w.time;
 			last = w;

@@ -76,6 +76,7 @@ const mixer = function (ctx: AudioContext) {
 	});
 
 	let track: Track | undefined;
+	let playing: Track | undefined;
 	let score: AudioBufferSourceNode | undefined;
 	let fade: GainNode | undefined;
 	let request: AbortController | undefined;
@@ -86,17 +87,19 @@ const mixer = function (ctx: AudioContext) {
 	const playScore = async function (name: Track) {
 		if (track === name) return;
 		request?.abort();
-		if (score) {
-			if (track === 'chart') chartOffset = (ctx.currentTime - start) % loops.chart;
-			fade?.gain.setTargetAtTime(0, ctx.currentTime, 0.09);
-			score.stop(ctx.currentTime + 0.56);
-			score = undefined;
-		}
 		track = name;
+		if (playing === name && score?.loop) return;
 		request = new AbortController();
 		const { signal } = request;
 		const buffer = await decode(ctx, name, signal);
 		if (signal.aborted || !buffer) return;
+		// Keep the outgoing cue audible through network and decode latency.
+		if (score) {
+			if (playing === 'chart') chartOffset = (ctx.currentTime - start) % loops.chart;
+			fade?.gain.setTargetAtTime(0, ctx.currentTime, 0.09);
+			score.stop(ctx.currentTime + 0.56);
+		}
+		playing = name;
 		score = ctx.createBufferSource();
 		score.buffer = buffer;
 		fade = bus(filter, 0);
