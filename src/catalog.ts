@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Keelstar',
+		thumbnail: './games/keelstar/cover.webp',
+		thumbnailAlt: 'A teal broadside cruiser leads two frigates past a ringed world into a volley of fire.',
+		href: './games/keelstar/',
+		description: 'Command the Sol Accord in a turn-based race for a new galaxy. Line up ship broadsides, land mechs and hold every world against two rival fleets.',
+		controls: 'Touch · Gamepad · Keyboard + Mouse',
+		category: 'Space tactics & conquest',
+		status: 'Full game',
+	},
+	{
 		title: 'Eggs & Anvils',
 		thumbnail: './games/eggs-anvils/cover.webp',
 		thumbnailAlt: 'Three startled eggs, a hammer and an anvil tumble out of a shipping carton.',
