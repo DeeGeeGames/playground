@@ -166,7 +166,7 @@ the interface reports this explicitly. Unsupported audio degrades to silent play
 
 ## Validation
 
-Run `bun run check` for existing tests, strict TypeScript, lint and production build.
+Run `bun run check` for existing tests, strict TypeScript and production build.
 Validate the built game using `bun run preview`, including starter selection,
 fire-policy changes, weapon drafts, placement, upgrading, queued choices, retry,
 flight school and desktop/portrait/short-landscape layouts.
