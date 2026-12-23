@@ -5,6 +5,9 @@ styles, tests, and ECS world. Ideas worth keeping can move into their own reposi
 
 Play at **https://experiments.deegeegames.com**.
 
+Games using ECSpresso 0.29 require Chrome or Edge 145+, Firefox 144+, or
+Safari 26.2+ for native `Map.prototype.getOrInsert` and `Map.prototype.getOrInsertComputed` support.
+
 ## Start
 
 Install Bun **1.3.14**, then run:
@@ -38,7 +41,7 @@ by ECSpresso inside that game's world.
 ## Available setup
 
 - Bun, strict TypeScript, ESLint, tests, development and production servers.
-- ECSpresso **0.25.0**, including its input, assets, screens, scripting,
+- ECSpresso **0.29.0**, including its input, assets, screens, scripting,
   spatial, physics, collision, health, and rendering plugins.
 - PixiJS **8.23.0** for 2D rendering and Three.js **r187** for 3D rendering.
 - `lit-html` for DOM menus and HUDs; Howler for browser audio.
@@ -66,7 +69,9 @@ browser Back; uncached navigation and hot reload dispose it.
 ## Validate
 
 Install Node.js **24 LTS** for the validation tools. Typechecking uses native
-TypeScript 7, and typescript-eslint uses the TypeScript 6 compiler API.
+TypeScript **7.1.2** via `typescript-checker`. The `typescript` package stays
+at **6.0.3** for the compiler API required by typescript-eslint. Tests run
+under Bun. Running ECSpresso itself under Node.js requires Node.js 26+.
 
 ```sh
 bun run check       # lint, tests, typecheck, production build
