@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three';
 
 export type Faction = 'union' | 'crown' | 'choir';
-export type Hull = 'frigate' | 'cruiser' | 'dreadnought' | 'transport' | 'station';
+export type Hull = 'corvette' | 'destroyer' | 'frigate' | 'cruiser' | 'dreadnought' | 'transport' | 'station';
 export type System = 'engines' | 'weapons' | 'shields';
 export type Target = System | 'hull';
 export type Power = System | 'balanced';

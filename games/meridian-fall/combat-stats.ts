@@ -43,6 +43,8 @@ const variants = function (frame: Profile): Readonly<Record<Faction, Readonly<Pr
 };
 
 const profiles = {
+	corvette: variants({ length: 6, hp: 78, shield: 31, speed: 15, turn: .91, response: 1.55, beam: 4.4, torpedo: 10, reload: 5 }),
+	destroyer: variants({ length: 9, hp: 135, shield: 43, speed: 10, turn: .49, response: .87, beam: 3.1, torpedo: 36, reload: 4 }),
 	frigate: variants({ length: 7, hp: 110, shield: 36, speed: 12, turn: .69, response: 1.2, beam: 3.3, torpedo: 17, reload: 4.5 }),
 	cruiser: variants({ length: 10, hp: 170, shield: 52, speed: 8.6, turn: .37, response: .66, beam: 4.6, torpedo: 26, reload: 5 }),
 	dreadnought: variants({ length: 15, hp: 290, shield: 84, speed: 6.2, turn: .235, response: .46, beam: 7, torpedo: 40, reload: 6 }),
