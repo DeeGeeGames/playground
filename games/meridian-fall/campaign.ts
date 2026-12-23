@@ -5,9 +5,9 @@ import type { Battle, Faction, Hull, Side, Vessel } from './types';
 export const factions: readonly Faction[] = ['union', 'crown', 'choir'];
 export const nations = { union: 'Pelagic Union', crown: 'The Brass Crown', choir: 'Choir of Glass' };
 export const classes = {
-	union: { frigate: 'Swift', cruiser: 'Kestrel', dreadnought: 'Albatross', transport: 'Packet', station: 'Harbor' },
-	crown: { frigate: 'Spur', cruiser: 'Talon', dreadnought: 'Imperator', transport: 'Tribute', station: 'Keep' },
-	choir: { frigate: 'Chime', cruiser: 'Vesper', dreadnought: 'Cathedral', transport: 'Reed', station: 'Belfry' },
+	union: { corvette: 'Wren', frigate: 'Swift', destroyer: 'Osprey', cruiser: 'Kestrel', dreadnought: 'Albatross', transport: 'Packet', station: 'Harbor' },
+	crown: { corvette: 'Barb', frigate: 'Spur', destroyer: 'Ballista', cruiser: 'Talon', dreadnought: 'Imperator', transport: 'Tribute', station: 'Keep' },
+	choir: { corvette: 'Trill', frigate: 'Chime', destroyer: 'Requiem', cruiser: 'Vesper', dreadnought: 'Cathedral', transport: 'Reed', station: 'Belfry' },
 };
 const callsigns = {
 	union: ['Resolute', 'Petrel', 'Horizon', 'Gale', 'Sable', 'Torch', 'Bluefin', 'Weathervane', 'Azimuth', 'Tempest'],
@@ -36,6 +36,8 @@ export interface Mission {
 	allies?: Formation;
 }
 
+const corvette = 'corvette';
+const destroyer = 'destroyer';
 const frigate = 'frigate';
 const cruiser = 'cruiser';
 const heavy = 'dreadnought';
@@ -65,7 +67,7 @@ export const chapters: readonly Mission[] = [
 		title: 'Letters of marque', sector: 'Viridian Shelf', goal: 'hunt', protectedName: 'The Bailiff',
 		brief: 'Three days earlier. Commodore Senn of the Brass Crown has been ordered to stop a Union battleship from collecting another hour of time from his home. Take Senn’s chair and cut through the screen.',
 		objective: 'Sink The Bailiff before the extraction completes.',
-		fleet: crown(cruiser, cruiser, frigate), waves: [union(heavy, cruiser, frigate, frigate)],
+		fleet: crown(cruiser, destroyer, frigate), waves: [union(heavy, cruiser, frigate, corvette)],
 		radio: 'Senn  /  Don’t chase the escorts. Mark The Bailiff and concentrate fire.',
 		report: 'The Bailiff was flying under sealed orders from Admiral Orra. Aboard its wreck, Senn finds a chart of twenty future collections. Ilex is the first. His daughter lives at the last.',
 	},
@@ -73,7 +75,7 @@ export const chapters: readonly Mission[] = [
 		title: 'Borrowed light', sector: 'The Violet Twins', goal: 'defend', protectedName: 'Witness',
 		brief: 'Today. Senn brings the chart to Witness, a Crown signal tower. The Choir of Glass has followed his wake. Keep the tower broadcasting long enough for Vale to read the names.',
 		objective: 'Hold Witness through three attacks.',
-		fleet: crown(heavy, cruiser, frigate), waves: [choir(cruiser, frigate), choir(cruiser, cruiser, cruiser), choir(heavy, frigate)],
+		fleet: crown(heavy, cruiser, frigate), waves: [choir(cruiser, frigate), choir(cruiser, destroyer, cruiser), choir(heavy, frigate)],
 		radio: 'Witness  /  The Choir is fading from our scopes. Hold fire until they surface.',
 		report: 'Vale hears the list. So does the Choir. Their reply arrives in twelve thousand voices, singing a nursery rhyme Senn taught his daughter.',
 	},
@@ -81,7 +83,7 @@ export const chapters: readonly Mission[] = [
 		title: 'An open throat', sector: 'Orison', goal: 'siege', protectedName: 'Mint Nine',
 		brief: 'From inside the Meridian, an hour lasts a lifetime. The stranded have grown ships around the words they remember. As their conductor, Low Bell, break the Crown’s collection engine and open a passage home.',
 		objective: 'Break the picket, then destroy Mint Nine.',
-		fleet: choir(cruiser, cruiser, frigate, frigate), waves: [crown(cruiser, frigate), crown(cruiser, frigate)],
+		fleet: choir(cruiser, destroyer, frigate, corvette), waves: [crown(cruiser, frigate), crown(cruiser, frigate)],
 		radio: 'Low Bell  /  The mint is exposed. Veil us and close to torpedo range.',
 		report: 'Light pours through the breach. For a moment you see your mother on the bridge of Resolute. She is younger than you. Then the breach shuts, and the Union comes to seal it.',
 	},
@@ -89,7 +91,7 @@ export const chapters: readonly Mission[] = [
 		title: 'What we carried', sector: 'Frostline', goal: 'escort', protectedName: 'Lullaby',
 		brief: 'Low Bell has woven a beacon from the memories of the lost. Bring it into real space. Orra’s hunters have orders to destroy anything that speaks with a human voice. Beware of using Veil. It may draw fire onto Lullaby.',
 		objective: 'Escort Lullaby. Target weapons to silence pursuers.',
-		fleet: choir(heavy, cruiser, frigate, frigate), waves: [union(frigate, cruiser, cruiser, cruiser), union(heavy, cruiser, frigate)],
+		fleet: choir(heavy, cruiser, frigate, frigate), waves: [union(corvette, cruiser, destroyer, cruiser), union(heavy, cruiser, frigate)],
 		radio: 'Lullaby  /  The beacon is singing. A ship called Resolute is answering us.',
 		report: 'Vale accepts a memory of a daughter she has yet to raise. She cuts her engines and invites the Choir aboard. Orra declares the entire patrol lost in action.',
 	},
@@ -106,7 +108,7 @@ export const chapters: readonly Mission[] = [
 		title: 'Black noon', sector: 'Nadir', goal: 'defend', protectedName: 'Home Light',
 		brief: 'Low Bell needs one final broadcast to lead the lost out. Senn must hold the transmitter against Crown loyalists, Union guns and a splinter choir afraid to give up the only home it knows.',
 		objective: 'Guard Home Light through three assaults.',
-		fleet: crown(heavy, cruiser, cruiser, frigate), waves: [crown(cruiser, cruiser, frigate), union(heavy, cruiser, frigate), choir(heavy, cruiser, cruiser)],
+		fleet: crown(heavy, cruiser, destroyer, corvette), waves: [crown(cruiser, cruiser, frigate), union(heavy, cruiser, frigate), choir(heavy, cruiser, cruiser)],
 		radio: 'Senn  /  Home Light is transmitting. Keep them away from that tower.',
 		report: 'Twelve thousand beds aboard Lantern fill at once. A girl with Senn’s eyes takes the last one. The Meridian begins to fold, pulling the hospital ship toward its heart.',
 	},
@@ -114,7 +116,7 @@ export const chapters: readonly Mission[] = [
 		title: 'Meridian Fall', sector: 'Ilex Prime', goal: 'siege', protectedName: 'The Pendulum',
 		brief: 'One clock remains. Orra has bolted his flagship to its face. Lead the Union and Choir through his last defense. Break the clock and the gates will close forever. Leave it running and Ilex will start again.',
 		objective: 'Break the guard and destroy The Pendulum.',
-		fleet: union(heavy, cruiser, cruiser, frigate), allies: choir(cruiser, frigate),
+		fleet: union(heavy, cruiser, destroyer, corvette), allies: choir(cruiser, frigate),
 		waves: [union(heavy, cruiser, cruiser, frigate), crown(heavy, cruiser, frigate), union(heavy, cruiser, frigate)],
 		radio: 'Low Bell  /  We have one hour left together, Mother. Let’s spend it well.',
 		report: 'Every clock on Ilex ticks forward one second. Then another. Aboard Lantern, Vale holds her grown daughter for the first time. The fleets turn for home under ordinary power. It will take years. For once, they have them.',
@@ -122,8 +124,8 @@ export const chapters: readonly Mission[] = [
 ];
 
 export const modes = ['Duel', 'Squadron', 'Armada', 'Survival'] as const;
-export const hulls: readonly Warship[] = [cruiser, frigate, heavy];
-export const cost = { frigate: 2, cruiser: 3, dreadnought: 5 };
+export const hulls: readonly Warship[] = [cruiser, frigate, corvette, destroyer, heavy];
+export const cost = { corvette: 2, destroyer: 3, frigate: 2, cruiser: 3, dreadnought: 5 };
 export const tonnage = function (ships: readonly Warship[]) {
 	return ships.reduce((sum, hull) => sum + cost[hull], 0);
 };
@@ -140,14 +142,14 @@ export const skirmish = function ({ mode, ship, rival, faction, enemy, sector }:
 	const duel = mode === 'Duel';
 	const armada = mode === 'Armada';
 	const endless = mode === 'Survival';
-	const wing: Warship[] = duel ? [] : [armada ? heavy : cruiser, frigate, frigate];
+	const wing: Warship[] = duel ? [] : [armada ? heavy : destroyer, frigate, corvette];
 	const formation = fleet(enemy, rival, ...wing);
 	const base = {
 		sector: chapters[sector]?.sector ?? 'Ilex', title: mode, brief: '', report: '', radio: '',
 		fleet: fleet(faction, ship, ...wing),
 	};
 	if (endless) return { ...base, goal: 'survival', objective: 'Survive as many waves as possible.', waves: [fleet(enemy, rival, frigate)] };
-	const reinforcements = fleet(faction, cruiser, cruiser, frigate, frigate);
+	const reinforcements = fleet(faction, cruiser, destroyer, frigate, corvette);
 	return {
 		...base, goal: 'clear', objective: 'Eliminate the opposing fleet.',
 		waves: [armada ? fleet(enemy, ...formation.hulls, ...reinforcements.hulls) : formation],
@@ -178,7 +180,10 @@ const deploy = function (sortie: Sortie) {
 	let group = m.waves[wave];
 	if (m.goal === 'survival' && wave > 0) {
 		const first = m.waves[0];
-		if (first) group = fleet(first.faction, first.hulls[0] ?? cruiser, ...Array.from({ length: Math.min(7, 1 + wave) }, (_, i) => i < wave / 2 ? cruiser : frigate));
+		if (first) group = fleet(first.faction, first.hulls[0] ?? cruiser, ...Array.from({ length: Math.min(7, 1 + wave) }, function (_, i) {
+			if (i < wave / 2) return i % 2 ? destroyer : cruiser;
+			return i % 2 ? corvette : frigate;
+		}));
 	}
 	if (!group) return;
 	const leader = b.ships.find(s => s.id === b.player);

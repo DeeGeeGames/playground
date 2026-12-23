@@ -136,7 +136,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		const axis = track ? target.position.clone().sub(player.position).normalize() : undefined;
 		const yaw = (axis ? Math.atan2(-axis.x, -axis.z) : player.yaw) + orbit.yaw;
 		const pitch = (axis ? Math.asin(axis.y) : player.pitch) + orbit.pitch;
-		const scale = player.hull === 'frigate' ? 2.54 : player.hull === 'dreadnought' ? 1.93 : 2.12;
+		const scale = player.hull === 'corvette' || player.hull === 'frigate' ? 2.54 : player.hull === 'dreadnought' ? 1.93 : 2.12;
 		const distance = player.length * scale * (camera.aspect < .9 ? 1.4 : 1);
 		const desiredPitch = MathUtils.clamp(pitch - .37, -1.52, 1.52);
 		if (lastPlayer !== player) {

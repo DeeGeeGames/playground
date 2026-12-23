@@ -3,7 +3,7 @@ import { deadline, chapters, classes, cost, tonnage, factions, hulls, launch, mo
 import { combatStats } from './combat';
 import { count, difficulties, duration, formations, next, pct, type Game, type Page } from './state';
 import { icon, wordmark, type Icon } from './insignia';
-import { guide, lessons, skills } from './guide';
+import { guide, lessons, roles, skills } from './guide';
 import type { createAudio } from './audio';
 
 interface Option {
@@ -249,14 +249,14 @@ const heading = function (g: Game) {
 		return html`<small>${nations[m.fleet.faction]} · Mission ${count(g.choice + 1)}</small>
 			<h1>Assign ships</h1>
 			<small>Command points &nbsp; ${tonnage(g.draft)} / ${tonnage(g.budget)}</small>
-			<p>Swap ships within budget. Free points by choosing lighter hulls. Keep two to four ships on duty.</p>
+			<p>${focused ? roles[focused] : 'Swap ships within budget. Keep two to four ships on duty.'}</p>
 			<div class="loadout">${focused ? classes[m.fleet.faction][focused] + ' · ' + combatStats(focused, m.fleet.faction).hp + ' hull · ' + combatStats(focused, m.fleet.faction).shield + ' per arc' : g.draft.length + ' ships assigned'}</div>`;
 	}
 	if (page === 'hangar') {
 		const stat = combatStats(g.hull, g.faction);
 		return html`<small>Fleet archive &nbsp; / &nbsp; ${g.hull}</small>
 			<h1>${classes[g.faction][g.hull]}</h1>
-			<p>${skills[g.faction]}</p>
+			<p>${roles[g.hull]} ${skills[g.faction]}</p>
 			<dl>${[['Hull', stat.hp], ['Shield per arc', stat.shield], ['Top speed', stat.speed.toFixed(1) + ' km/s'], ['Beam', stat.beam.toFixed(1)], ['Torpedo', stat.torpedo.toFixed(1)]].map(([k,v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
 	}
 	if (page === 'result' && s) {

@@ -392,6 +392,68 @@ const station = function (b: Shipwright, faction: Faction) {
 	});
 };
 
+const paint = {
+	union: { armor: white, trim: red, glow: azure },
+	crown: { armor: copper, trim: blood, glow: ember },
+	choir: { armor: pearl, trim: amethyst, glow: violet },
+};
+
+// A narrow lance with the drives carried outboard on swept wings.
+const corvette = function (b: Shipwright, faction: Faction) {
+	const { armor, trim, glow } = paint[faction];
+	const swept = faction === 'crown';
+	const span = swept ? 2.55 : 3.25;
+	const stern = swept ? 2.1 : 4.95;
+	b.loft(iron, [[-5, 0, 0, .16, .14], [-1, 0, 0, .91, .52], [2, 0, 0, 1, .67], [4.35, 0, 0, .51, .36]]);
+	b.loft(armor, [[-4.9, 0, .12, .18, .09], [-.5, 0, .36, .94, .32], [2, 0, .42, 1.04, .4], [4, 0, .27, .56, .2]]);
+	b.loft(trim, [[-4.8, 0, .2, .08, .04], [-.4, 0, .68, .21, .05], [2, 0, .82, .14, .05]]);
+	b.block(dark, 0, .84, .87, 1.17, .41, 1.44);
+	b.deck([.57, .93, .14], [-.57, .93, .14], ice, 12, .075);
+	b.block(armor, 0, 1.1, .9, 1.24, .15, 1.41);
+	antenna(b, 0, 1.39, 1.44, glow);
+	rocket(b, 0, 0, 4.99, .98, .65, glow);
+	for (const s of sides) {
+		const x = s * span;
+		const lift = faction === 'choir' ? 1.35 : -.32;
+		b.loft(armor, [[-2, s * .54, 0, .22, .1], [stern - 2.5, x * .6, lift * .5, span * .49, .25], [stern - 1, x, lift, .42, .17]]);
+		b.loft(trim, [[stern - 4.6, x, lift, .19, .18], [stern - 1.4, x, lift, .56, .52], [stern - .35, x, lift, .45, .4]]);
+		b.loft(armor, [[stern - 4, x, lift + .18, .2, .12], [stern - 1.5, x, lift + .36, .57, .23], [stern - .6, x, lift + .32, .46, .14]]);
+		rocket(b, x, lift, stern, .9, .79, glow);
+		b.loft(trim, [[-3.72, s * .43, .08, .27, .13], [-2.22, s * .48, .12, .39, .19], [-1.45, s * .46, .12, .27, .12]]);
+		b.deck([s * .59, .9, .87 + s * .62], [s * .59, .9, .87 - s * .62], ice, 9, .055);
+		b.block(iron, s * .64, .08, -2.95, .25, .35, 2.44);
+		b.block(glow, s * .64, .08, -4.18, .18, .22, .05, true);
+		turret(b, s * .68, .846, 1.77, steel, true);
+	}
+};
+
+// Twin armored launch tubes flank a recessed bridge and a tall engine block.
+const destroyer = function (b: Shipwright, faction: Faction) {
+	const { armor, trim, glow } = paint[faction];
+	const spread = faction === 'choir' ? 2.55 : 1.24;
+	b.loft(iron, [[-1.94, 0, -.15, .54, .34], [.54, 0, 0, 1.84, .81], [3.4, 0, 0, 1.48, .94], [4.64, 0, 0, 1.15, .68]]);
+	b.loft(armor, [[-.97, 0, .37, .45, .22], [1.64, 0, .8, 1.21, .54], [3.8, 0, .68, .82, .39]]);
+	b.block(dark, 0, 1.39, 1.88, 1.56, .42, 1.32);
+	b.deck([.75, 1.46, 1.21], [-.75, 1.46, 1.21], ice, 16, .082);
+	b.block(armor, 0, 1.65, 1.88, 1.65, .18, 1.39);
+	antenna(b, 0, 1.97, 2.33, glow);
+	battery(b, 0, .91, .04);
+	for (const s of sides) {
+		const x = s * spread;
+		const aft = faction === 'crown' ? 2.79 : 1.76;
+		b.loft(steel, [[-5, x, 0, .51, .49], [-2, x, 0, .72, .68], [1, s * 1.52, 0, .85, .78], [3.9, s * aft, 0, .59, .52]]);
+		b.block(dark, x, 0, -5, .8, .77, .07);
+		b.block(glow, x, 0, -5.04, .47, .42, .03, true);
+		b.loft(armor, [[-4.84, x, .4, .53, .2], [-1, x, .57, .76, .34], [1.3, s * 1.56, .59, .89, .4], [3.73, s * aft, .37, .61, .22]]);
+		for (let i = 0; i < 4; i++) b.block(trim, x, .68 + i * .056, -4 + i * .64, .94, .1, .32);
+		b.deck([s * .79, 1.46, 1.88 + s * .55], [s * .79, 1.46, 1.88 - s * .55], ice, 10, .06);
+		battery(b, s * 1.53, .99, .92);
+		b.loft(trim, [[1.69, s * 1.59, .36, .32, .28], [3.49, s * aft, .81, .21, faction === 'crown' ? 1.62 : .58], [4.25, s * aft, .57, .12, .27]]);
+		rocket(b, s * aft, 0, 4.65, 1.09, .96, glow);
+		rocket(b, s * .58, 0, 5, 1.04, 1.24, glow);
+	}
+};
+
 const models = new Map<string, Group>();
 
 export const createShip = function (faction: Faction, hull: Hull): Group {
@@ -401,6 +463,8 @@ export const createShip = function (faction: Faction, hull: Hull): Group {
 		const builder = new Shipwright();
 		if (hull === 'station') station(builder, faction);
 		else if (hull === 'transport') transport(builder, faction);
+		else if (hull === 'corvette') corvette(builder, faction);
+		else if (hull === 'destroyer') destroyer(builder, faction);
 		else ({ union, crown, choir })[faction](builder, hull);
 		template = builder.build();
 		template.name = key;

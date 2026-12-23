@@ -1,5 +1,13 @@
 import { html } from 'lit-html';
 
+export const roles = {
+	corvette: 'Fast turns and strong beams. Keep moving to protect the light hull.',
+	frigate: 'Agile escort with a balanced mix of weapons.',
+	destroyer: 'Heavy torpedoes have a four-second base reload. Keep the bow on target.',
+	cruiser: 'Balanced firepower and armor for sustained combat.',
+	dreadnought: 'Heavy guns and deep shields. Start turns early.',
+};
+
 export const skills = {
 	union: 'Breakwater restores 60% to every shield facing and halves shield damage for 4 seconds.',
 	crown: 'Redline doubles weapons cycling for 6 seconds. Strike as soon as a shield drops.',

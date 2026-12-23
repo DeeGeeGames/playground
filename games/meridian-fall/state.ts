@@ -1,5 +1,5 @@
 import { chapters, factions, hulls, type Skirmish, type Sortie, type Warship } from './campaign';
-import type { Faction, Helm, Hull, Order, Power, Target, Vessel } from './types';
+import type { Faction, Helm, Order, Power, Target, Vessel } from './types';
 
 export type Device = 'keys' | 'pad' | 'touch';
 export type Page = 'home' | 'briefing' | 'skirmish' | 'hangar' | 'controls' | 'settings' | 'credits'
@@ -60,7 +60,7 @@ export class Game {
 	help = 0;
 	sector = 0;
 	faction: Faction = 'union';
-	hull: Hull = 'cruiser';
+	hull: Warship = 'cruiser';
 	skirmish: Skirmish = { mode: 'Squadron', ship: 'cruiser', rival: 'cruiser', faction: 'union', enemy: 'crown', sector: 0 };
 	isStory = true;
 	sortie: Sortie | undefined;
