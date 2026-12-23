@@ -52,8 +52,12 @@ export type Action =
 
 export interface Shot {
 	damage: number;
+	base: number;
 	broadside: boolean;
 	flank: boolean;
+	adjacent: number;
+	guard: number;
+	cover: number;
 	armor: number;
 }
 
@@ -85,6 +89,13 @@ const mirror = function (p: Hex): Hex {
 	return { q: -p.q, r: -p.r };
 };
 
+// A supported heavy unit can brace for the opening salvo. Normal Guard
+// rules clear the stance when the defender takes its first turn.
+export const startsGuarded = function (kind: Kind, defenders: readonly Kind[]) {
+	return (kind === 'cruiser' || kind === 'titan')
+		&& defenders.filter(k => stats[k].theater === stats[kind].theater).length > 1;
+};
+
 const deploy = function (kinds: readonly Kind[], side: Side, startId: number, row: number): Unit[] {
 	const slots = [
 		{ q: -2, r: 0 },
@@ -95,10 +106,11 @@ const deploy = function (kinds: readonly Kind[], side: Side, startId: number, ro
 	return kinds.map((kind, i) => {
 		const slot = slots[i];
 		if (!slot) throw new Error('Only four units may deploy per side');
+		const guard = side === 1 && startsGuarded(kind, kinds);
 		return {
 			...(side === 0 ? slot : mirror(slot)),
 			id: startId + i, kind, side, hp: stats[kind].hp,
-			facing: side === 0 ? 0 : 3, moved: false, done: false, guard: false,
+			facing: side === 0 ? 0 : 3, moved: false, done: guard, guard,
 		};
 	});
 };
@@ -154,9 +166,12 @@ export const shot = function (b: Battle, u: Unit, v: Unit): Shot | null {
 	const broadside = b.theater === 'space' && Math.abs(forward(u, v)) <= range;
 	const flank = forward(v, u) <= -range;
 	const base = b.theater === 'space' && !broadside ? Math.floor(power / 2) : power;
-	const bonus = (flank ? 2 : 0) + (u.kind === 'scout' && range === 1 ? 1 : 0);
-	const armor = (v.guard ? 2 : 0) + (range > 1 && contains(b.cover, v) ? 2 : 0);
-	return { damage: Math.max(1, base + bonus - armor), broadside, flank, armor };
+	const adjacent = u.kind === 'scout' && range === 1 ? 1 : 0;
+	const guard = v.guard ? 2 : 0;
+	const cover = range > 1 && contains(b.cover, v) ? 2 : 0;
+	const armor = guard + cover;
+	const damage = Math.max(1, base + (flank ? 2 : 0) + adjacent - armor);
+	return { damage, base, broadside, flank, adjacent, guard, cover, armor };
 };
 
 const endTurn = function (b: Battle): Battle {

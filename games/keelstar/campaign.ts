@@ -37,7 +37,10 @@ export interface Campaign {
 	orders: number;
 	war: War | null;
 	winner: Force | null;
+	finalWorld?: number;
 	log: string[];
+	lastStand?: { round: number; world: number; rival: 1 | 2; log: string[] };
+	captures?: { world: number; rival: 1 | 2 }[];
 }
 
 export const faction: Record<Owner, string> = {
@@ -133,7 +136,15 @@ const galaxy = function (seed: number, size: Size) {
 	}
 	const first = worlds[0]?.links.find(id => id >= 3);
 	const target = first === undefined ? undefined : worlds[first];
-	if (target) target.roster = ['frigate', 'scout'];
+	// Teach both theaters. Richer first destinations can field a heavy unit
+	// and even a second light unit in the other theater. Use existing map
+	// features so the layout, income and routes of v1 saves stay identical.
+	if (target) {
+		const cruiser = target.biome === 'Ocean' || target.biome === 'Glacial' || target.biome === 'Amethyst';
+		if (target.income === 4) target.roster = cruiser ? ['cruiser', 'scout', 'scout'] : ['frigate', 'frigate', 'titan'];
+		else if (target.income === 3) target.roster = cruiser ? ['cruiser', 'scout'] : ['frigate', 'titan'];
+		else target.roster = ['frigate', 'scout'];
+	}
 	return worlds;
 };
 
@@ -203,11 +214,22 @@ const invade = function (c: Campaign, a: Planet, b: Planet, cargo: Kind[]) {
 		c.war = { from: a.id, to: b.id, cargo, battle };
 		return;
 	}
+	const previous = b.owner;
 	b.owner = c.active;
 	b.roster = cargo;
 	b.spent = true;
 	report(c, `${faction[c.active]} took ${b.name}`);
-	if (c.planets.every(p => p.owner === c.active)) c.winner = c.active;
+	if (c.active !== 0 && !c.lastStand) {
+		const alive = c.planets.some(p => p.owner === 0);
+		if (alive || previous === 0) (c.captures ??= []).push({ world: b.id, rival: c.active });
+		if (!alive && previous === 0) {
+			c.lastStand = { round: c.round, world: b.id, rival: c.active, log: [...c.log] };
+		}
+	}
+	if (c.planets.every(p => p.owner === c.active)) {
+		c.winner = c.active;
+		c.finalWorld = b.id;
+	}
 };
 
 export const deploy = function (c: Campaign, from: number, to: number, cargo: readonly Kind[]) {
@@ -250,6 +272,7 @@ export const settleBattle = function (c: Campaign) {
 
 export const endTurn = function (c: Campaign) {
 	if (c.war || c.winner !== null) return;
+	if (c.active === 0) c.captures = [];
 	do {
 		c.active = c.active === 0 ? 1 : c.active === 1 ? 2 : 0;
 		if (c.active === 0) c.round++;
@@ -277,28 +300,39 @@ const target = function (c: Campaign) {
 			// Vary close choices across turns, reproducibly after a reload.
 			const hash = Math.imul(c.seed + c.round * 73 + a.id * 13 + b.id, 2654435761);
 			const jitter = (hash >>> 0) / 2 ** 32 * 3;
-			const score = jitter + b.income + (b.owner === -1 ? 0 : 2) - need * 4 - b.roster.length;
+			// Ember raids thin orbital defenses. Violet contests rich worlds.
+			const priority = c.active === 1 ? -wing(b.roster, 'space').length : b.income;
+			const score = jitter + b.income + (b.owner === -1 ? 0 : 2) - need * 4 - b.roster.length + priority;
 			return { a, b, score };
 		});
 	});
 	return options.sort((x, y) => y.score - x.score)[0];
 };
 
+const preferredHeavy = function (c: Campaign) {
+	return c.active === 1 ? 'titan' : 'cruiser';
+};
+
 const recruit = function (c: Campaign, a: Planet, b: Planet | undefined) {
+	const heavy = preferredHeavy(c);
 	const gap = (t: Theater) => b ? shortage(a, b, t) : 1 - wing(a.roster, t).length;
 	while (gap('space') > 0 || gap('ground') > 0) {
 		const space = gap('space') >= gap('ground');
 		const reserve = (space ? cost.scout : cost.frigate) * Math.max(0, gap(space ? 'ground' : 'space'));
-		const heavy = space ? 'cruiser' : 'titan';
 		const light = space ? 'frigate' : 'scout';
-		const kind = c.credits[c.active] >= cost[heavy] + reserve ? heavy : light;
+		const kind = stats[heavy].theater === stats[light].theater && c.credits[c.active] >= cost[heavy] + reserve
+			? heavy : light;
 		if (!buy(c, a.id, kind)) break;
 	}
 };
 
 const finishCPU = function (c: Campaign) {
 	const vulnerable = c.planets.filter(a => a.owner === c.active && frontier(c, a).some(b => b.owner !== -1));
-	for (const a of vulnerable.sort((a, b) => a.roster.length - b.roster.length)) recruit(c, a, undefined);
+	const heavy = preferredHeavy(c);
+	for (const a of vulnerable.sort((a, b) => a.roster.length - b.roster.length)) {
+		recruit(c, a, undefined);
+		if (a.income === 4 && wing(a.roster, stats[heavy].theater).length < 2) buy(c, a.id, heavy);
+	}
 	endTurn(c);
 };
 

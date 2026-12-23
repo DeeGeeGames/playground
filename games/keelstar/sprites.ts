@@ -34,9 +34,9 @@ const stack = function (height: number, center: number) {
 			}
 		}
 	};
-	const mount = function (sign: number, lift = 0): typeof plate {
+	const mount = function (sign: number, lift = 0, recoil = 0): typeof plate {
 		return function (color, x0, x1, y0, y1, bottom, top, bevel) {
-			plate(color, x0, x1, sign > 0 ? y0 : -y1, sign > 0 ? y1 : -y0, bottom + lift, top + lift, bevel);
+			plate(color, x0 - recoil, x1 - recoil, sign > 0 ? y0 : -y1, sign > 0 ? y1 : -y0, bottom + lift, top + lift, bevel);
 		};
 	};
 	return { plate, mount, layers, height, center };
@@ -46,6 +46,8 @@ const ship = function (heavy: boolean) {
 	const model = stack(22, 8);
 	const { plate, mount } = model;
 	const beam = heavy ? 12 : 7;
+	const battery: number[] = [];
+	const edge = heavy ? 14 : 7;
 	// Armoured keel, tapered prow and inset racing stripe.
 	plate('joint', -23, 25, -beam, beam, 1, 6, 6);
 	plate('steel', -22, 26, -beam, beam, 6, 7, 6);
@@ -79,9 +81,12 @@ const ship = function (heavy: boolean) {
 				arm('paint', -15 - i, 4 - 3 * i, 5 + i * 2, 6 + i * 2, 8, 8);
 				arm('ivory', -3 - 3 * i, -1 - 3 * i, 5 + i * 2, 6 + i * 2, 9, 9);
 			}
-			arm('steel', 23, 29, 4, 5, 6, 7);
-			arm('window', 28, 29, 4, 5, 7, 7);
 		}
+		// Bow and stern chasers, clear of the drive nozzles.
+		arm('steel', 23, 29, 4, 5, 6, 8);
+		arm('window', 28, 29, 4, 5, 8, 8);
+		arm('steel', -29, -20, 8, 9, 7, 9);
+		arm('window', -29, -28, 8, 9, 8, 9);
 		const y = heavy ? 13 : 15;
 		arm('ink', -27, -17, y - 3, y + 3, 3, 9, 1);
 		arm('ion', -27, -27, y - 2, y + 2, 4, 8);
@@ -95,11 +100,11 @@ const ship = function (heavy: boolean) {
 		arm('ink', 16, 23, beam - 3, beam - 1, 7, 9, 1);
 		arm('window', 17, 21, beam - 1, beam - 1, 8, 8);
 		// Broadside batteries have paired barrels on the larger hull.
-		const edge = heavy ? 14 : 7;
 		for (const x of heavy ? [-6, 2, 10] : [2, 10]) {
 			for (const dx of heavy ? [-2, 1] : [0]) {
 				arm('steel', x + dx, x + dx + 1, edge, edge + 7, 7, 9);
 				arm('silver', x + dx, x + dx + 1, edge + 8, edge + 9, 7, 10);
+				if (sign > 0) battery.push(x + dx + 0.5);
 			}
 			arm('joint', x - 3, x + 3, edge - 3, edge + 3, 8, 11, 2);
 			arm('steel', x - 2, x + 2, edge - 2, edge + 2, 12, 12, 1);
@@ -120,10 +125,14 @@ const ship = function (heavy: boolean) {
 		plate('ivory', -9, -6, -6, 6, 21, 21, 1);
 		plate('window', -8, -7, -2, 2, 22, 22);
 	}
-	return model;
+	return { ...model, battery, edge };
 };
 
-const walker = function (heavy: boolean, phase: number) {
+const handPosition = function (step: number, kick: number) {
+	return 1 - Math.round(step * 0.6) - kick;
+};
+
+const walker = function (heavy: boolean, phase: number, kick: number) {
 	const model = stack(54, 26);
 	const { mount } = model;
 	const gait = Math.sin(phase);
@@ -146,8 +155,8 @@ const walker = function (heavy: boolean, phase: number) {
 		leg('ink', -5, 4, 3, 10, 21 + bob, 24 + bob, 2);
 
 		// Shoulder servos and independently swinging arm cannons.
-		const arm = mount(sign, bob);
-		const hand = 1 - Math.round(step * 0.6);
+		const arm = mount(sign, bob, kick);
+		const hand = handPosition(step, kick);
 		const y = heavy ? 17 : 14;
 		arm('joint', -4, 4, 7, y + 3, 30, 36, 2);
 		arm('steel', hand - 5, hand + 4, y - 3, y + 3, 23, 32, 1);
@@ -181,7 +190,7 @@ const walker = function (heavy: boolean, phase: number) {
 			arm('window', -10, -9, 12, 13, 50, 50);
 		}
 	}
-	const plate = mount(1, bob);
+	const plate = mount(1, bob, kick);
 	plate('joint', -5, 6, -7, 7, 20, 29, 3);
 	plate('ivory', 4, 7, -6, 6, 22, 25, 1);
 	plate('steel', -7, 7, -10, 10, 28, 37, 4);
@@ -192,7 +201,7 @@ const walker = function (heavy: boolean, phase: number) {
 	plate('joint', -11, -7, -8, 8, 28, 42, 1);
 	for (let y = -6; y < 7; y += 3) plate('silver', -11, -8, y, y, 43, 43);
 	for (const sign of [-1, 1]) {
-		const pack = mount(sign, bob);
+		const pack = mount(sign, bob, kick);
 		pack('steel', -13, -10, 2, 7, 30, 41, 1);
 		pack('paint', -14, -13, 2, 7, 33, 40, 1);
 		pack('ink', -14, -14, 3, 6, 35, 38);
@@ -224,9 +233,9 @@ const hulls = { frigate: ship(false), cruiser: ship(true) };
 // Inverse-map a screen pixel into the rotated stacks, walking down from the top.
 // The rounded source lookup keeps the pixel grid crisp and avoids seams at steep angles.
 const raster = function (
-	kind: Kind, color: string, pose: number, angle: number, pitch: number,
+	kind: Kind, color: string, pose: number, angle: number, pitch: number, kick: number,
 ) {
-	const key = [kind, color, pose, angle].join('/');
+	const key = [kind, color, pose, angle, kick].join('/');
 	const old = sheets.get(key);
 	if (old) return old;
 	const sheet = document.createElement('canvas');
@@ -234,7 +243,7 @@ const raster = function (
 	const ctx = sheet.getContext('2d');
 	if (!ctx) return sheet;
 	const model = kind === 'frigate' || kind === 'cruiser'
-		? hulls[kind] : walker(kind === 'titan', pose * Math.PI / 6);
+		? hulls[kind] : walker(kind === 'titan', pose * Math.PI / 6, kick);
 	const { layers, height, center } = model;
 	const shades = Object.entries(colors).map(([name, hex]) => {
 		const pigment = hex || color;
@@ -297,17 +306,47 @@ const raster = function (
 
 // Angle is clockwise in screen space. Correct for the projection before
 // indexing the cached 3° steps so each nose follows its hex bearing.
-export const drawUnit = function (
-	ctx: CanvasRenderingContext2D, kind: Kind, color: string, x: number, y: number,
-	width: number, angle: number, time: number, walk = 0,
-) {
+const projection = function (kind: Kind, width: number, angle: number) {
 	const space = kind === 'frigate' || kind === 'cruiser';
 	const pitch = space ? 0.8 : 0.48;
 	const bearing = Math.atan2(Math.sin(angle) / pitch, Math.cos(angle));
 	const heading = Math.round(bearing * 60 / Math.PI) * Math.PI / 60;
-	const pose = space || walk <= 0.05 ? 0 : 1 + Math.floor(time * (kind === 'titan' ? 18 : 22)) % 12;
-	const sprite = raster(kind, color, pose, heading, pitch);
 	const scale = width / (kind === 'cruiser' ? 64 : 59);
+	return { space, pitch, heading, scale };
+};
+
+// Forward-project gun tips with the same heading, pitch and recoil as the raster.
+export const muzzleOffsets = function (
+	kind: Kind, width: number, angle: number, kick: number, aim: number, broadside: boolean,
+) {
+	const { pitch, heading, scale } = projection(kind, width, angle);
+	const cos = Math.cos(heading), sin = Math.sin(heading);
+	const project = function (x: number, y: number, height: number) {
+		return {
+			x: (x * cos - y * sin) * scale,
+			y: ((x * sin + y * cos) * pitch - height * Math.sqrt(1 - pitch * pitch)) * scale,
+		};
+	};
+	if (kind === 'titan' || kind === 'scout') {
+		// Firing stance has planted feet. The barrel recoils into the moving shoulder.
+		return [-1, 1].map(sign => project(handPosition(sign * 5, kick) + 20 - kick, sign * (kind === 'titan' ? 17 : 14), -1));
+	}
+	if (broadside) {
+		const { battery, edge } = hulls[kind];
+		const side = Math.sin(aim - angle) > 0 ? 1 : -1;
+		return battery.map(x => project(x, side * (edge + 9), 1));
+	}
+	const bow = Math.cos(aim - angle) > 0;
+	return [-1, 1].map(sign => bow ? project(29, sign * 4.5, 0) : project(-29, sign * 8.5, 1));
+};
+
+export const drawUnit = function (
+	ctx: CanvasRenderingContext2D, kind: Kind, color: string, x: number, y: number,
+	width: number, angle: number, time: number, walk = 0, kick = 0,
+) {
+	const { space, pitch, heading, scale } = projection(kind, width, angle);
+	const pose = space || walk <= 0.05 ? 0 : 1 + Math.floor(time * (kind === 'titan' ? 18 : 22)) % 12;
+	const sprite = raster(kind, color, pose, heading, pitch, kick);
 	ctx.save();
 	ctx.translate(x, y);
 	ctx.scale(scale, scale);

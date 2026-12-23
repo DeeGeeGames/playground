@@ -9,6 +9,15 @@ const natural = function (value: unknown): value is number {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 };
 
+const isLog = function (value: unknown): value is string[] {
+	return Array.isArray(value) && value.length <= 24 && value.every(s => typeof s === 'string' && s.length < 128);
+};
+
+const isCapture = function (value: unknown, size: number) {
+	return isRecord(value) && natural(value['world']) && value['world'] < size
+		&& (value['rival'] === 1 || value['rival'] === 2);
+};
+
 const isRoster = function (value: unknown): value is Kind[] {
 	if (!Array.isArray(value) || value.length > 8) return false;
 	const kinds: unknown[] = Array.from(value);
@@ -50,13 +59,17 @@ const isWar = function (value: unknown, worlds: Planet[], active: Force): value 
 
 const isCampaign = function (value: unknown): value is Campaign {
 	if (!isRecord(value)) return false;
-	const { seed, size, difficulty, round, planets, credits, active, orders, war, winner, log } = value;
+	const { seed, size, difficulty, round, planets, credits, active, orders, war, winner, log, captures, lastStand, finalWorld } = value;
 	if (!natural(seed) || seed > 0xffffffff || !natural(round) || !round
 		|| (size !== 9 && size !== 12 && size !== 15)
 		|| (difficulty !== 'cadet' && difficulty !== 'captain' && difficulty !== 'admiral')
 		|| !isForce(active) || !natural(orders)
 		|| !Array.isArray(credits) || credits.length !== 3 || !credits.every(natural)
-		|| !Array.isArray(log) || log.length > 24 || !log.every(s => typeof s === 'string' && s.length < 128)
+		|| !isLog(log)
+		|| (finalWorld !== undefined && (winner === null || !natural(finalWorld) || finalWorld >= size))
+		|| (captures !== undefined && (!Array.isArray(captures) || captures.length > 10 || !captures.every(v => isCapture(v, size))))
+		|| (lastStand !== undefined && (!isRecord(lastStand) || !isCapture(lastStand, size)
+			|| !natural(lastStand['round']) || !lastStand['round'] || lastStand['round'] > round || !isLog(lastStand['log'])))
 		|| !Array.isArray(planets) || planets.length !== size) return false;
 
 	// Regenerate the immutable map to verify navigation and resource values together.
@@ -67,7 +80,7 @@ const isCampaign = function (value: unknown): value is Campaign {
 		return world !== undefined && isPlanet(p, world);
 	})) return false;
 	const held = worlds.filter(p => p.owner === active).length;
-	return held > 0 && orders <= orderLimit(held)
+	return held > 0 && orders <= orderLimit(held) && (!lastStand || worlds.every(p => p.owner !== 0))
 		&& winner === (held === size ? active : null)
 		&& (war === null || (orders < orderLimit(held) && isWar(war, worlds, active)));
 };

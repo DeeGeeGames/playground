@@ -1,4 +1,4 @@
-import type { Session } from './state';
+import { salvo, type Session } from './state';
 
 type Cue =
 	| 'tap'
@@ -12,6 +12,9 @@ type Cue =
 	| 'kill'
 	| 'win'
 	| 'loss'
+	| 'capture'
+	| 'victory'
+	| 'defeat'
 	| 'turn'
 	| 'launch';
 const pitches: Record<Cue, number[]> = {
@@ -26,8 +29,35 @@ const pitches: Record<Cue, number[]> = {
 	kill: [111, 61, 42, 33],
 	win: [330, 494, 659, 784, 988],
 	loss: [370, 330, 247, 165],
+	capture: [294, 220, 440],
+	victory: [220, 330, 440, 554, 659, 880],
+	defeat: [523, 494, 440, 330, 220],
 	turn: [294, 440, 588],
 	launch: [165, 220, 294, 440],
+};
+
+// The chart's rising fifth returns in the title's slow bells and in both cadences.
+const chart = {
+	roots: [0, -3, -7, -5, 0, 4, -3, -5],
+	chord: [0, 7, 14],
+	melody: [12, 19, 24, 26, 31, 26, 24, 19],
+};
+const scores = {
+	chart: { ...chart, pulse: 0.205 },
+	space: { ...chart, pulse: 0.153 },
+	ground: { ...chart, pulse: 0.135 },
+	title: {
+		pulse: 0.245, roots: [0, -5, 0, 5, 0, -5, 2, 0],
+		chord: [0, 7, 14], melody: [19, 26, 31, 24],
+	},
+	victory: {
+		pulse: 0.176, roots: [0, -5, 5, 0, 5, 0, -5, 0],
+		chord: [0, 7, 16], melody: [12, 19, 24, 28, 31, 28, 26, 24],
+	},
+	defeat: {
+		pulse: 0.285, roots: [0, -7, -5, 0, 5, 0, -5, 0],
+		chord: [0, 7, 15], melody: [19, 15, 14, 12],
+	},
 };
 
 export class Sound {
@@ -38,13 +68,16 @@ export class Sound {
 	private next = 0;
 	private beat = 0;
 	private theme = '';
-	unlock() {
+	unlock(s: Session) {
 		if (!window.AudioContext) return;
 		if (!this.context) {
 			const c = new AudioContext();
 			this.context = c;
 			this.fx = c.createGain();
 			this.bg = c.createGain();
+			// A command can sound on this same gesture, before the first update.
+			this.fx.gain.value = s.sound / 3;
+			this.bg.gain.value = 0;
 			const limit = c.createDynamicsCompressor();
 			limit.threshold.value = -9;
 			limit.connect(c.destination);
@@ -92,54 +125,68 @@ export class Sound {
 			osc.stop(t + duration);
 		}
 	}
-	play(cue: Cue) {
+	play(cue: Cue, speed = 1, weaponTime = 0) {
 		const bus = this.fx;
-		if (!this.context || !bus) return;
+		if (!this.context || !bus || !bus.gain.value) return;
 		const t = this.context.currentTime;
-		if (cue === 'broadside') {
-			pitches.broadside.forEach((hz, i) => {
-				const at = t + 0.035 + i * 0.041;
-				this.tone(bus, at, 3350 - i * 270, 0.28, 0.31, 'noise', 0.045, 0.004);
-				this.tone(bus, at, hz, 0.48, 0.22, 'sine', 0.32, 0.006);
+		if (cue === 'broadside' || cue === 'fire') {
+			const side = cue === 'broadside';
+			const launch = (i: number) => t + Math.max(0, salvo.first + i * salvo.interval - weaponTime) * salvo.duration / speed;
+			pitches[cue].forEach((hz, i) => {
+				const at = launch(i);
+				this.tone(bus, at, side ? 3350 - i * 270 : 3800, 0.28 / speed, side ? 0.31 : 0.46, 'noise', 0.045, 0.004);
+				this.tone(bus, at, hz, 0.48 / speed, side ? 0.22 : 0.32, side ? 'sine' : 'triangle', 0.32, 0.006);
 			});
-			this.tone(bus, t + 0.14, 420, 0.65, 0.24, 'noise', 0.3, 0.065);
+			if (side) this.tone(bus, launch(3), 420, 0.65 / speed, 0.24, 'noise', 0.3, 0.06 / speed);
 			return;
 		}
-		const heavy = ['fire', 'hit', 'kill', 'step'].includes(cue);
-		const speed = cue === 'tap' ? 0.035 : cue === 'step' ? 0.13 : heavy ? 0.055 : 0.094;
+		if (cue === 'victory' || cue === 'defeat') {
+			const won = cue === 'victory';
+			pitches[cue].forEach((hz, i) => {
+				const at = t + i * (won ? 0.125 : 0.238);
+				this.tone(bus, at, hz, 1.3, 0.13, 'triangle', 1, won ? 0.014 : 0.09);
+				this.tone(bus, at, hz / 2, 1.8, 0.15, 'sine', 1, 0.05);
+			});
+			this.tone(bus, t, 110, 2.2, 0.28, 'sine', won ? 1 : 0.5, 0.1);
+			this.tone(bus, t, won ? 8300 : 1100, 0.95, 0.13, 'noise', 0.1, 0.04);
+			return;
+		}
+		const heavy = ['hit', 'kill', 'step'].includes(cue);
+		const interval = (cue === 'tap' ? 0.035 : cue === 'step' ? 0.13 : heavy ? 0.055 : 0.094) / speed;
 		pitches[cue].forEach((f, i) => {
 			if (heavy)
 				this.tone(
 					bus,
-					t + i * speed,
-					cue === 'fire' ? 3800 : 1350,
-					cue === 'kill' ? 0.65 : 0.22,
+					t + i * interval,
+					1350,
+					(cue === 'kill' ? 0.65 : 0.22) / speed,
 					0.46,
 					'noise',
 					0.08,
 				);
 			this.tone(
 				bus,
-				t + i * speed,
+				t + i * interval,
 				f,
-				heavy ? 0.35 : cue === 'tap' ? 0.09 : 0.39,
+				(heavy ? 0.35 : cue === 'tap' ? 0.09 : 0.39) / speed,
 				heavy ? 0.32 : 0.105,
 				'triangle',
 				heavy ? 0.32 : 1,
 			);
 		});
-		if (cue === 'move' || cue === 'launch') this.tone(bus, t, 320, 0.49, 0.23, 'noise', 6, 0.17);
+		if (cue === 'move' || cue === 'launch') this.tone(bus, t, 320, 0.49 / speed, 0.23, 'noise', 6, 0.17 / speed);
 	}
 	update(s: Session) {
 		const c = this.context,
 			bus = this.bg;
 		if (!c || !bus || !this.fx) return;
 		const t = c.currentTime;
-		const paused = document.hidden || s.modal === 'menu';
+		const paused = document.hidden || (!s.onTitle && (s.modal === 'menu' || s.modal === 'settings'));
 		this.fx.gain.setTargetAtTime(s.sound / 3, t, 0.015);
 		bus.gain.setTargetAtTime(s.music * (paused ? 0.06 : 0.29), t, 0.08);
 		if (s.music === 0 || c.state !== 'running') return;
-		const theme = s.c.winner !== null ? 'ending' : (s.battle?.theater ?? 'chart');
+		const theme = s.onTitle ? 'title' : s.c.winner === 0 ? 'victory'
+			: s.c.winner !== null ? 'defeat' : (s.battle?.theater ?? 'chart');
 		if (theme !== this.theme) {
 			this.theme = theme;
 			this.beat = 0;
@@ -149,21 +196,22 @@ export class Sound {
 		const i = this.beat++,
 			k = i % 16,
 			bar = Math.floor(i / 16) % 8;
-		const root = [0, -3, -7, -5, 0, 4, -3, -5][bar] ?? 0;
+		const { pulse, roots, chord, melody } = scores[theme];
+		const root = roots[bar] ?? 0;
 		const note = (n: number) => 110 * 2 ** ((root + n) / 12);
 		const at = Math.max(t, this.next);
-		const pulse = theme === 'ground' ? 0.135 : theme === 'space' ? 0.153 : 0.205;
 		this.next = at + pulse;
 		if (!k) {
-			for (const a of [0, 7, 14]) this.tone(bus, at, note(a), pulse * 21, 0.075, 'sine', 1, 0.38);
+			for (const a of chord) this.tone(bus, at, note(a), pulse * 21, 0.075, 'sine', 1, 0.38);
 		}
-		const melody = [12, 19, 24, 26, 31, 26, 24, 19];
-		const degree = melody[(k / 2 + (bar % 2) * 3) % 8];
+		const degree = melody[(k * melody.length / 16 + (bar % 2) * 3) % melody.length];
 		if (degree !== undefined && (bar % 4 !== 3 || k < 9)) {
-			this.tone(bus, at, note(degree), 1.12, 0.052, 'triangle', 1, 0.036);
+			const slow = melody.length === 4;
+			this.tone(bus, at, note(degree), slow ? 2.2 : 1.12, 0.052, 'triangle', 1, theme === 'defeat' ? 0.18 : 0.036);
 			this.tone(bus, at + pulse * 3, note(degree) * 0.998, 0.7, 0.017, 'sine');
 		}
-		if (s.battle) {
+		if (theme === 'victory' && k % 8 === 0) this.tone(bus, at, note(-12), 0.91, 0.17, 'triangle');
+		if (theme === 'space' || theme === 'ground') {
 			if (k % 4 === 0) this.tone(bus, at, 109, 0.29, 0.21, 'sine', 0.29);
 			if (k % 4 === 2 || k === 15) this.tone(bus, at, 6200, 0.08, 0.027, 'noise', 0.25);
 			if (k % 3 === 0) this.tone(bus, at, note(-12), 0.34, 0.14, 'triangle');
