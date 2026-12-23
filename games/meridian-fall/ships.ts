@@ -1,164 +1,15 @@
 import { Group, Mesh, Sprite } from 'three';
 import type { Faction, Hull } from './types';
 import { Shipwright, disposePlating, type Frame } from './shipwright';
+import { antenna, azure, battery, dark, gold, ice, iron, red, rocket, sides, steel, turret, white } from './ship-parts';
+import { pelagic } from './pelagic';
 
-const iron = 0x202e43;
-const dark = 0x0d1526;
-const steel = 0x66788d;
-const white = 0xf7faf9;
-const silver = 0xb6c6d1;
-const red = 0xf23d24;
-const azure = 0x13bfff;
-const ice = 0xbfffff;
-const gold = 0xfcae45;
 const blood = 0xa82121;
 const copper = 0xf4843b;
 const ember = 0xff5a10;
 const amethyst = 0x584589;
 const pearl = 0xc6bbfc;
 const violet = 0x9a5dff;
-const sides = [-1, 1];
-
-const rocket = function (b: Shipwright, x: number, y: number, z: number, w: number, h: number, color: number) {
-	b.block(iron, x, y, z - .4, w, h, .8);
-	b.block(steel, x, y, z - .17, w * 1.04, h * 1.04, .1);
-	b.block(dark, x, y, z - .033, w * .97, h * .95, .08);
-	b.block(color, x, y, z, w * .84, h * .74, .05, true);
-	b.block(0xfffafa, x, y, z + .026, w * .72, h * .28, .02, true);
-	b.light(color, x, y, z + .1, w * 3.4);
-};
-
-const battery = function (b: Shipwright, x: number, y: number, z: number) {
-	b.block(dark, x, y, z, .53, .18, .62);
-	b.loft(silver, [[z - .25, x, y + .12, .16, .07], [z + .13, x, y + .15, .22, .13], [z + .28, x, y + .11, .17, .08]]);
-	for (const s of sides) {
-		b.block(iron, x + s * .095, y + .13, z - .39, .085, .09, .56);
-		b.block(steel, x + s * .095, y + .13, z - .6, .102, .102, .09);
-	}
-};
-
-// Secondary guns give the main batteries and superstructure a scale reference.
-const turret = function (b: Shipwright, x: number, y: number, z: number, color: number, aft = false) {
-	b.block(dark, x, y, z, .235, .11, .26);
-	b.block(color, x, y + .068, z, .18, .083, .21);
-	for (const s of sides) b.block(steel, x + s * .046, y + .078, z + (aft ? .17 : -.17), .033, .033, .24);
-};
-
-const antenna = function (b: Shipwright, x: number, y: number, z: number, lamp: number) {
-	b.block(steel, x, y, z, .054, .51, .063);
-	b.block(iron, x, y + .065, z, .4, .032, .064);
-	b.block(lamp, x, y + .28, z, .04, .052, .04, true);
-	for (const s of sides) b.block(steel, x + s * .15, y + .118, z, .022, .15, .031);
-};
-
-const union = function (b: Shipwright, hull: Hull) {
-	const scout = hull === 'frigate';
-	const heavy = hull === 'dreadnought';
-	const bow = scout ? -5 : heavy ? -4.1 : -3.1;
-	const span = scout ? 1.55 : heavy ? 2.74 : 2.04;
-	const tip = scout ? -.94 : -5;
-	const reach = scout ? .78 : heavy ? 1.59 : 1.08;
-
-	// A deep structural keel and a stepped deck under the command island.
-	b.loft(iron, [
-		[bow, 0, -.05, .43, .24], [-1.2, 0, -.08, .99, .51], [.6, 0, -.12, 1.55, .62],
-		[2.43, 0, -.15, 1.27, .74], [4.3, 0, -.08, .74, .44],
-	]);
-	b.loft(white, [
-		[bow - .02, 0, .13, .42, .18], [-.81, 0, .26, .82, .31], [.87, 0, .32, 1.29, .42],
-		[2.4, 0, .3, 1.11, .37], [3.94, 0, .15, .69, .28],
-	]);
-	b.loft(silver, [[bow, 0, -.18, .44, .1], [1.66, 0, -.66, 1.13, .32], [3.98, 0, -.36, .53, .21]]);
-	b.loft(iron, [[-.83, 0, .56, .34, .08], [1.48, 0, .68, .82, .37], [3.52, 0, .49, .54, .14]]);
-	b.loft(white, [[.15, 0, .84, .34, .1], [1.5, 0, .97, .62, .26], [2.58, 0, .84, .37, .16]]);
-	b.block(iron, 0, 1.23, 1.37, .92, .23, .82);
-	b.deck([.46, 1.25, .954], [-.46, 1.25, .954], ice, 12);
-	b.deck([-.46, 1.25, 1.786], [.46, 1.25, 1.786], ice, 12);
-	b.block(white, 0, 1.38, 1.42, .91, .17, .82);
-	b.block(red, 0, 1.472, 1.42, .19, .025, .83);
-	b.block(steel, 0, 1.45, 1.92, .18, .86, .185);
-	b.block(ice, 0, 1.9, 1.92, .056, .07, .052, true);
-	b.block(iron, 0, .45, 3.54, .76, .15, 1.08);
-	for (let j = 0; j < 6; j++) b.block(steel, 0, .56, 3.19 + j * .14, .68, .093, .069);
-	rocket(b, 0, -.06, scout ? 4.99 : 4.6, 1.22, .75, azure);
-	battery(b, 0, .52, -1.47);
-	if (scout || heavy) battery(b, 0, .401, -2.95);
-	if (!scout) {
-		antenna(b, 0, 1.78, 1.92, ice);
-		b.block(iron, 0, .837, 2.54, .84, .38, .19);
-		b.deck([-.41, .938, 2.64], [.41, .938, 2.64], ice, 11);
-		b.deck([-.41, .836, 2.64], [.41, .836, 2.64], gold, 12);
-		b.block(silver, 0, 1.04, 2.53, .84, .062, .24);
-		turret(b, 0, .75, 2.93, silver, true);
-	}
-
-	for (const s of sides) {
-		const a = s * reach;
-		const x = s * span;
-		b.deck([s * .465, 1.25, 1.37 + s * .39], [s * .465, 1.25, 1.37 - s * .39], ice, 10);
-		// Lateral beams exposed in the gap between the runners.
-		b.loft(steel, [[-.85, .9 * s, -.14, .21, .16], [.23, .56 * x, -.13, .53 * span, .31], [2.78, .65 * x, -.12, .49 * span, .31], [3.58, x, 0, .39, .16]]);
-		for (let i = 0; i < 8; i++) b.block(iron, .64 * x, .19, .47 + i * .28, span * .46, .16, .18);
-
-		// Independent fork tips, a recessed luminous belt and overlapping
-		// segmented shells along each runner.
-		b.loft(iron, [
-			[tip, a, 0, .22, .13], [tip + .9, a, 0, .39, .33], [.65, x, .04, .74, .51],
-			[3.11, x, .04, .78, .59], [4.66, x, .03, .56, .4],
-		]);
-		b.loft(silver, [[tip + .18, a, -.16, .24, .07], [.5, x, -.36, .61, .25], [3.33, x, -.44, .66, .34], [4.61, x, -.25, .53, .14]]);
-		b.loft(azure, [[tip + .61, a, -.04, .357, .032], [.66, x, -.04, .751, .042], [3.11, x, -.04, .79, .047]], true);
-		b.loft(white, [
-			[tip - .01, a, .095, .24, .09], [tip + .7, a, .216, .394, .18],
-			[.56, x, .35, .756, .29], [1.04, x, .3, .64, .19],
-		]);
-		b.loft(red, [[tip + .69, a, .222, .4, .182], [tip + 1.07, a + (x - a) * .38 / (.56 - tip - .7), .25, .45, .214]]);
-		b.loft(red, [[tip - .02, a, .188, .06, .01], [tip + .7, a, .397, .084, .013], [.57, x, .64, .157, .016]]);
-		b.block(ice, a, 0, tip - .015, .35, .068, .04, true);
-		b.loft(white, [[1.06, x, .27, .67, .19], [1.42, x, .42, .819, .35], [3.4, x, .375, .78, .32], [4.52, x, .27, .57, .2]]);
-		b.loft(red, [[1.42, x, .772, .19, .014], [3.4, x, .695, .179, .013], [4.51, x, .471, .14, .014]]);
-		b.block(iron, x, .737, 2.79, .62, .145, 1.21);
-		for (let i = 0; i < 7; i++) b.block(steel, x, .825, 2.33 + i * .152, .56, .071, .09);
-		for (let i = 0; i < 3; i++) b.block(white, x, .84, 2.61 + i * .152, .29, .052, .08);
-		battery(b, x, .695, 1.55);
-		b.deck([x + s * .822, .22, 2.28 + s * .79], [x + s * .822, .22, 2.28 - s * .79], ice, 18);
-		if (!scout) {
-			// The long forward gundeck follows the taper of the runners.
-			const nose = a + (x - a) * .5 / 4.75 + s * .435;
-			const tail = x + s * .745;
-			const port = s === -1;
-			for (const y of [.077, -.165]) {
-				const fore = [nose, y, -3.6] as const, rear = [tail, y + .02, .65] as const;
-				b.deck(port ? fore : rear, port ? rear : fore, y > 0 ? ice : gold, heavy ? 53 : 43, .024);
-			}
-			b.deck([x + s * .793, -.176, 2.06 + s * .91], [x + s * .793, -.176, 2.06 - s * .91], gold, 21);
-			b.deck([s * .545, .884, 1.52 + s * .85], [s * .545, .884, 1.52 - s * .85], ice, 19);
-			for (let i = 0; i < 3; i++) {
-				turret(b, x - s * (.22 + i * .153), .592 - i * .027, .025 - i * .59, steel);
-				b.block(steel, x - s * .364, .74 - i * .006, 2.2 + .13 * i, .071, .057, .065);
-			}
-			turret(b, x - s * .276, .627, 3.7, silver, true);
-			// Stern hangar with illuminated gantry and flanking beacon pylons.
-			b.block(dark, x, .505, 4.12, .464, .24, .49);
-			b.block(silver, x, .64, 4.105, .525, .045, .53);
-			b.deck([x - .219, .55, 4.37], [x + .219, .55, 4.37], gold, 8, .032);
-			b.block(ice, x + s * .55, 1.406, 3.87, .04, .04, .049, true);
-			if (heavy) antenna(b, x + s * .55, 1.5, 3.87, ice);
-		}
-		rocket(b, x, .022, 4.99, 1.08, .79, azure);
-		b.block(red, x + s * .72, .23, 3.28, .21, .27, .56);
-		b.block(s > 0 ? 0x40ff9a : 0xff4422, x + s * .84, .23, 3.31, .064, .14, .117, true);
-		// Fleet markings and slender stabilizers.
-		b.loft(iron, [[2.82, x + s * .39, .57, .07, .027], [3.86, x + s * .55, .835, .105, .56], [4.35, x + s * .49, .65, .068, .337]]);
-		b.block(red, x + s * .55, 1.32, 3.87, .16, .15, .141);
-		if (heavy) {
-			b.loft(iron, [[-2.45, .64 * x, .1, .19, .08], [-.28, .57 * x, .31, .63, .33], [2.73, .58 * x, .44, .69, .47], [4.25, .51 * x, .19, .48, .31]]);
-			b.block(silver, .57 * x, .69, 1.34, 1.02, .52, 3.14);
-			for (let i = 0; i < 3; i++) battery(b, .57 * x, 1, .41 + i * .99);
-			rocket(b, .51 * x, .16, 4.36, .81, .52, azure);
-		}
-	}
-};
 
 const crown = function (b: Shipwright, hull: Hull) {
 	const scout = hull === 'frigate';
@@ -393,13 +244,12 @@ const station = function (b: Shipwright, faction: Faction) {
 };
 
 const paint = {
-	union: { armor: white, trim: red, glow: azure },
 	crown: { armor: copper, trim: blood, glow: ember },
 	choir: { armor: pearl, trim: amethyst, glow: violet },
 };
 
 // A narrow lance with the drives carried outboard on swept wings.
-const corvette = function (b: Shipwright, faction: Faction) {
+const corvette = function (b: Shipwright, faction: keyof typeof paint) {
 	const { armor, trim, glow } = paint[faction];
 	const swept = faction === 'crown';
 	const span = swept ? 2.55 : 3.25;
@@ -428,7 +278,7 @@ const corvette = function (b: Shipwright, faction: Faction) {
 };
 
 // Twin armored launch tubes flank a recessed bridge and a tall engine block.
-const destroyer = function (b: Shipwright, faction: Faction) {
+const destroyer = function (b: Shipwright, faction: keyof typeof paint) {
 	const { armor, trim, glow } = paint[faction];
 	const spread = faction === 'choir' ? 2.55 : 1.24;
 	b.loft(iron, [[-1.94, 0, -.15, .54, .34], [.54, 0, 0, 1.84, .81], [3.4, 0, 0, 1.48, .94], [4.64, 0, 0, 1.15, .68]]);
@@ -463,9 +313,10 @@ export const createShip = function (faction: Faction, hull: Hull): Group {
 		const builder = new Shipwright();
 		if (hull === 'station') station(builder, faction);
 		else if (hull === 'transport') transport(builder, faction);
+		else if (faction === 'union') pelagic(builder, hull);
 		else if (hull === 'corvette') corvette(builder, faction);
 		else if (hull === 'destroyer') destroyer(builder, faction);
-		else ({ union, crown, choir })[faction](builder, hull);
+		else ({ crown, choir })[faction](builder, hull);
 		template = builder.build();
 		template.name = key;
 		models.set(key, template);

@@ -3,6 +3,7 @@ import {
 	ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import type { Battle, Faction, Vessel } from './types';
+import { pelagicEmitter } from './pelagic';
 
 const palette = { union: 0x21beff, crown: 0xff4512, choir: 0xb34dff };
 const torpedo = { union: 0xff9028, crown: 0xff283b, choir: 0xff66de };
@@ -171,7 +172,9 @@ export const createEffects = function (root: Group) {
 				if (!source) continue;
 				const color = palette[source.faction];
 				const side = Math.sin(born * 40) > 0 ? 1 : -1;
-				const offset = new Vector3(side * .15, .072, -.22).multiplyScalar(source.length);
+				const offset = source.faction === 'union' && source.hull !== 'station' && source.hull !== 'transport'
+					? new Vector3(...pelagicEmitter(source.hull, side)).multiplyScalar(source.length / 10)
+					: new Vector3(side * .15, .072, -.22).multiplyScalar(source.length);
 				effects.push({ born, duration: .32, draw(progress) {
 					const rotation = new Euler(source.pitch, source.yaw, source.bank, 'YXZ');
 					const start = offset.clone().applyEuler(rotation).add(source.position);
