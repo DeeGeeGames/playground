@@ -1,9 +1,9 @@
 import { newCampaign, routeError, type Campaign, type Difficulty, type Planet, type Size } from './campaign';
-import { act, type Action, type Battle, type Hex, type Kind } from './combat';
+import { act, type Action, type Battle, type Hex, type Kind, type Shot, type Unit } from './combat';
 import { parseCampaign } from './save';
 
 export const kinds: Kind[] = ['frigate', 'cruiser', 'scout', 'titan'];
-export type Modal = 'menu' | 'help' | 'new' | 'log' | 'build' | 'deploy' | 'auto' | 'end' | 'result' | 'finish';
+export type Modal = 'title' | 'settings' | 'credits' | 'replace' | 'leave' | 'menu' | 'help' | 'new' | 'log' | 'build' | 'deploy' | 'auto' | 'end' | 'result' | 'finish';
 export type Mode = 'pointer' | 'pad' | 'keys' | 'touch';
 export interface Animation {
 	before: Battle;
@@ -14,6 +14,9 @@ export interface Animation {
 	aimTime: number;
 	fired: boolean;
 }
+
+// Duration in seconds. Firing and contact points are fractions of that duration.
+export const salvo = { duration: 0.87, first: 0.04, interval: 0.042, impact: 0.36 } as const;
 
 // Weapon time starts after a mech has turned to face its shot.
 export const weaponTime = function (a: Animation) {
@@ -28,20 +31,19 @@ const file = 'keelstar.v1';
 export const seed = function () {
 	return Math.floor(Math.random() * 4294967296);
 };
-const restore = function () {
-	try {
-		return parseCampaign(JSON.parse(localStorage.getItem(file) ?? 'null'));
-	} catch {
-		return null;
-	}
-};
+type StorageAccess = () => Pick<Storage, 'getItem' | 'setItem'>;
+type Slot = 'empty' | 'failed' | 'campaign' | 'temporary';
 
 export class Session {
-	c: Campaign = restore() ?? newCampaign(seed());
-	id = this.c.war?.to ?? this.c.planets.find(p => p.owner === 0)?.id ?? 0;
+	// Only used for the title artwork until a save loads or the player chooses Start.
+	c: Campaign = newCampaign(25);
+	slot: Slot = 'empty';
+	id = 0;
+	onTitle = true;
+	lastHit: { shot: Shot; attacker: Unit; target: Unit } | null = null;
 	from: number | null = null;
 	cargo: Kind[] = [];
-	modal: Modal | null = null;
+	modal: Modal | null = 'title';
 	mode: Mode = 'pointer';
 	focus = '';
 	size: Size = this.c.size;
@@ -97,18 +99,52 @@ export class Session {
 	get usingPad() {
 		return this.mode === 'pad' || this.mode === 'keys';
 	}
-	save() {
+	get hasCampaign() {
+		return this.slot === 'campaign' || this.slot === 'temporary';
+	}
+	// Never turn a read error into permission to write a new campaign.
+	readSlot() {
 		try {
-			localStorage.setItem(file, JSON.stringify(this.c));
-			localStorage.setItem(file + '.prefs', JSON.stringify([this.sound, this.music, this.fast]));
+			const raw = this.storage().getItem(file);
+			if (raw === null) {
+				this.slot = 'empty';
+				return;
+			}
+			const campaign = parseCampaign(JSON.parse(raw));
+			if (!campaign) {
+				this.slot = 'failed';
+				return;
+			}
+			this.c = campaign;
+			this.id = campaign.war?.to ?? campaign.lastStand?.world ?? campaign.planets.find(p => p.owner === 0)?.id ?? 0;
+			this.size = campaign.size;
+			this.difficulty = campaign.difficulty;
+			this.slot = 'campaign';
+		} catch {
+			this.slot = 'failed';
+		}
+	}
+	save() {
+		this.dirty = true;
+		if (this.slot !== 'campaign') return;
+		try {
+			this.storage().setItem(file, JSON.stringify(this.c));
+			this.saved = true;
 		} catch {
 			this.saved = false;
 		}
-		this.dirty = true;
 	}
-	constructor() {
+	savePreferences() {
 		try {
-			const values: unknown = JSON.parse(localStorage.getItem(file + '.prefs') ?? 'null');
+			this.storage().setItem(file + '.prefs', JSON.stringify([this.sound, this.music, this.fast]));
+		} catch {
+			this.notice('Settings will last until you leave');
+		}
+	}
+	constructor(private readonly storage: StorageAccess = () => localStorage) {
+		this.readSlot();
+		try {
+			const values: unknown = JSON.parse(this.storage().getItem(file + '.prefs') ?? 'null');
 			if (Array.isArray(values)) {
 				const [s, m, f]: unknown[] = values;
 				if (s === 0 || s === 1 || s === 2 || s === 3) this.sound = s;

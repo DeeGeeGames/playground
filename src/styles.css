@@ -27,6 +27,7 @@ a {
 	text-decoration: none;
 }
 a:focus-visible,
+.game-card > .action:focus,
 button:focus-visible {
 	outline-offset: 5px;
 	outline: 3px solid #dfd3ff;
@@ -80,6 +81,7 @@ h2 {
 .game-card {
 	flex-direction: column;
 	min-width: 0;
+	scroll-margin-block: 12px;
 	display: flex;
 }
 .game-art {
@@ -329,6 +331,7 @@ h2 {
 }
 .game-card > .action {
 	margin-top: 0;
+	scroll-margin-block: 12px;
 }
 .site-footer a:hover {
 	color: #dfd3fc;

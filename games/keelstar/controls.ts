@@ -1,4 +1,4 @@
-import { pan, plotting, zoom, type Point } from './chart';
+import { hitPlanet, pan, plotting, zoom, type Point } from './chart';
 import { cells } from './combat';
 import { grid } from './field';
 import type { Game } from './game';
@@ -160,7 +160,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 	};
 	document.addEventListener('pointerdown', e => {
-		sound.unlock();
+		sound.unlock(s);
 		mode(e.pointerType === 'touch' ? 'touch' : 'pointer');
 	});
 	root.addEventListener('click', e => {
@@ -197,13 +197,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 			if (h) game.cell(h);
 			return;
 		}
-		const world = plotting(s, game.box)
-			.filter(
-				a =>
-					gap(pt, a) < Math.max(26, a.r * 1.45) ||
-					(Math.abs(a.x - pt.x) < 44 && Math.abs(a.y + a.r * 1.31 + 16 - pt.y) < 17),
-			)
-			.sort((a, b) => gap(pt, a) - gap(pt, b))[0]?.p;
+		const world = hitPlanet(s, game.box, pt);
 		if (!world) return;
 		if (s.origin && !s.origin.links.includes(world.id)) {
 			if (s.origin === world) game.back();
@@ -241,11 +235,19 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 		if (key === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
 		e.preventDefault();
 		if (e.repeat && key < 12) return;
-		sound.unlock();
+		sound.unlock(s);
 		mode('keys');
 		input(key);
 	});
-	let held = -1,
+	const gamepads = function () {
+		try {
+			return navigator.getGamepads?.() ?? [];
+		} catch {
+			// An embedding page can block access through Permissions Policy.
+			return [];
+		}
+	};
+	let held = gamepads().some(p => p?.connected) ? -2 : -1,
 		repeat = 0,
 		suspended = false;
 	let device: number | undefined;
@@ -263,7 +265,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 	});
 	const poll = function (dt: number) {
 		if (suspended) return;
-		const pads = navigator.getGamepads?.() ?? [];
+		const pads = gamepads();
 		const pad = device === undefined ? pads.find(p => p?.connected) : pads[device];
 		if (!pad) {
 			if (device !== undefined && s.mode === 'pad') {
@@ -284,7 +286,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 		if (held === -2 && key !== -1) return;
 		device = pad.index;
 		if (key !== -1 && (key !== held || ((key >= 12 || key === 6 || key === 7) && (repeat -= dt) <= 0))) {
-			sound.unlock();
+			sound.unlock(s);
 			mode('pad');
 			input(key);
 			repeat = key !== held ? 0.32 : 0.145;
