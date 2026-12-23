@@ -1,8 +1,8 @@
 import { boulder, landscape, colors, glow, gold, planetArt, random, tau } from './art';
 import { clamp, type Box, type Point } from './chart';
-import { cells, distance, reachable, shot, stats, type Hex, type Unit } from './combat';
-import { drawUnit } from './sprites';
-import { weaponTime, type Session } from './state';
+import { cells, reachable, shot, stats, type Hex, type Shot, type Unit } from './combat';
+import { drawUnit, muzzleOffsets } from './sprites';
+import { salvo, weaponTime, type Session } from './state';
 
 export const same = function (a: Hex, b: Hex) {
 	return a.q === b.q && a.r === b.r;
@@ -52,39 +52,112 @@ const mix = function (a: number, b: number, k: number) {
 const towards = function (a: Point, b: Point, k: number) {
 	return { x: mix(a.x, b.x, k), y: mix(a.y, b.y, k) };
 };
+const turn = function (from: number, to: number, t: number) {
+	const delta = to - from;
+	return from + Math.atan2(Math.sin(delta), Math.cos(delta)) * t;
+};
+
+// Stack the meter under a single nameplate so forecasts cannot drift into the
+// row above. Even a destroyed unit keeps its final reading through the impact.
+const health = function (
+	ctx: CanvasRenderingContext2D,
+	pos: Point,
+	step: number,
+	color: string,
+	unit: Unit,
+	hit: Shot | null,
+	impact: boolean,
+	done: boolean,
+	firing: number | undefined,
+) {
+	const size = Math.round(clamp(step * 0.22, 13, 22));
+	const bar = Math.round(clamp(step * 0.04, 2, 4));
+	// Keep a downward volley clear of the firing unit's own HP.
+	const shift = firing !== undefined && Math.sin(firing) > 0.35 ? -Math.sign(Math.cos(firing)) * 0.2 : 0;
+	const width = Math.min(step * (hit ? 0.77 : shift ? 0.34 : 0.48), size * (hit ? 2.8 : 2.3));
+	const x = pos.x + shift * step - width / 2, y = pos.y + step * 0.47 - bar - size;
+	ctx.save();
+	ctx.fillStyle = '#080c20';
+	ctx.beginPath();
+	ctx.roundRect(x - 1, y - 1, width + 2, size + bar + 2, 3);
+	ctx.fill();
+	ctx.font = '700 ' + size + 'px Condensed, sans-serif';
+	ctx.textAlign = 'center';
+	ctx.textBaseline = 'middle';
+	const hpWidth = hit ? width * 0.42 : width;
+	ctx.fillStyle = '#ffffff';
+	ctx.fillText(String(unit.hp), x + hpWidth / 2, y + size * 0.46, hpWidth - 1);
+	if (hit) {
+		const damageWidth = width - hpWidth;
+		ctx.fillStyle = impact ? '#ff9179' : '#412821';
+		ctx.fillRect(x + hpWidth, y, damageWidth, size);
+		ctx.fillStyle = impact ? '#241522' : gold;
+		ctx.fillText('−' + hit.damage, x + hpWidth + damageWidth / 2, y + size * 0.46, damageWidth - 1);
+	}
+	const max = stats[unit.kind].hp;
+	ctx.fillStyle = '#323858';
+	ctx.fillRect(x, y + size, width, bar);
+	ctx.fillStyle = color;
+	ctx.fillRect(x, y + size, width * unit.hp / max, bar);
+	if (hit && !impact) {
+		const loss = Math.min(hit.damage, unit.hp);
+		ctx.fillStyle = gold;
+		ctx.fillRect(x + width * (unit.hp - loss) / max, y + size, width * loss / max, bar);
+	}
+	ctx.textBaseline = 'alphabetic';
+	ctx.lineJoin = 'round';
+	if (hit?.broadside) text(ctx, '✦', pos.x - step * 0.34, pos.y - step * 0.09, size, gold);
+	if (unit.guard) {
+		ctx.translate(pos.x + step * 0.34, pos.y - step * 0.16);
+		const r = Math.min(step * 0.11, size * 0.45);
+		ctx.beginPath();
+		ctx.moveTo(0, -r);
+		ctx.lineTo(0.85 * r, -0.72 * r);
+		ctx.quadraticCurveTo(r, 0.56 * r, 0, 1.16 * r);
+		ctx.quadraticCurveTo(-r, 0.56 * r, -0.85 * r, -0.72 * r);
+		ctx.closePath();
+		ctx.strokeStyle = '#080c20';
+		ctx.lineWidth = 3;
+		ctx.stroke();
+		ctx.fillStyle = color;
+		ctx.fill();
+		ctx.fillStyle = '#ffffff';
+		ctx.fillRect(-r * 0.48, -r * 0.17, r * 0.96, r * 0.34);
+	} else if (done) text(ctx, '✓', pos.x + step * 0.34, pos.y - step * 0.09, size, color);
+	ctx.restore();
+};
 
 const barrage = function (
 	ctx: CanvasRenderingContext2D,
-	from: Point,
+	guns: readonly Point[],
 	to: Point,
 	step: number,
 	k: number,
 	side: boolean,
 	killed: boolean,
 ) {
-	const angle = Math.atan2(to.y - from.y, to.x - from.x);
+	const trail = side ? 0.16 : 0.35;
 	for (let i = 0; i < (side ? 5 : 2); i++) {
-		const progress = (k - 0.04 - i * 0.042) / 0.32;
-		if (progress < 0 || progress > 1.35) continue;
-		const offset = (i - (side ? 2 : 0.5)) * step * 0.13;
-		const edge = step * (side ? 0.24 : 0.32);
-		const muzzle = {
-			x: from.x + Math.cos(angle) * edge + Math.sin(angle) * offset,
-			y: from.y + Math.sin(angle) * edge - Math.cos(angle) * offset,
-		};
+		const progress = (k - salvo.first - i * salvo.interval) / (salvo.impact - salvo.first);
+		const muzzle = guns[i % guns.length];
+		if (!muzzle || progress < 0 || progress > 1 + trail) continue;
 		const head = towards(muzzle, to, Math.min(1, progress));
-		const tail = towards(muzzle, to, Math.max(0.03, progress - 0.35));
-		if (progress < 0.6) glow(ctx, muzzle.x, muzzle.y, step * (0.21 - 0.3 * progress), '#ffad46');
+		const tail = towards(muzzle, to, Math.max(0, progress - trail));
+		if (progress < 0.45) {
+			const radius = step * (0.16 - 0.3 * progress);
+			glow(ctx, muzzle.x, muzzle.y, radius, '#ffad46');
+			glow(ctx, muzzle.x, muzzle.y, radius * 0.56, '#fffed4');
+		}
 		ctx.strokeStyle = '#ff693d';
-		ctx.lineWidth = step * 0.065;
+		ctx.lineWidth = step * (side ? 0.052 : 0.065);
 		path(ctx, tail, head);
 		ctx.strokeStyle = '#fffac8';
 		ctx.lineWidth = step * 0.027;
 		path(ctx, tail, head);
 	}
-	if (k < 0.36) return;
+	if (k < salvo.impact) return;
 	const rand = random(837);
-	const t = (k - 0.36) / 0.64,
+	const t = (k - salvo.impact) / (1 - salvo.impact),
 		radius = step * (killed ? 1.16 : 0.65);
 	ctx.save();
 	ctx.globalAlpha = 1 - t * t;
@@ -115,6 +188,8 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 	const actor = a && a.type !== 'end' ? move?.before.units[a.id] : null;
 	const target = a?.type === 'fire' ? move?.before.units[a.target] : null;
 	const victim = target ? b.units[target.id] : null;
+	const attack = move && actor && target ? shot(move.before, actor, target) : null;
+	const aim = actor && target ? Math.atan2(at(target).y - at(actor).y, at(target).x - at(actor).x) : 0;
 	const current = s.ready ? s.unit : null;
 	const predicted = current ? preview.units[current.id] : null;
 	const enemy = colors[s.side === 0 ? s.planet.owner : s.c.active];
@@ -146,7 +221,7 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 		const active = predicted && same(h, predicted);
 		const avail = reach.some(v => same(v, h));
 		const u = b.units.find(v => v.hp > 0 && same(v, h));
-		const hit = u && predicted ? shot(preview, predicted, u) : null;
+		const hit = target && same(target, h) ? attack : u && predicted ? shot(preview, predicted, u) : null;
 		const cursor = s.ready && s.usingPad && !s.focus && same(s.cursor, h);
 		if (ground) {
 			hex(ctx, x, y + step * 0.08, r);
@@ -169,7 +244,7 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 						yy = y + r * (rand() * 0.54 - 0.08);
 					boulder(ctx, xx, yy, r * (0.47 + rand() * 0.35));
 				}
-				text(ctx, '◆', x - r * 0.56, y + r * 0.54, clamp(r * 0.36, 10, 20), gold);
+				text(ctx, '◆', x - r * 0.56, y - r * 0.19, clamp(r * 0.36, 10, 20), gold);
 			}
 		}
 		ctx.fillStyle = active ? '#36e6cf55' : hit ? '#ff512a5e' : avail ? '#17b0d238' : '#07092327';
@@ -217,96 +292,93 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 			}
 		}
 	}
-	for (const unit of b.units) {
+	const width = step * (ground ? 0.69 : 0.76);
+	const lift = step * (ground ? 0.095 : 0.065);
+	let guns: Point[] = [];
+	// A maneuver may cross occupied hexes. Keep its silhouette above the formation.
+	const moving = a?.type === 'move' ? b.units[a.id] : undefined;
+	const formation = moving ? [...b.units.filter(unit => unit !== moving), moving] : b.units;
+	for (const unit of formation) {
 		if (!unit.hp && !(unit === victim && fireTime < 0.46)) continue;
 		const u = unit === current && predicted ? predicted : unit;
 		const color = ink(u);
 		let pos = at(u),
 			angle = (u.facing * tau) / 6,
-			walk = 0;
+			walk = 0,
+			kick = 0;
 		if (actor?.id === u.id) {
 			const t = Math.min(1, k * 1.28);
 			const ease = t * t * (3 - 2 * t);
 			pos = towards(at(actor), pos, ease);
-			const diff = ((((u.facing - actor.facing + 9) % 6) - 3) * tau) / 6;
-			angle =
-				(actor.facing * tau) / 6 +
-				diff * (move?.aimTime ? Math.min(1, move.elapsed / move.aimTime) : clamp(k * 3, 0, 1));
-			if (a?.type === 'move') walk = Math.sin(Math.PI * t);
-			if (target)
-				pos = towards(
-					pos,
-					at(target),
-					(-Math.sin(clamp(fireTime * 2, 0, 1) * Math.PI) * 0.11) / distance(actor, target),
-				);
+			const start = (actor.facing * tau) / 6;
+			if (a?.type === 'move') {
+				walk = Math.sin(Math.PI * t);
+				pos.y -= step * 0.21 * walk;
+			}
+			if (target && attack && move) {
+				const recoil = clamp((fireTime - salvo.first) / 0.48, 0, 1);
+				const force = Math.min(1, recoil * 5) * (1 - recoil) ** 2 * 1.56;
+				if (ground) {
+					// Sight the exact line, then settle back on the rules' six-way facing.
+					angle = fireTime < 0 ? turn(start, aim, move.elapsed / move.aimTime)
+						: turn(aim, angle, clamp((fireTime - 0.62) / 0.32, 0, 1));
+					kick = Math.round(3 * force);
+				} else {
+					pos.x -= step * 0.085 * force * Math.cos(aim);
+					pos.y -= step * 0.085 * force * Math.sin(aim);
+				}
+				guns = muzzleOffsets(u.kind, width, angle, kick, aim, attack.broadside)
+					.map(p => ({ x: pos.x + p.x, y: pos.y - lift + p.y }));
+			} else angle = turn(start, angle, clamp(k * 3, 0, 1));
 		}
-		if (unit === victim && fireTime > 0.36) pos.x += Math.sin(k * 80) * 4 * (1 - k);
+		if (unit === victim && fireTime > salvo.impact) pos.x += Math.sin(k * 80) * 4 * (1 - k);
 		const { x, y } = pos;
 		const active = u === predicted;
 		if (active && unit !== u) {
 			const prev = at(unit);
 			ctx.globalAlpha = 0.38;
-			drawUnit(ctx, unit.kind, color, prev.x, prev.y, step * 0.8, (unit.facing * tau) / 6, s.time);
+			drawUnit(ctx, unit.kind, color, prev.x, prev.y - lift, width, (unit.facing * tau) / 6, s.time);
 			ctx.globalAlpha = 1;
 		}
+		ctx.globalAlpha = u.done && !u.guard && u.side === b.turn && u.id !== actor?.id ? 0.63 : 1;
+		drawUnit(ctx, u.kind, color, x, y - lift, width, angle, s.time, walk, kick);
+		ctx.globalAlpha = 1;
+		// On the lower diagonals the heading arrow sits beside the HP plate.
+		const dy = Math.sin(angle);
 		ctx.save();
-		ctx.translate(x, y);
+		ctx.translate(
+			x + Math.cos(angle) * (0.37 + Math.max(0, dy) * 0.32) * step,
+			y + (dy * (dy > 0 ? 0.1 : 0.28) - 0.04) * step,
+		);
 		ctx.rotate(angle);
 		ctx.fillStyle = active ? gold : color;
 		ctx.beginPath();
-		ctx.moveTo(0.52 * step, 0);
-		ctx.lineTo(0.38 * step, -step * 0.085);
-		ctx.lineTo(0.38 * step, step * 0.085);
+		ctx.moveTo(0.09 * step, 0);
+		ctx.lineTo(-0.08 * step, -step * 0.075);
+		ctx.lineTo(-0.04 * step, 0);
+		ctx.lineTo(-0.08 * step, step * 0.075);
+		ctx.closePath();
+		ctx.strokeStyle = '#080c20';
+		ctx.lineWidth = 1.8;
+		ctx.lineJoin = 'round';
+		ctx.stroke();
 		ctx.fill();
 		ctx.restore();
-		ctx.globalAlpha = u.done && !u.guard && u.side === b.turn ? 0.63 : 1;
-		drawUnit(
-			ctx,
-			u.kind,
-			color,
-			x,
-			y - (ground ? step * 0.045 : 0),
-			step * (ground ? 0.72 : 0.79),
-			angle,
-			s.time,
-			walk,
-		);
-		ctx.globalAlpha = 1;
-		const hp = unit === victim && target && fireTime < 0.36 ? target.hp : u.hp;
-		const width = step * 0.64,
-			sy = y + step * 0.38;
-		ctx.fillStyle = '#080921';
-		ctx.fillRect(x - width * 0.5 - 2, sy - 2, width + 4, 8);
-		ctx.fillStyle = color;
-		ctx.fillRect(x - width * 0.5, sy, (width * hp) / stats[u.kind].hp, 4);
-		const hit = predicted ? shot(preview, predicted, u) : null;
-		const info = hit
-			? (hit.broadside ? '✦ ' : '') + '−' + hit.damage
-			: u.guard
-				? '◆'
-				: u.done && b.turn === u.side
-					? '✓'
-					: '';
-		text(ctx, String(hp), x + width * 0.64, sy + 4, clamp(step * 0.18, 11, 17), '#ffffff');
-		if (info) text(ctx, info, x, y - step * 0.31, clamp(step * 0.23, 14, 21), hit ? gold : color);
 	}
-	if (target && actor && victim && move) {
-		const hit = shot(move.before, actor, target);
-		barrage(ctx, at(actor), at(target), step, fireTime, !!hit?.broadside, !victim.hp);
+	if (target && victim && attack) {
 		const { x, y } = at(target);
-		if (hit && fireTime > 0.36) {
-			const label = (hit.broadside ? 'BROADSIDE ' : '') + '−' + hit.damage;
-			const size = clamp(step * 0.26, 14, 28);
-			ctx.font = '700 ' + size + 'px Condensed, sans-serif';
-			const padding = ctx.measureText(label).width / 2 + 5;
-			text(
-				ctx,
-				label,
-				clamp(x, box.x + padding, box.x + box.w - padding),
-				Math.max(box.y + size + 4, y - step * fireTime * 0.8),
-				size,
-				gold,
-			);
-		}
+		barrage(ctx, guns, { x, y: y - lift }, step, fireTime, attack.broadside, !victim.hp);
+	}
+	// Readouts stay pinned to their hex through shake, recoil and explosions.
+	for (const unit of b.units) {
+		if (!unit.hp && unit !== victim) continue;
+		if (a?.type === 'move' && a.id === unit.id && k < 0.78) continue;
+		const before = unit === victim && target && fireTime < salvo.impact;
+		const u = before ? target : unit === current && predicted ? predicted : unit;
+		const recent = !move && !s.plan && u.side === s.side && u.id === s.lastHit?.target.id ? s.lastHit.shot : null;
+		const received = unit === victim && !before ? attack : recent;
+		const hit = received ?? (predicted ? shot(preview, predicted, u) : null);
+		const done = u.done && u.side === b.turn && u.id !== actor?.id;
+		health(ctx, at(u), step, ink(u), u, hit, !!received, done, attack && u.id === actor?.id ? aim : undefined);
 	}
 };

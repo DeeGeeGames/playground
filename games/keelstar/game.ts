@@ -1,33 +1,34 @@
 import { Sound } from './audio';
 import { buy, deploy, endTurn, faction, newCampaign, settleBattle, stepCPU } from './campaign';
-import { center, plotting, zoom, type Box } from './chart';
+import { center, plotting, revealSelection, zoom, type Box } from './chart';
 import { act, aiAction, autoBattle, reachable, shot, stats, type Action, type Hex, type Unit } from './combat';
 import { same } from './field';
-import { kinds, seed, Session, weaponTime, type Modal } from './state';
+import { kinds, salvo, seed, Session, weaponTime, type Modal } from './state';
 
 const cycle = function (ids: number[], id: number, step: number) {
 	return ids[(ids.indexOf(id) + ids.length + step) % ids.length] ?? id;
 };
 
 export class Game {
-	s = new Session();
+	private readonly parents: { modal: Modal; focus: string }[] = [];
 	sound = new Sound();
 	box: Box = { x: 0, y: 0, w: 1, h: 1 };
-	constructor() {
-		this.resume();
-	}
-	private resume() {
+	constructor(readonly s = new Session()) {}
+
+	private resume(checkpoint = true) {
 		const s = this.s;
+		s.onTitle = false;
+		s.lastHit = null;
+		this.open(null);
 		s.plan = null;
 		s.from = null;
 		s.anim = null;
-		s.focus = '';
-		s.toast = '';
-		s.modal = null;
 		s.delay = 0.4;
 		if (s.c.winner !== null) {
+			s.id = s.c.lastStand?.world ?? s.c.finalWorld ?? s.id;
+			s.camera = { x: 0, y: 0, zoom: 1 };
 			this.open('finish');
-			this.sound.play(s.c.winner === 0 ? 'win' : 'loss');
+			this.sound.play(s.c.winner === 0 ? 'victory' : 'defeat');
 		} else if (s.war) {
 			s.id = s.war.to;
 			if (s.war.battle.winner !== null) this.result();
@@ -36,9 +37,18 @@ export class Game {
 				if (s.side === 1) s.notice('Incoming attack · Defend ' + s.planet.name, 1.5);
 			}
 		}
-		s.save();
+		if (checkpoint) s.save();
 	}
 	open(modal: Modal | null, focus = '') {
+		this.parents.length = 0;
+		this.show(modal, focus);
+	}
+	private enter(modal: Modal, focus = '') {
+		const s = this.s;
+		if (s.modal) this.parents.push({ modal: s.modal, focus: s.focus });
+		this.show(modal, focus);
+	}
+	private show(modal: Modal | null, focus: string) {
 		const s = this.s;
 		s.modal = modal;
 		s.toast = '';
@@ -47,10 +57,10 @@ export class Game {
 	}
 	back() {
 		const s = this.s;
-		if (s.modal === 'result' || s.modal === 'finish') return;
+		if (s.modal === 'result' || s.modal === 'finish' || s.modal === 'title') return;
 		if (s.modal) {
-			this.open(s.c.winner !== null ? 'finish' : null);
-			return;
+			const parent = this.parents.pop();
+			return this.show(parent?.modal ?? null, parent?.focus ?? '');
 		}
 		s.focus = '';
 		if (s.plan) s.plan = null;
@@ -66,6 +76,7 @@ export class Game {
 		const p = plotting(s, this.box)[s.id];
 		const { x, y, w, h } = this.box;
 		if (p && (p.x < x + p.r || p.y < y + p.r || p.x > x + w - p.r || p.y > y + h - p.r - 30)) center(s, this.box);
+		revealSelection(s, this.box);
 	}
 	private selectUnit(prefer?: Unit) {
 		const s = this.s;
@@ -139,7 +150,10 @@ export class Game {
 		const before = war.battle;
 		war.battle = act(before, action);
 		if (before === war.battle) return;
-		s.toast = '';
+		if (before.turn === s.side) {
+			if (action.type !== 'end') s.lastHit = null;
+			s.toast = '';
+		} else if (action.type === 'fire') s.toast = '';
 		s.plan = null;
 		s.focus = '';
 		s.save();
@@ -155,7 +169,7 @@ export class Game {
 			before,
 			action,
 			elapsed: 0,
-			duration: fire ? 0.87 + aimTime : action.type === 'guard' ? 0.22 : 0.55,
+			duration: fire ? salvo.duration + aimTime : action.type === 'guard' ? 0.22 : 0.55,
 			impact: false,
 			aimTime,
 			fired: false,
@@ -163,6 +177,7 @@ export class Game {
 		if (!fire)
 			this.sound.play(
 				action.type === 'guard' ? 'guard' : action.type === 'move' && before.theater === 'ground' ? 'step' : 'move',
+				s.fast ? 2 : 1,
 			);
 	}
 	private result() {
@@ -191,9 +206,31 @@ export class Game {
 			u = s.unit;
 		this.sound.play('tap');
 		s.dirty = true;
-		if (id === 'menu' || id === 'log' || id === 'help') return this.open(id);
+		if (id === 'title') {
+			s.onTitle = true;
+			return this.open('title');
+		}
+		if (id === 'retry') {
+			s.readSlot();
+			this.open('title');
+			if (s.slot === 'failed') s.notice('Still unable to load. Your save is untouched.');
+			return;
+		}
+		if (id === 'continue' && s.hasCampaign) return this.resume(false);
+		if (id === 'save') {
+			s.save();
+			s.notice(s.saved ? 'Campaign saved' : 'Save failed. Keep this tab open.');
+			return;
+		}
+		if (id === 'settings') return this.enter('settings', 'music');
+		if (id === 'menu' || id === 'log' || id === 'help' || id === 'credits')
+			return this.enter(id);
 		if (id === 'resume' || id === 'cancel' || id === 'close') return this.back();
-		if (id === 'new') return this.open('new');
+		if (id === 'new') {
+			s.size = c.size;
+			s.difficulty = c.difficulty;
+			return this.enter('new', 'size' + s.size);
+		}
 		if (id === 'cadet' || id === 'captain' || id === 'admiral') {
 			s.difficulty = id;
 			return;
@@ -202,7 +239,10 @@ export class Game {
 			s.size = id === 'size9' ? 9 : id === 'size12' ? 12 : 15;
 			return;
 		}
-		if (id === 'start') {
+		if (id === 'start' && s.slot !== 'empty') return this.enter('replace', 'cancel');
+		if (id === 'start' || id === 'replace' || id === 'temporary') {
+			s.slot = id === 'temporary' ? 'temporary' : 'campaign';
+			s.saved = s.slot === 'campaign';
 			s.c = newCampaign(seed(), s.size, s.difficulty);
 			s.id = 0;
 			s.camera = { x: 0, y: 0, zoom: 1 };
@@ -210,7 +250,8 @@ export class Game {
 			this.sound.play('launch');
 			return;
 		}
-		if (id === 'exit') {
+		if (id === 'exit' && !s.saved) return this.enter('leave', 'cancel');
+		if (id === 'exit' || id === 'leave') {
 			window.location.href = '../../';
 			return;
 		}
@@ -223,7 +264,7 @@ export class Game {
 		if (id === 'music' || id === 'sound' || id === 'fast') {
 			if (id === 'fast') s.fast = !s.fast;
 			else s[id] = (s[id] + 1) % 4;
-			s.save();
+			s.savePreferences();
 			return;
 		}
 		if (id === 'plus' || id === 'minus') return zoom(s, this.box, id === 'plus' ? 1.23 : 1 / 1.23);
@@ -240,8 +281,9 @@ export class Game {
 		if (id === 'settle') {
 			settleBattle(c);
 			this.resume();
+			if (c.winner !== null) return;
 			if (!c.war) {
-				this.showSelected();
+				if (c.captures?.length && c.active !== 0 && s.planet.owner !== 0) this.sound.play('capture');
 				if (!s.modal) s.notice(c.log[0] ?? '');
 			} else this.sound.play('launch');
 			return;
@@ -249,6 +291,7 @@ export class Game {
 		if (id === 'auto' && s.war && s.war.battle.winner === null) return this.open('auto');
 		if (id === 'resolve' && s.war) {
 			s.anim = null;
+			s.lastHit = null;
 			s.war.battle = autoBattle(s.war.battle);
 			this.result();
 			s.save();
@@ -285,6 +328,7 @@ export class Game {
 		if (id === 'send' && s.origin) {
 			if (!deploy(c, s.origin.id, s.id, s.cargo)) return;
 			this.resume();
+			if (c.winner !== null) return;
 			if (!s.modal && !s.battle) s.notice(c.log[0] ?? '');
 			this.sound.play('launch');
 			return;
@@ -309,8 +353,10 @@ export class Game {
 		const s = this.s,
 			c = s.c;
 		if (s.toast && (s.toastTime -= delta) <= 0) s.notice('');
+		if (s.onTitle || s.modal === 'finish') s.time += delta;
 		if (s.modal) return;
-		const dt = delta * (s.fast ? 2 : 1);
+		const speed = s.fast && s.battle ? 2 : 1;
+		const dt = delta * speed;
 		s.time += delta;
 		if (s.anim) {
 			const a = s.anim;
@@ -319,12 +365,22 @@ export class Game {
 				a.fired = true;
 				const attacker = a.before.units[a.action.id],
 					target = a.before.units[a.action.target];
-				this.sound.play(attacker && target && shot(a.before, attacker, target)?.broadside ? 'broadside' : 'fire');
+				this.sound.play(
+					attacker && target && shot(a.before, attacker, target)?.broadside ? 'broadside' : 'fire',
+					speed,
+					weaponTime(a),
+				);
 			}
-			if (!a.impact && weaponTime(a) >= 0.36 && a.action.type === 'fire') {
+			if (!a.impact && weaponTime(a) >= salvo.impact && a.action.type === 'fire') {
 				a.impact = true;
 				s.dirty = true;
-				this.sound.play(s.battle?.units[a.action.target]?.hp ? 'hit' : 'kill');
+				const attacker = a.before.units[a.action.id];
+				const target = a.before.units[a.action.target];
+				if (attacker && target) {
+					const hit = shot(a.before, attacker, target);
+					if (hit) s.lastHit = { shot: hit, attacker, target };
+				}
+				this.sound.play(s.battle?.units[a.action.target]?.hp ? 'hit' : 'kill', speed);
 			}
 			if (a.elapsed < a.duration) return;
 			s.anim = null;
@@ -347,10 +403,12 @@ export class Game {
 		if (c.active === 0 || c.winner !== null) return;
 		const eliminated = !c.planets.some(p => p.owner === 0);
 		const last = c.log[0];
+		const count = c.captures?.length;
 		for (let i = 0; i < (eliminated ? 16 : 1) && c.winner === null; i++) stepCPU(c);
 		if (c.war || c.winner !== null) return this.resume();
+		if (!eliminated && c.captures?.length !== count) this.sound.play('capture');
 		if (s.ready) {
-			s.notice('Turn ' + c.round + ' · Your command', 1.4);
+			s.notice(c.captures?.length ? '' : 'Turn ' + c.round + ' · Your command', 1.4);
 			this.sound.play('turn');
 		} else if (eliminated) s.notice('Fleet lost · Resolving the war');
 		else s.notice(last !== c.log[0] ? (c.log[0] ?? '') : faction[c.active] + ' is moving');
