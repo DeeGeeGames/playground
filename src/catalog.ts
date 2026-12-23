@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Meridian Fall',
+		thumbnail: './games/meridian-fall/cover.webp',
+		thumbnailAlt: 'A Pelagic Union cruiser leads its wing past the rings of Ilex.',
+		href: './games/meridian-fall/',
+		description: 'Take the helm of three rival fleets in a nine-mission campaign. Break shield arcs, disable engines and command your squadron in 3D battles.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: '3D space combat',
+		status: 'Full game',
+	},
+	{
 		title: 'Keelstar',
 		thumbnail: './games/keelstar/cover.webp',
 		thumbnailAlt: 'A teal broadside cruiser leads two frigates past a ringed world into a volley of fire.',
