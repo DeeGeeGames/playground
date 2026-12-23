@@ -40,7 +40,7 @@ by ECSpresso inside that game's world.
 
 ## Available setup
 
-- Bun, strict TypeScript, ESLint, tests, development and production servers.
+- Bun, strict TypeScript, tests, development and production servers.
 - ECSpresso **0.29.0**, including its input, assets, screens, scripting,
   spatial, physics, collision, health, and rendering plugins.
 - PixiJS **8.23.0** for 2D rendering and Three.js **r187** for 3D rendering.
@@ -68,13 +68,11 @@ browser Back; uncached navigation and hot reload dispose it.
 
 ## Validate
 
-Install Node.js **24 LTS** for the validation tools. Typechecking uses native
-TypeScript **7.1.2** via `typescript-checker`. The `typescript` package stays
-at **6.0.3** for the compiler API required by typescript-eslint. Tests run
-under Bun. Running ECSpresso itself under Node.js requires Node.js 26+.
+Typechecking uses TypeScript **7.1.2**. Tests run under Bun.
+Running ECSpresso itself under Node.js requires Node.js 26+.
 
 ```sh
-bun run check       # lint, tests, typecheck, production build
+bun run check       # tests, typecheck, production build
 bun run preview     # serve dist/ after building
 bun test games/power-up/tests
 ```
@@ -90,7 +88,7 @@ fullscreen control, and simulation tests. Its snapshot provenance is in
 ## Publishing
 
 GitHub Actions deploys `dist/` to GitHub Pages on pushes to `master`, after
-`bun run check`. Pull requests require tests, typechecking, build, and lint
+`bun run check`. Pull requests require tests, typechecking, and build
 checks. `CNAME` records the custom hostname and is included in the artifact.
 
 GitHub Pages uses Actions publishing with custom domain

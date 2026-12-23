@@ -11,9 +11,8 @@
 		"build": "bun run scripts/build.ts",
 		"preview": "bun run scripts/preview.ts",
 		"test": "bun test",
-		"typecheck": "node ./node_modules/typescript-checker/bin/tsc --noEmit",
-		"lint": "eslint .",
-		"check": "bun run test && bun run typecheck && bun run lint && bun run build"
+		"typecheck": "tsc --noEmit",
+		"check": "bun run test && bun run typecheck && bun run build"
 	},
 	"dependencies": {
 		"ecspresso": "0.29.0",
@@ -24,13 +23,9 @@
 		"three": "0.187.0"
 	},
 	"devDependencies": {
-		"@eslint/js": "^10.0.1",
 		"@types/bun": "1.4.5",
 		"@types/howler": "2.2.13",
 		"@types/three": "0.187.0",
-		"eslint": "^10.17.0",
-		"typescript": "6.0.3",
-		"typescript-checker": "npm:typescript@7.1.2",
-		"typescript-eslint": "^8.77.0"
+		"typescript": "7.1.2"
 	}
 }
