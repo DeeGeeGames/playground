@@ -292,3 +292,4 @@ kbd.pad{border:1px solid currentColor;border-radius:50%;font-size:1.04rem;min-wi
 	.story .storytext,.song .storytext{margin:.15em auto}
 	.story .eyebrow,.song .eyebrow{font-size:.8rem}
 }
+.riposte{position:absolute;top:calc(100% + .52em);padding:.22em .74em;background:#231b15e6;color:#ffe19f;border-left:.18em solid;font-size:1.08em}

@@ -3,7 +3,7 @@ import { prey, wolf, type Creature, type Pose } from './animals';
 import { preyType, progress, type Body, type Game } from './game';
 import { height, landscape } from './landscape';
 import { coat, echoes, packs, type Identity } from './lore';
-import { rockMaterial, surfaceMap, type SurfaceMap } from './materials';
+import { markerMaterial, rockMaterial, surfaceMap, type SurfaceMap } from './materials';
 import { motherCalls } from './song';
 import { trailSigns } from './signs';
 import { skyDome } from './sky';
@@ -23,25 +23,15 @@ const decorations = function(texture: SurfaceMap) {
 	stone.computeVertexNormals();
 	const diamond = new T.OctahedronGeometry(1);
 	const ring = new T.TorusGeometry(0.59, 0.039, 4, 4);
-	const granite = rockMaterial(texture);
-	const charcoal = rockMaterial(texture);
+	const focus = new T.Vector3();
+	const granite = rockMaterial(texture, focus);
+	const charcoal = rockMaterial(texture, focus);
 	granite.vertexColors = charcoal.vertexColors = false;
 	granite.color.setHex(0x847772);
 	charcoal.color.setHex(0x40393e);
-	const gold = new T.MeshBasicMaterial({ color: 0xffdf8d });
-	const red = new T.MeshBasicMaterial({ color: 0xff5b38 });
-	const blue = new T.MeshBasicMaterial({ color: 0x73ffff });
-	for (const surface of [granite, charcoal, gold, red, blue]) {
-		const base = surface.onBeforeCompile;
-		surface.onBeforeCompile = function(shader, renderer) {
-			base.call(surface, shader, renderer);
-			shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
-				#include <clipping_planes_fragment>
-				float dither = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00583))));
-				if (smoothstep(1., 2.65, gl_FragCoord.z / gl_FragCoord.w) <= dither) discard;
-			`);
-		};
-	}
+	const gold = markerMaterial(0xffdf8d, focus);
+	const red = markerMaterial(0xff5b38, focus);
+	const blue = markerMaterial(0x73ffff, focus);
 	const rock = function(parent: T.Group, x: number, y: number, z: number, size: number, scaleY: number, dark = false) {
 		const mesh = new T.Mesh(stone, dark ? charcoal : granite);
 		mesh.scale.set(size, scaleY, size * 0.92);
@@ -73,6 +63,7 @@ const decorations = function(texture: SurfaceMap) {
 	rock(den, 0, 0.1, 1.2, 2.15, 1.98, true);
 	root.add(den);
 	const update = function(game: Game, point: Point, t: number, menu: boolean) {
+		focus.set(point.x, height(point.x, point.z) + .8, point.z);
 		den.visible = !menu && distance(point, home) < 80;
 		markers.forEach(function({ group, frame, gem, p, memory }, i) {
 			group.visible = !menu && distance(point, p) < 72 && (!memory || !game.s.memories.includes(i - packs.length));
@@ -160,9 +151,11 @@ const placeAnimal = function(creature: Creature, p: Point, yaw: number, pose: Po
 	root.rotation.set(-Math.atan2(height(front.x, front.z) - height(rear.x, rear.z), 1.2), yaw, 0, 'YXZ');
 	creature.pose(pose);
 };
-export type Vision = 'mother' | 'pack' | 'gorge' | 'fen' | 'stag' | 'answer' | 'river';
+export type Vision = 'mother' | 'pack' | 'share' | 'gorge' | 'fen' | 'stag' | 'answer' | 'river';
 export const createScene = function(canvas: HTMLCanvasElement) {
-	const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+	// A multisampled canvas can drop entire terrain draws on desktop WebGL.
+	// Supersample high detail within the existing resolution budget instead.
+	const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = T.PCFShadowMap;
 	const scene = new T.Scene();
@@ -224,7 +217,8 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		if (vision !== previous) shot = 0;
 		previous = vision;
 		shot += dt;
-		const family = ending || vision === 'pack';
+		const sharing = vision === 'share';
+		const family = ending || vision === 'pack' || sharing;
 		const memory = vision === 'mother';
 		const p = menu ? lookout : family ? home : memory ? { x: arch.x + 12, z: 1 } :
 			vision === 'gorge' || vision === 'stag' ? game.stag : vision === 'fen' ? fen :
@@ -232,10 +226,11 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		const y = height(p.x, p.z);
 		const aspect = innerWidth / innerHeight;
 		const slim = aspect <= 1;
-		const size = [innerWidth, innerHeight, menu, ending, vision, settings.quality].join();
+		const size = [innerWidth, innerHeight, devicePixelRatio, menu, ending, vision, settings.quality].join();
 		if (size !== last) {
 			last = size;
-			renderer.setPixelRatio(Math.min(devicePixelRatio, settings.quality ? 1.6 : 1, (settings.quality ? 1920 : 1080) / Math.max(innerWidth, innerHeight)));
+			const ratio = settings.quality ? clamp(devicePixelRatio, 1.25, 1.6) : Math.min(1, devicePixelRatio);
+			renderer.setPixelRatio(Math.min(ratio, (settings.quality ? 1920 : 1080) / Math.max(innerWidth, innerHeight)));
 			renderer.setSize(innerWidth, innerHeight, false);
 			renderer.shadowMap.enabled = settings.quality;
 			cam.clearViewOffset();
@@ -267,7 +262,10 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			placeAnimal(mother, p, .75, pose);
 		} else if (avatar.root.visible) {
 			if (vision) pose.howl = vision === 'answer' || vision === 'river' ? clamp(shot / 2.65, 0, 1) : 0;
-			placeAnimal(avatar, p, family ? -2.93 : menu ? -0.83 + camera.spin : vision === 'river' ? -2.32 : vision ? .87 : hero.yaw, pose);
+			if (sharing) {
+				pose.rest = .7 * Math.sin(Math.PI * clamp(shot / 3, 0, 1));
+				placeAnimal(avatar, { x: .8, z: home.z }, -1.98, pose);
+			} else placeAnimal(avatar, p, family ? -2.93 : menu ? -0.83 + camera.spin : vision === 'river' ? -2.32 : vision ? .87 : hero.yaw, pose);
 		}
 		for (const [a, model] of cast) {
 			if (menu || distance(p, a) > 50 || a !== game.stag && !game.wildlife.includes(a) && !game.enemies.includes(a) && !game.family.includes(a)) {
@@ -278,6 +276,7 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 		}
 		if (!menu) {
 			for (const a of game.trial ? game.enemies : [game.stag, ...game.family, ...game.wildlife, ...game.enemies]) {
+				if (sharing && a.kind !== 'pup') continue;
 				if (family && !game.family.includes(a) || !family && vision && (memory || a !== game.stag)) continue;
 				if (distance(a, p) > 42 || (preyType(a.kind) && a.hp <= 0 && a.respawn <= 14)) continue;
 				let model = cast.get(a);
@@ -287,7 +286,10 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 					scene.add(model.root);
 				}
 				model.root.visible = true;
-				if (family) {
+				if (sharing) {
+					const rest = .85 * Math.sin(Math.PI * clamp(shot / 1.8, 0, 1));
+					placeAnimal(model, { x: -1.12, z: home.z - .52 }, 1.62, { ...pose, rest });
+				} else if (family) {
 					const shift = a.kind === 'elder' ? -2.34 : a.kind === 'pup' ? -1.1 : 1.83;
 					const rest = { ...pose, time: time + shift, howl: vision ? 0 : (time + shift * 0.24) % 12 < 3 ? (time + shift * 0.24) % 12 / 3 : 0 };
 					placeAnimal(model, { x: shift, z: home.z + (a.kind === 'pup' ? -0.9 : 1) }, Math.PI + shift * 0.28, rest);
@@ -331,6 +333,11 @@ export const createScene = function(canvas: HTMLCanvasElement) {
 			const sign = vision === 'fen' ? -1 : 1;
 			cam.position.set(p.x + d * sign, y + (wide ? 5.2 - drift * 2.3 : stag ? 1.42 : 1.02), p.z + (drift - .39) * d * .37);
 			cam.lookAt(p.x - (wide ? sign * 9 : 0), y + (wide ? slim ? 3 : 5 : stag ? 1.6 : 1.1), p.z);
+		} else if (sharing) {
+			cam.fov = 38;
+			const d = Math.max(4.5, (slim ? 6.8 : 12.4) / aspect);
+			cam.position.set(-.28, y + 1.08, home.z - d - .4 * Math.exp(-shot * .75));
+			cam.lookAt(.03, y + .79, home.z);
 		} else if (family) {
 			cam.fov = 37;
 			// Keep Rowan and Fern inside the pan on either side of the text breakpoint.

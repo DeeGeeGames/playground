@@ -101,7 +101,9 @@ export const parseJourney = function(data: unknown): Journey | undefined {
 export const load = function() {
 	const config = { ...settings };
 	try {
-		const raw: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+		const entry = localStorage.getItem(key);
+		if (entry === null) return { settings: config, journey: undefined, unreadable: false };
+		const raw: unknown = JSON.parse(entry);
 		if (record(raw)) {
 			const prefs = raw['settings'];
 			if (record(prefs)) {
@@ -114,10 +116,11 @@ export const load = function() {
 					if (typeof b === 'boolean') config[k] = b;
 				}
 			}
-			return { settings: config, journey: parseJourney(raw['journey']) };
+			const journey = parseJourney(raw['journey']);
+			return { settings: config, journey, unreadable: raw['journey'] != null && !journey };
 		}
-	} catch { /* Private browsing and damaged records start with a local session. */ }
-	return { settings: config, journey: undefined };
+	} catch { /* Leave inaccessible or damaged data intact until a new journey begins. */ }
+	return { settings: config, journey: undefined, unreadable: true };
 };
 export const save = function(settings: Settings, journey: Journey | undefined): boolean {
 	try {

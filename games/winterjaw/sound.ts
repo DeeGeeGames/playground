@@ -18,6 +18,7 @@ const bank = {
 	answer: [9.45, 3.2, 1, .015, 1],
 	chime:  [4.35, 1.4, 1, .025, .34],
 	howl:   [9.45, 3.2, 1, .035, 1],
+	frost:  [9.68, .86, 1, 0, .4],
 	growl: [12.65, 1.1, 2, .13, .35],
 	warn:  [14.85, .70, 1, .05, .22],
 	bite:  [15.55, .43, 3, .12, .10],
@@ -152,7 +153,15 @@ const mixer = function(ctx: AudioContext) {
 		const src = ctx.createBufferSource();
 		src.buffer = sounds;
 		src.playbackRate.value = (cue === 'answer' ? 1.17 : 1) + spread * (Math.random() * 2 - 1);
-		if (foot || cue === 'answer') {
+		if (cue === 'frost') {
+			// Drop the opening of the pack howl into a short, low pulse.
+			const gain = ctx.createGain();
+			src.playbackRate.value = .72;
+			gain.gain.setValueAtTime(0, at);
+			gain.gain.linearRampToValueAtTime(.9, at + .045);
+			gain.gain.linearRampToValueAtTime(0, at + 1.05);
+			src.connect(gain).connect(effects);
+		} else if (foot || cue === 'answer') {
 			const gain = ctx.createGain();
 			gain.gain.value = cue === 'answer' ? .58 : cue === 'step' ? .61 : 1;
 			src.connect(gain).connect(effects);

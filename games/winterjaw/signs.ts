@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Game } from './game';
-import { rockMaterial, sightline, type SurfaceMap } from './materials';
+import { markerMaterial, rockMaterial, type SurfaceMap } from './materials';
 import { crossings, reached } from './song';
 import { height, randomStream } from './terrain';
 import { waterMaterial } from './water';
@@ -21,15 +21,7 @@ export const trailSigns = function(texture: SurfaceMap) {
 	dark.color.setHex(0x313958);
 	const ring = new T.TorusGeometry(1, .042, 6, 48);
 	const gold = new T.MeshBasicMaterial({ color: 0xffda74 });
-	const blue = new T.MeshBasicMaterial({ color: 0x44feff });
-	// Cull the illuminated bands with the same sightline as the stone below.
-	blue.onBeforeCompile = function(shader) {
-		shader.uniforms['focus'] = new T.Uniform(focus);
-		shader.vertexShader = 'varying vec3 world;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-			'#include <begin_vertex>\nworld = (modelMatrix * vec4(position, 1.)).xyz;');
-		shader.fragmentShader = 'uniform vec3 focus; varying vec3 world;\n' +
-			shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + sightline);
-	};
+	const blue = markerMaterial(0x44feff, focus);
 	const gem = new T.OctahedronGeometry(1);
 	const rock = function(group: T.Group, x: number, y: number, z: number, radius: number, tall: number, material = granite) {
 		const b = new T.Mesh(block, material);

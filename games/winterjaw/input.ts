@@ -29,6 +29,9 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 	let device: Device = matchMedia('(pointer:coarse)').matches ? 'touch' : 'keys';
 	let pad: Gamepad | undefined;
 	let lastButtons: boolean[] = [];
+	const suppressed = new Set<number>();
+	let reconnecting = false;
+	let looking = false;
 	let repeat = '';
 	let neutral = true;
 	let hold = 0;
@@ -44,6 +47,8 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 	};
 	const clear = function() {
 		neutral = true;
+		lastButtons.forEach((down, i) => { if (down) suppressed.add(i); });
+		looking = false;
 		held.clear();
 		pending.clear();
 		fingers.clear();
@@ -57,7 +62,10 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 		if (pad?.index === e.gamepad.index) {
 			pad = undefined;
 			lastButtons = [];
-			blur();
+			if (device === 'pad') {
+				reconnecting = true;
+				blur();
+			}
 		}
 	}, { signal });
 	window.addEventListener('keydown', function(e) {
@@ -76,31 +84,51 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 	}, { signal });
 	window.addEventListener('keyup', function(e) { held.delete(e.code); }, { signal });
 	window.addEventListener('contextmenu', e => e.preventDefault(), { signal });
+	// While one button is held, other presses and releases arrive as pointermove.
+	const mouseButton = function(e: PointerEvent) {
+		const mask = [1, 4, 2][e.button];
+		if (!mask) return;
+		const code = 'Mouse' + e.button;
+		if (!(e.buttons & mask)) {
+			if (e.button === 1 && held.has(code) && !looking) pending.add(code);
+			held.delete(code);
+			return;
+		}
+		if (e.target instanceof Element && e.target.closest('button')) return;
+		if (e.button === 1) {
+			e.preventDefault();
+			looking = false;
+			held.add(code);
+		} else press(code);
+	};
 	window.addEventListener('pointerdown', function(e) {
 		set(e.pointerType === 'mouse' ? 'keys' : 'touch');
 		handlers.gesture();
 		if (!handlers.playing()) return;
+		if (e.pointerType === 'mouse') return mouseButton(e);
 		const button = e.target instanceof Element ? e.target.closest('button') : null;
-		if (button && !button.dataset['act']) return;
-		if (device === 'keys') press('Mouse' + e.button);
-		else {
-			const code = button?.dataset['act'];
-			if (code) {
-				press(code);
-				fingers.set(e.pointerId, code);
-			} else {
-				const use = e.clientX < innerWidth * 0.48 ? left : right;
-				if (use.id >= 0) return;
-				Object.assign(use, { id: e.pointerId, startX: e.clientX, startY: e.clientY });
-			}
-			if (e.target instanceof HTMLElement) e.target.setPointerCapture(e.pointerId);
+		const code = button?.dataset['act'];
+		if (button && !code) return;
+		if (code) {
+			press(code);
+			fingers.set(e.pointerId, code);
+		} else {
+			const use = e.clientX < innerWidth * 0.48 ? left : right;
+			if (use.id >= 0) return;
+			Object.assign(use, { id: e.pointerId, startX: e.clientX, startY: e.clientY });
 		}
+		if (e.target instanceof HTMLElement) e.target.setPointerCapture(e.pointerId);
 	}, { signal });
 	window.addEventListener('pointermove', function(e) {
 		if (!handlers.playing()) return;
-		if (e.pointerType === 'mouse' && e.buttons === 1 && surface.contains(e.target instanceof Node ? e.target : null)) {
-			panX += e.movementX * 0.006;
-			panY += e.movementY * 0.006;
+		if (e.pointerType === 'mouse') {
+			if (e.button >= 0) mouseButton(e);
+			if (held.has('Mouse1') && surface.contains(e.target instanceof Node ? e.target : null)) {
+				if (e.movementX || e.movementY) looking = true;
+				panX += e.movementX * 0.006;
+				panY += e.movementY * 0.006;
+			}
+			return;
 		}
 		const use = left.id === e.pointerId ? left : right.id === e.pointerId ? right : undefined;
 		if (use) {
@@ -109,10 +137,15 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 		}
 	}, { signal });
 	const release = function(e: PointerEvent) {
+		if (e.pointerType === 'mouse') {
+			if (e.type === 'pointercancel') {
+				for (const code of ['Mouse0', 'Mouse1', 'Mouse2']) held.delete(code);
+			} else mouseButton(e);
+			return;
+		}
 		const code = fingers.get(e.pointerId);
 		if (code) held.delete(code);
 		fingers.delete(e.pointerId);
-		held.delete('Mouse' + e.button);
 		for (const axis of [left, right]) if (e.pointerId === axis.id) Object.assign(axis, stick());
 	};
 	window.addEventListener('pointerup', function(e) { release(e); handlers.gesture(); }, { signal });
@@ -131,10 +164,13 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 		const pads = readPads();
 		const active = pads.find(p => p?.connected && (p.buttons.some(b => b.pressed) || p.axes.some(v => Math.abs(v) > 0.28)));
 		pad = active ?? pads[pad?.index ?? 0] ?? pads.find(p => p?.connected) ?? undefined;
-		const buttons = pad?.buttons.map(b => b.pressed) ?? [];
-		const axis = function(i: number) { return dead(pad?.axes[i] ?? 0); };
+		// Reconnecting with Confirm held must not dismiss the disconnect pause.
+		if (reconnecting && pad?.connected && !active) reconnecting = false;
+		if (active && !reconnecting) set('pad');
+		const buttons = reconnecting ? [] : pad?.buttons.map(b => b.pressed) ?? [];
+		for (const i of suppressed) if (!buttons[i]) suppressed.delete(i);
+		const axis = function(i: number) { return device === 'pad' && !reconnecting ? dead(pad?.axes[i] ?? 0) : 0; };
 		const x = axis(0), y = axis(1);
-		if (active) set('pad');
 		const wasPlaying = handlers.playing();
 		const before = lastButtons;
 		lastButtons = buttons;
@@ -163,7 +199,7 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 		}
 		const down = function(name: Action, continuous = false) {
 			const i = action.indexOf(name);
-			return Boolean((continuous ? buttons[i] : edge(i)) || bindings[name].some(code => pending.has(code) || continuous && held.has(code)) ||
+			return Boolean((continuous ? buttons[i] && !suppressed.has(i) : edge(i)) || bindings[name].some(code => pending.has(code) || continuous && held.has(code)) ||
 				pending.has(name) || continuous && held.has(name));
 		};
 		const state: Input = {

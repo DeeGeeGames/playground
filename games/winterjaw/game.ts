@@ -1,3 +1,4 @@
+import { dodgeCost, dodgeDuration, evadeWindow, landing, leapDuration, radius, reaches } from './combat';
 import { abilities, echoes, packs, type Strike } from './lore';
 import { level, maxBreath, maxLife, refuge, type Journey } from './progress';
 import type { Cue } from './sound';
@@ -68,6 +69,7 @@ const denWalls = [
 		{ x: 3.8 * side, z: 19.9, radius: 1.14 },
 	]),
 ];
+const cairnRadius = 1.12;
 const place = function(a: Body, dest: Point) {
 	const before = Math.abs(a.x);
 	a.x = dest.x;
@@ -88,8 +90,8 @@ const place = function(a: Body, dest: Point) {
 			if (distance(a, pillar) < pillar.radius + .5) Object.assign(a, offset(pillar, heading(pillar, a), pillar.radius + .5));
 		}
 	}
-	const cairn = closest(a, packs, 1.12);
-	if (cairn) Object.assign(a, offset(cairn, heading(cairn, a), 1.12));
+	const cairn = closest(a, packs, cairnRadius);
+	if (cairn) Object.assign(a, offset(cairn, heading(cairn, a), cairnRadius));
 	// Slide along the cliff on either side of each passage, even during leaps.
 	if (Math.abs(a.z) > throat && Math.abs(a.x) > rim && Math.abs(a.x) < neck) {
 		if (before <= rim) a.x = Math.sign(a.x) * rim;
@@ -148,10 +150,6 @@ const wildlife = function() {
 	}
 	return animals;
 };
-export const radius = function(strike: Strike) {
-	return strike === 'frost' ? 5.8 : strike === 'quake' ? 4.3 : strike === 'rush' ? 1.75 : 2.9;
-};
-export const moveName = { snap: 'Bite', flurry: 'Double bite', rush: 'Rush', quake: 'Slam', frost: 'Frost howl' };
 const family = [
 	body('elder', { x: -3.5, z: 19 }, 1, 2.3), body('pup', { x: -2, z: 19 }, 1, 2.8),
 	body('sister', { x: 3, z: 18 }, 1, -2.2),
@@ -531,19 +529,23 @@ export class Game {
 	private hurt(a: Body) {
 		const h = this.hero;
 		const s = this.s;
-		if (this.celebration > 0) return;
-		if (h.move === 'dodge' && progress(h) < 0.87) {
+		const dodging = h.move === 'dodge' && h.elapsed < evadeWindow;
+		// A timely sidestep can clear the whole attack. Count the space the
+		// wolf dodged out of, too, but never reward a dodge from safety.
+		if (!reaches(a, h) && !(dodging && reaches(a, h.start))) return false;
+		if (this.celebration > 0) return true;
+		if (dodging) {
 			if (!this.attempted) {
 				this.attempted = true;
 				s.dodges++;
 				this.breath = Math.min(maxBreath(s), this.breath + 15);
 				this.counter = level(s) >= 5 ? 2.2 : 0;
 				this.fx('evade', h, this.counter ? 'Riposte' : 'Evaded');
-				this.sound('select');
+				this.sound(this.counter ? 'chime' : 'select');
 			}
-			return;
+			return true;
 		}
-		if (this.immune > 0 || h.hp <= 0) return;
+		if (this.immune > 0 || h.hp <= 0) return true;
 		if (a.strike === 'frost') this.breath *= 0.45;
 		const amount = Math.round(this.mode * (a.kind === 'alpha' ? 17 + this.site * 3 : a.kind === 'guard' ? 9 + this.site * 1.5 : 12)
 			* (a.strike === 'quake' ? 1.3 : a.strike === 'flurry' ? 0.7 : 1));
@@ -552,6 +554,7 @@ export class Game {
 		this.immune = 0.34;
 		this.sound('hurt');
 		this.events.push({ type: 'fx', effect: 'slash', at: h, label: '−' + amount });
+		return true;
 	}
 	private opponent(a: Body, dt: number) {
 		const h = this.hero;
@@ -562,15 +565,13 @@ export class Game {
 		const face = heading(a, h);
 		if (a.stun > 0) return;
 		if (a.move === 'leap') {
-			const t = progress(a);
+			const t = a.strike === 'quake' ? Math.min(1, progress(a) / landing) : progress(a);
 			place(a, { x: a.start.x + (a.aim.x - a.start.x) * t, z: a.start.z + (a.aim.z - a.start.z) * t });
-			if (a.strike === 'rush' && !a.follow && distance(h, a) < radius(a.strike)) {
-				this.hurt(a);
-				a.follow = true;
-			}
-			if (a.strike === 'quake' && t > 0.8 && !a.follow) {
+			if (a.follow) return;
+			if (a.strike === 'rush') a.follow = this.hurt(a);
+			else if (t === 1) {
 				this.fx('wave', a);
-				if (distance(h, a) < radius(a.strike)) this.hurt(a);
+				this.hurt(a);
 				a.follow = true;
 			}
 			return;
@@ -579,13 +580,12 @@ export class Game {
 			a.windup = Math.max(0, a.windup - dt);
 			if (a.windup > 0) return;
 			const jump = a.strike === 'rush' || a.strike === 'quake';
-			act(a, jump ? 'leap' : a.strike === 'frost' ? 'howl' : 'bite', jump ? 0.4 : 0.34);
+			act(a, jump ? 'leap' : a.strike === 'frost' ? 'howl' : 'bite', jump ? leapDuration : 0.34);
 			a.wait = (boss ? swift ? 0.71 : 0.96 : 1.7) + a.duration;
-			this.sound(jump ? 'leap' : 'bite');
+			this.sound(jump ? 'leap' : a.strike === 'frost' ? 'frost' : 'bite');
 			if (!jump) {
-				const radial = a.strike === 'frost';
-				if (radial) this.fx('wave', a);
-				if (d <= radius(a.strike) && (radial || Math.abs(angle(face - a.yaw)) < 1.28)) this.hurt(a);
+				if (a.strike === 'frost') this.fx('wave', a);
+				this.hurt(a);
 				if (a.strike === 'flurry' && !a.follow) {
 					a.follow = true;
 					a.yaw = face;
@@ -609,8 +609,17 @@ export class Game {
 			a.follow = false;
 			this.guardTimer = 0.58;
 			this.sound('warn');
-		} else if (d > 1.9) walk(a, face, boss ? 5.4 : 4.5, dt);
-		else a.yaw = face;
+		} else if (d > 1.9) {
+			// Reinforcements can spawn directly across the cairn from the wolf.
+			// Take a tangent instead of pushing straight into the stone forever.
+			let course = face;
+			if (pack && distance(a, pack) < cairnRadius + 0.5) {
+				const inward = heading(a, pack);
+				const turn = angle(face - inward);
+				if (Math.abs(turn) < Math.PI / 2) course = inward + (turn < 0 ? -1 : 1) * Math.PI / 2;
+			}
+			walk(a, course, boss ? 5.4 : 4.5, dt);
+		} else a.yaw = face;
 	}
 	private resetEchoes() {
 		this.note = this.echoTime = this.skim = 0;
@@ -722,6 +731,9 @@ export class Game {
 			} else if (distance(a, dest) > 1.15) walk(a, heading(a, dest), clamp(distance(a, dest) * 2, 4, 11), dt);
 		}
 	}
+	clearInput() {
+		this.buffer = 0;
+	}
 	private player(input: Input, dt: number) {
 		const h = this.hero;
 		const speed = Math.min(1, Math.hypot(input.dx, input.dz));
@@ -745,7 +757,7 @@ export class Game {
 			const target = this.target;
 			const req = this.request;
 			this.buffer = 0;
-			const cost = req === 'dodge' ? 20 : req === 'leap' ? 24 : req === 'bite' ? 8 : 0;
+			const cost = req === 'dodge' ? dodgeCost : req === 'leap' ? 24 : req === 'bite' ? 8 : 0;
 			if (req === 'use') this.interact();
 			else if ((req === 'leap' && rank < 2) || (req === 'howl' && rank < 3)) this.notice(req === 'leap' ? 'Pounce unlocks at level 2' : 'Howl unlocks at level 3');
 			else if (this.breath < cost) {
@@ -754,7 +766,7 @@ export class Game {
 				h.yaw = speed ? yaw : target ? heading(target, h) : yaw;
 				this.evade = 0.78;
 				this.attempted = false;
-				act(h, 'dodge', 0.42);
+				act(h, 'dodge', dodgeDuration);
 				this.sound('dodge');
 				this.breath -= cost;
 			} else if (req === 'howl' && (this.howl <= 0 || this.stone >= 0)) {
@@ -797,7 +809,7 @@ export class Game {
 			place(h, offset(h, h.yaw, 15 * (1 - progress(h) * 0.7) * dt));
 		} else if (h.move === 'bite' || h.move === 'leap') {
 			const leap = h.move === 'leap';
-			const t = Math.min(1, progress(h) / (leap ? 0.78 : 0.44));
+			const t = Math.min(1, progress(h) / (leap ? landing : 0.44));
 			place(h, { x: h.start.x + (h.aim.x - h.start.x) * t, z: h.start.z + (h.aim.z - h.start.z) * t });
 			if (t >= 1 && !this.struck) {
 				this.struck = true;

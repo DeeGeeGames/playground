@@ -34,6 +34,7 @@ void mountGame('winter', async function(root) {
 	volume();
 	const store = function() {
 		volume();
+		if (state.unreadable && !active) return;
 		if (active && game.trial && state.journey) state.journey.best = game.s.best;
 		else if (active && game.s.health > 0) state.journey = structuredClone(game.s);
 		failed = !save(settings, state.journey);
@@ -42,6 +43,7 @@ void mountGame('winter', async function(root) {
 	const start = function(next: Game) {
 		game = next;
 		active = true;
+		state.unreadable = false;
 		scene.camera.yaw = Math.PI;
 		scene.camera.pitch = 0;
 		hud.clear();
@@ -62,12 +64,13 @@ void mountGame('winter', async function(root) {
 	});
 	root.dataset['device'] = input.device();
 	const menus = createMenus(menu, {
-		game: () => game, saved: () => state.journey, settings, store, device: input.device, notice: hud.show,
+		game: () => game, saved: () => state.journey, unreadable: () => state.unreadable, settings, store, device: input.device, notice: hud.show,
 		face: function(yaw) { scene.camera.yaw = yaw; scene.camera.pitch = 0; },
 		start: function(identity, mode) { start(new Game(fresh(identity, mode))); store(); },
 		resume: function() { if (state.journey) start(new Game(structuredClone(state.journey))); },
 		change: function(page) {
 			input.clear();
+			if (playing) game.clearInput();
 			playing = page === 'play';
 			root.classList.toggle('playing', playing);
 			trail.hidden = effects.hidden = !playing;
@@ -104,7 +107,7 @@ void mountGame('winter', async function(root) {
 		if (menus.title()) return 'title';
 		const vision = menus.vision();
 		if (vision === 'river') return 'victory';
-		if (vision) return vision === 'pack' ? 'forest' : vision === 'fen' || vision === 'answer' ? 'fen' : 'gorge';
+		if (vision) return vision === 'pack' || vision === 'share' ? 'forest' : vision === 'fen' || vision === 'answer' ? 'fen' : 'gorge';
 		if (page === 'fall') return 'defeat';
 		if (page === 'claim' || page === 'ending' || game.celebration > 0) return 'victory';
 		if (game.site >= 0) return game.enemies.some(a => a.kind === 'alpha') ? 'alpha' : 'battle';
@@ -165,7 +168,8 @@ void mountGame('winter', async function(root) {
 			const identity = page === 'create' || page === 'name' ? menus.draft() : active ? game.s.wolf : state.journey?.wolf ?? firstWolf;
 			scene.draw(game, title, page === 'create' || page === 'name', identity, settings, instant, dt, menus.page() === 'ending' || menus.page() === 'trial', menus.vision());
 			if (playing) hud.render(game, settings, input.device(), dt);
-			const hint = failed ? 'Storage unavailable · This journey lasts until the tab closes' :
+			const hint = state.unreadable ? 'Cannot read local save · Only Begin journey will replace it' :
+				failed ? 'Storage unavailable · This journey lasts until the tab closes' :
 				sound.blocked() ? 'Tap or press a key to enable browser audio' : '';
 			if (warning.textContent !== hint) warning.textContent = hint;
 		}

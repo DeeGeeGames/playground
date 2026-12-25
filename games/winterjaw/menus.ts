@@ -12,7 +12,7 @@ import { caches, clamp } from './world';
 type Page = 'title' | 'confirm' | 'create' | 'name' | 'story' | 'song' | 'cache' | 'play' | 'pause' | 'map' | 'growth' | 'guide' | 'journal' | 'settings' | 'claim' | 'fall' | 'memory' | 'ending' | 'credits' | 'vow' | 'trial' | 'watch';
 type Row = { name: string; run: () => void; value?: string; adjust?: (n: number) => void };
 type Actions = {
-	game: () => Game; saved: () => Journey | undefined; settings: Settings; store: () => void;
+	game: () => Game; saved: () => Journey | undefined; unreadable: () => boolean; settings: Settings; store: () => void;
 	start: (identity: Identity, mode: number) => void; resume: () => void; change: (screen: Page) => void; face: (yaw: number) => void;
 	sound: (cue: Cue) => void; device: () => Device; notice: (message: string) => void;
 };
@@ -27,10 +27,10 @@ const guide = function(page: number, device: Device) {
 	const pad = device === 'pad', touch = device === 'touch';
 	const control = function(button: string, key: string, gesture: string) { return pad ? button : touch ? gesture : key; };
 	if (page === 0) return group('The hunt', [
-		[control('Left / right stick', 'WASD / arrows', 'Drag left / right'), 'Move / turn the camera. Approach prey slowly.'],
+		[control('Left / right stick', 'WASD / arrows', 'Drag left / right'), device === 'keys' ? 'Move / turn the camera. Drag the middle mouse button to look around.' : 'Move / turn the camera. Approach prey slowly.'],
 		[control('LT / RT', 'C / Shift', 'Scent / sprint'), 'Hold for scent or sprint. Scent hides your approach and reveals trails.'],
 		[control('X / LB', 'J or click / F', 'Bite / lock'), 'Hold for a bite chain. Toggle focus to follow nearby prey or a rival.'],
-		[control('B', 'Space / right click', 'Dodge'), 'Dodge through a strike as the warning fills. A clean evade restores breath.'],
+		[control('B', 'Space / right click', 'Dodge'), 'Dodge when the warning turns gold. Evade a hit to recover 15 of the 20 breath spent.'],
 		[control('A', 'E', 'Use'), 'Eat and share prey, drink at springs, recover at refuges or recall a memory.'],
 		[control('Y / RB', 'Q / R', 'Leap / howl'), 'Pounce at level 2. Rally howl at level 3.'],
 		[control('View / ↑ / Menu', 'M / G / Esc', 'Map / wolf / Ⅱ'), 'Map, growth and pause. Remain still in menus.'],
@@ -204,6 +204,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 	};
 	const vision = function(): Vision | undefined {
 		if (page === 'story') return detail === 0 ? 'mother' : 'pack';
+		if (page === 'vow' && detail === 0) return 'share';
 		if (page !== 'song') return;
 		switch (s().trail) {
 			case 'gorge': return 'gorge';
@@ -229,7 +230,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 				});
 				single('New journey', function() {
 					draft = { ...firstWolf }; mode = 1;
-					if (saved) show('confirm');
+					if (saved || actions.unreadable()) show('confirm');
 					else start();
 				});
 				single('Field guide', () => open('guide'));
@@ -252,7 +253,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 				const entry = chapters[detail];
 				single(detail === 0 ? 'Listen' : 'Hunt for Pip', function() {
 					if (detail === 0) show('story', 0, 1);
-					else { play(); actions.notice('Hold Scent to stalk the hare. Bite within 3 m.'); }
+					else play();
 				});
 				return chapter(entry?.place ?? '', entry?.title ?? '', entry?.text ?? '') +
 					(detail ? '<strong>Open the trail to Cinder Gorge</strong>' : '');
@@ -326,7 +327,8 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 				const v = vows[detail];
 				single('Continue', play);
 				const text = vowStory(j, detail);
-				return chapter('Pack vow · ' + [j.hunts, j.salt, j.thaw].filter(Boolean).length + ' / 3', v?.name ?? '', text) + '<strong>Mother’s song · ' + actions.game().story.task + '</strong>';
+				const top = detail === 0 ? 'Hollow den · ' + Math.ceil(j.stores) + '% stores' : 'Pack vow · ' + [j.hunts, j.salt, j.thaw].filter(Boolean).length + ' / 3';
+				return chapter(top, v?.name ?? '', text) + '<strong>Mother’s song · ' + actions.game().story.task + '</strong>';
 			}
 			case 'memory': {
 				const e = echoes[detail];
@@ -372,7 +374,7 @@ export const createMenus = function(root: HTMLElement, actions: Actions, signal:
 	const render = function() {
 		rows = [];
 		root.hidden = page === 'play';
-		root.className = page;
+		root.className = vision() === 'share' ? 'vow story' : page;
 		if (root.hidden) { root.replaceChildren(); return; }
 		const body = layout();
 		const list = rows.map(function(row, i) {

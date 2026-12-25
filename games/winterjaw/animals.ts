@@ -3,6 +3,7 @@ import {
 	MeshBasicMaterial, type MeshLambertMaterial, Skeleton, SkinnedMesh, Sphere,
 	Uint16BufferAttribute, Vector3,
 } from 'three';
+import { landing as touchdown } from './combat';
 import { foot, gait, type Species, type Step } from './footwork';
 import { furMaterial, groom, type Groom } from './fur';
 import { smooth } from './terrain';
@@ -624,8 +625,8 @@ const create = function(kind: Species, coat: Coat): Creature {
 		const strike = sin(PI * p.bite);
 		const direction = p.swing ?? 0;
 		const sweep = -(direction === 2 ? 1.57 : .52 * direction) * sin(2 * PI * p.bite);
-		const landing = sin(PI * max(0, (p.leap - .78) / .22));
-		const jump = min(1, p.leap / .78);
+		const landing = sin(PI * max(0, (p.leap - touchdown) / (1 - touchdown)));
+		const jump = min(1, p.leap / touchdown);
 		const tuck = jump < 1 ? sin(PI * jump) : 0;
 		const step = strideAt(t, tuck > 0 || p.death > 0, p.turn);
 		const { moving, run } = step;
