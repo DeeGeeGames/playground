@@ -201,7 +201,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 		if (!world) return;
 		if (s.origin && !s.origin.links.includes(world.id)) {
 			if (s.origin === world) game.back();
-			else s.notice('Select a world on a highlighted lane', 1.5);
+			else game.reject('Select a world on a highlighted lane');
 			return;
 		}
 		if (s.origin && s.planet === world) choose('deploy');

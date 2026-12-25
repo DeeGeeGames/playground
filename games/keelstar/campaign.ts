@@ -1,4 +1,4 @@
-import { autoBattle, createBattle, stats, survivors, type Battle, type Kind, type Theater } from './combat';
+import { autoBattle, createBattle, stats, survivors, type Battle, type Kind, type Side, type Theater } from './combat';
 
 export type Force = 0 | 1 | 2;
 export type Owner = Force | -1;
@@ -24,6 +24,7 @@ export interface War {
 	to: number;
 	cargo: Kind[];
 	battle: Battle;
+	delegated?: true;
 }
 
 export interface Campaign {
@@ -205,12 +206,15 @@ export const routeError = function (c: Campaign, from: number, to: number, cargo
 	return null;
 };
 
+export const battleSeed = function (c: Campaign, a: Planet, b: Planet) {
+	return c.seed + c.round * 256 + a.id * 16 + b.id;
+};
+
 const invade = function (c: Campaign, a: Planet, b: Planet, cargo: Kind[]) {
 	for (const t of theaters) {
 		const defenders = wing(b.roster, t);
 		if (!defenders.length) continue;
-		const seed = c.seed + c.round * 256 + a.id * 16 + b.id;
-		const battle = createBattle(t, wing(cargo, t), defenders, seed);
+		const battle = createBattle(t, wing(cargo, t), defenders, battleSeed(c, a, b));
 		c.war = { from: a.id, to: b.id, cargo, battle };
 		return;
 	}
@@ -251,6 +255,14 @@ export const deploy = function (c: Campaign, from: number, to: number, cargo: re
 	return true;
 };
 
+export const lossReport = function (battle: Battle, side: Side) {
+	const lost = battle.units.filter(u => u.side === side && !u.hp).map(u => u.kind);
+	if (!lost.length) return '';
+	const names = Array.from(new Set(lost), kind => lost.filter(k => k === kind).length + '× ' + stats[kind].name);
+	const value = lost.reduce((total, k) => total + cost[k], 0);
+	return 'Lost ' + names.join(', ') + ' · ' + value + ' credits to rebuild';
+};
+
 export const settleBattle = function (c: Campaign) {
 	const war = c.war;
 	if (!war || war.battle.winner === null) return;
@@ -258,6 +270,10 @@ export const settleBattle = function (c: Campaign) {
 	const b = c.planets[war.to];
 	if (!a || !b) return;
 	const battle = war.battle;
+	if (c.active === 0 || b.owner === 0) {
+		const losses = lossReport(battle, c.active === 0 ? 0 : 1);
+		if (losses) report(c, b.name + (battle.theater === 'space' ? ' orbit · ' : ' surface · ') + losses);
+	}
 	const reserve = (units: Kind[]) => units.filter(k => stats[k].theater !== battle.theater);
 	const cargo = [...reserve(war.cargo), ...survivors(battle, 0)];
 	b.roster = [...reserve(b.roster), ...survivors(battle, 1)];

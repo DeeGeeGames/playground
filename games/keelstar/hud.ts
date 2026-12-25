@@ -1,8 +1,8 @@
 import { html, render, nothing } from 'lit-html';
 import { keyed } from 'lit-html/directives/keyed.js';
 import { colors, panorama } from './art';
-import { canBuy, cost, faction, income, routeError, type Owner, type Planet } from './campaign';
-import { roundLimit, shot, startsGuarded, stats, survivors, type Kind, type Shot } from './combat';
+import { battleSeed, canBuy, cost, faction, income, lossReport, routeError, type Owner, type Planet } from './campaign';
+import { act, createBattle, returnFire, roundLimit, shot, startsGuarded, stats, survivors, type Kind, type Shot, type Theater } from './combat';
 import { campaignMenu } from './menus';
 import { banner, brand, buttonsFor, hero, icon } from './ui';
 import { drawUnit } from './sprites';
@@ -75,6 +75,7 @@ export const hud = function (root: HTMLElement, s: Session) {
 		return neighbors.every(a => a.spent) ? 'Moved' : 'Need fleet';
 	};
 	const invade = attackLabel();
+	const needFleet = !ally && !origin && invade === 'Need fleet';
 	const launchable = s.ready && !p.spent && c.orders > 0;
 	const title = html`<div class="planet">
 		<div>
@@ -96,7 +97,7 @@ export const hud = function (root: HTMLElement, s: Session) {
 		${icon('mech')}${p.roster.filter(k => stats[k].theater === 'ground').length}</span
 	>`;
 	const mapPanel = html`${hero}${title}${roster(p)}
-		${!ally && !origin && invade === 'Need fleet' ? html`<div class="need">Build a ship and a mech on one linked world.</div>` : nothing}
+		${needFleet ? html`<div class="need">Build a ship and a mech on one linked world.</div>` : nothing}
 		${origin ? html`<div class="route">${origin.name} → ${p.name} ${defense}${button('prev', '‹')}${button('next', '›')}</div>` : nothing}
 		<div class="actions">${actions}</div>`;
 	const incoming = s.lastHit?.target.side === s.side;
@@ -137,18 +138,22 @@ export const hud = function (root: HTMLElement, s: Session) {
 			if (enemy) return faction[other] + ' is moving';
 			if (actor) return actor.type === 'guard' ? 'Guard raised · Blocks 2 damage' : 'Maneuvering…';
 			if (!u) return 'End turn to continue';
-			if (hit && foe) return breakdown(hit, space) + ' → ' + stats[foe.kind].name;
 			if (plan) {
-				const preview = s.preview;
-				const moved = preview?.units[u.id];
-				return preview && moved && preview.units.some(v => shot(preview, moved, v))
-					? 'Gold numbers show damage after this maneuver'
-					: 'No targets in range after this maneuver';
+				const preview = act(b, plan);
+				const moved = preview.units[u.id];
+				const risk = returnFire(preview, u.id);
+				const attack = hit && foe ? breakdown(hit, space) + ' → ' + stats[foe.kind].name
+					: moved && preview.units.some(v => shot(preview, moved, v))
+						? 'Gold numbers show damage' : 'No target in range';
+				return html`${attack}
+					${risk ? html`<span class="risk ${risk.hit.damage >= u.hp ? 'lethal' : ''}">
+						Risk · ${risk.count === 1 ? stats[risk.kind].name : risk.count + ' foes'} · Max hit ${risk.hit.damage}${risk.hit.flank ? ' (rear)' : ''}
+					</span>` : html`<span class="risk clear">${preview.winner === s.side ? 'Finishing shot' : 'No return fire in reach'}</span>`}`;
 			}
 			if (u.moved) return 'Select a target or guard';
 			if (b.round === 1 && b.units.some(v => v.side !== s.side && v.hp && v.guard))
 				return 'Guard blocks 2 damage until the defenders’ turn';
-			return space ? 'Blue hexes move · Gold arcs fire at full power' : 'Rocks block 2 at range · Scouts deal +1 up close';
+			return space ? 'Move or pivot · Gold arcs fire at full power' : 'Rocks block 2 at range · Scouts deal +1 up close';
 		};
 		return html`<div class="battle-head">
 				<div class="eyebrow">
@@ -159,7 +164,7 @@ export const hud = function (root: HTMLElement, s: Session) {
 				${banner(other)}
 				<h1>${enemy ? 'Enemy turn' : 'Your turn'}</h1>
 				<p>
-					${space ? 'Turn your flank toward the enemy. Gold arcs deal full damage.' : 'Use rock cover to block 2 damage at range. Scouts hit harder up close.'}
+					${space ? 'Move to a blue hex or pivot in place. Turn your flank toward the enemy to fire a broadside.' : 'Use rock cover to block 2 damage at range. Mechs face their shots. Scouts hit harder up close.'}
 				</p>
 			</div>
 			${
@@ -211,10 +216,23 @@ export const hud = function (root: HTMLElement, s: Session) {
 					${button('cancel', 'Done', 'back')}`;
 			case 'deploy': {
 				if (!origin) return nothing;
-				const error = routeError(c, origin.id, p.id, s.cargo);
+				const cargo = s.cargo;
+				const error = routeError(c, origin.id, p.id, cargo);
 				const units = kinds.filter(k => p.roster.includes(k));
 				const defenders = units.map(k => count(p.roster, k) + '× ' + stats[k].name).join(' · ');
 				const guarded = units.filter(k => startsGuarded(k, p.roster));
+				const formation = function (theater: Theater) {
+					const wing = cargo.filter(k => stats[k].theater === theater);
+					const first = wing[0];
+					if (!first) return nothing;
+					const mixed = wing.some(k => k !== first);
+					const { units } = createBattle(theater, wing, [], battleSeed(c, origin, p));
+					const label = html`<span class="slots">
+						${units.map(u => html`<span style="grid-row:${u.r + 2};grid-column:${2 * u.q + u.r + 7}">${u.kind.charAt(0)}</span>`)}
+					</span><span>${stats[first].name}<small>Leads</small></span>`;
+					return mixed ? button('lead' + theater, html`${label}<b>⇄</b>`, undefined, 'lead')
+						: html`<div class="lead">${label}</div>`;
+				};
 				return html`<h2>${origin.name} → ${p.name}</h2>
 					${close}
 					<div class="tally">${banner(p.owner)} ${defense}</div>
@@ -226,15 +244,19 @@ export const hud = function (root: HTMLElement, s: Session) {
 							k =>
 								html`<div class="load">
 									${art(k)}
-									<div>${stats[k].name}<small>Stay · ${count(origin.roster, k) - count(s.cargo, k)}</small></div>
-									${button('minus' + k, '', 'minus', 'square', !s.cargo.includes(k))}<strong
-										>${count(s.cargo, k)}</strong
+									<div>${stats[k].name}<small>Stay · ${count(origin.roster, k) - count(cargo, k)}</small></div>
+									${button('minus' + k, '', 'minus', 'square', !cargo.includes(k))}<strong
+										>${count(cargo, k)}</strong
 									>
-									${button('plus' + k, '', 'plus', 'square', count(s.cargo, k) >= count(origin.roster, k))}
+									${button('plus' + k, '', 'plus', 'square', count(cargo, k) >= count(origin.roster, k))}
 								</div>`,
 						)}
-					<p>Costs 1 order. ${origin.name} cannot launch again this turn. ${ally ? p.name + ' must also wait.' : 'If taken, ' + p.name + ' must also wait.'}</p>
-					${error || s.cargo.length === origin.roster.length ? html`<p class="gold">${error ?? origin.name + ' will be undefended. You can still build there.'}</p>` : nothing}
+					${!ally && !error && cargo.length > 2 ? html`<div class="formation">
+						<small>Formation · Lead starts closer →</small>
+						<div class="pair">${formation('space')}${formation('ground')}</div>
+					</div>` : nothing}
+					<p>1 order · ${origin.name} and ${p.name}${ally ? '' : ' (if taken)'} must wait until next turn to launch again.</p>
+					${error || cargo.length === origin.roster.length ? html`<p class="gold">${error ?? origin.name + ' undefended · Can still build'}</p>` : nothing}
 					${button('send', ally ? 'Transfer' : 'Launch invasion', 'go', 'primary', !!error)}${button('cancel', 'Back')}`;
 			}
 			case 'end':
@@ -256,11 +278,12 @@ export const hud = function (root: HTMLElement, s: Session) {
 				const alive = survivors(b, s.side);
 				const lost = b.units.filter(v => v.side === s.side && !v.hp).length;
 				const kills = b.units.filter(v => v.side !== s.side && !v.hp).length;
-				return html`<small>${p.name} · Round ${b.round}</small>
+				return html`<small>${p.name} · Round ${b.round}${s.war?.delegated ? ' · Auto' : ''}</small>
 					<h2>${win ? 'Victory' : 'Defeat'} in ${b.theater === 'space' ? 'orbit' : 'battle'}</h2>
 					${alive.length ? html`<div class="survivors">${alive.map(k => art(k))}</div>` : nothing}
 					${incoming ? damageReport() : nothing}
 					<p>Your units · ${alive.length} survived · ${lost} lost<br>Enemy losses · ${kills}</p>
+					${lost ? html`<p class="gold">${lossReport(b, s.side)}</p>` : nothing}
 					<p>
 						${land ? (s.side === 0 ? 'Orbit secured. The garrison still holds the surface.' : 'Orbit lost. Your mechs must hold the surface.') : b.winner === 1 ? 'The defenders held ' + p.name + '.' : p.name + ' falls to the ' + faction[c.active] + '.'}
 					</p>
@@ -297,7 +320,7 @@ export const hud = function (root: HTMLElement, s: Session) {
 				<div class="tools">${!b ? next : nothing}${help}${menu}</div>
 			</header>
 			<div id="view" class=${b ? 'combat' : ''}>${briefing}</div>
-			${!b ? html`<nav>${button('minus', '', 'minus', 'square')}${button('center', '', 'center', 'square')}${button('plus', '', 'plus', 'square')}${goal ? html`<span class="goal">Take all ${c.size} worlds</span>` : nothing}${button('log', 'Log', 'log')}</nav>` : nothing}
+			${!b ? html`<nav>${button('minus', '', 'minus', 'square')}${button('center', '', 'center', 'square')}${button('plus', '', 'plus', 'square')}${goal ? html`<span class="goal">Take all ${c.size} worlds</span>` : nothing}${needFleet ? html`<span class="need">Build ship + mech<br>on a linked world</span>` : nothing}${button('log', 'Log', 'log')}</nav>` : nothing}
 			<div class="bindings">${hints()}</div>
 			<aside style="--owner:${colors[p.owner]}" class=${b ? 'combat' : ''}>${b ? tactic() : mapPanel}</aside>`;
 	const screen = modal === 'title' ? 'splash' : modal;

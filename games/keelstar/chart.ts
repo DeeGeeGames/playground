@@ -23,10 +23,13 @@ export const plotting = function (s: Session, box: Box) {
 	const { x, y, zoom } = s.camera;
 	const portrait = w < (box.fullHeight ?? h) * 0.94;
 	const scale = Math.min(w / (portrait ? 700 : 980), h / (portrait ? 980 : 700)) * Math.sqrt(9 / s.c.size);
-	const base = clamp(42 * scale, 14, 62);
+	// The dispatch can leave barely three rows in a short landscape view.
+	// Spend the extra vertical margin on separating globes from nameplates.
+	const crowded = h < 250 && s.c.size > 9;
+	const base = clamp(42 * scale, crowded ? 12 : 14, 62);
 	const margin = Math.max(30, base * 2);
 	const width = Math.max(135, w - 2 * margin),
-		height = Math.max(110, h - 2 * margin - 22);
+		height = Math.max(110, h - 2 * margin - (crowded ? 0 : 22));
 	const nodes = s.c.planets.map(p => {
 		const r = base * (p.id === 0 ? 1.12 : 0.54 + p.income * 0.106);
 		return {
@@ -38,14 +41,14 @@ export const plotting = function (s: Session, box: Box) {
 	});
 	// On narrow charts give close neighbors enough room for their nameplates.
 	if (scale < 0.69) {
-		for (let pass = 0; pass < 5; pass++) {
+		for (let pass = 0; pass < (crowded ? 10 : 5); pass++) {
 			for (const a of nodes)
 				for (const b of nodes) {
 					if (a.p.id >= b.p.id) continue;
 					const dx = b.x - a.x,
 						dy = b.y - a.y;
-					const needX = 49 - Math.abs(dx),
-						needY = 2.3 * base + 25 - Math.abs(dy);
+					const needX = (crowded ? 52 : 49) - Math.abs(dx),
+						needY = 2.3 * base + 26 - Math.abs(dy);
 					if (needX <= 0 || needY <= 0) continue;
 					if (needX < needY) {
 						const shift = (dx < 0 ? -1 : 1) * needX * 0.52;

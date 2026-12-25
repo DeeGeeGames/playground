@@ -2,7 +2,7 @@ import { boulder, landscape, colors, glow, gold, planetArt, random, tau } from '
 import { clamp, type Box, type Point } from './chart';
 import { cells, reachable, shot, stats, type Hex, type Shot, type Unit } from './combat';
 import { drawUnit, muzzleOffsets } from './sprites';
-import { salvo, weaponTime, type Session } from './state';
+import { boostContact, landing, salvo, strides, weaponTime, type Session } from './state';
 
 export const same = function (a: Hex, b: Hex) {
 	return a.q === b.q && a.r === b.r;
@@ -173,6 +173,36 @@ const barrage = function (
 	ctx.restore();
 };
 
+// A descending mech casts its shadow on the destination. Keep the exhaust
+// and kicked-up debris behind the sprite so its silhouette stays intact.
+const thrusters = function (ctx: CanvasRenderingContext2D, x: number, y: number, step: number, height: number, time: number) {
+	const flame = Math.min(height, step * (0.42 + 0.1 * Math.sin(time * 67)));
+	for (const sign of [-1, 1]) {
+		const port = x + sign * step * 0.13;
+		const top = y - height + step * 0.08;
+		glow(ctx, port, top + flame * 0.38, step * 0.36, '#3ecfff');
+		ctx.fillStyle = '#64f7ff';
+		ctx.fillRect(port - 0.04 * step, top, 0.08 * step, flame);
+		ctx.fillStyle = '#ffffed';
+		ctx.fillRect(port - 0.025 * step, top, 0.05 * step, flame * 0.72);
+	}
+};
+
+const dust = function (ctx: CanvasRenderingContext2D, x: number, y: number, step: number, t: number) {
+	const rand = random(93);
+	ctx.save();
+	ctx.globalAlpha = 1 - t;
+	glow(ctx, x, y, step * 0.7, '#ffb558');
+	for (let i = 0; i < 24; i++) {
+		const a = rand() * tau;
+		const d = (0.14 + t * (0.3 + rand() * 0.54)) * step;
+		const size = step * (0.04 + rand() * 0.1) * (1 - t * 0.7);
+		ctx.fillStyle = i % 3 ? '#fabb77' : '#ffe2ab';
+		ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.4 - step * t * (1 - t) * rand(), size, size);
+	}
+	ctx.restore();
+};
+
 export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Session) {
 	const b = s.battle,
 		war = s.war,
@@ -305,15 +335,35 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 		let pos = at(u),
 			angle = (u.facing * tau) / 6,
 			walk = 0,
+			altitude = 0,
+			settle = 1,
 			kick = 0;
+		if (s.descent !== null && u.side === 0) {
+			const elapsed = s.descent - landing.stagger * u.id;
+			if (elapsed < 0) continue;
+			const left = Math.max(0, 1 - elapsed / landing.fall);
+			altitude = (pos.y - box.y + step) * left * (0.5 + 0.5 * left);
+			settle = (elapsed - landing.fall) / landing.settle;
+		}
 		if (actor?.id === u.id) {
-			const t = Math.min(1, k * 1.28);
+			const boost = move?.travel === 'boost';
+			const t = boost ? clamp((k - 0.1) / (boostContact - 0.1), 0, 1) : Math.min(1, k * 1.28);
 			const ease = t * t * (3 - 2 * t);
-			pos = towards(at(actor), pos, ease);
 			const start = (actor.facing * tau) / 6;
 			if (a?.type === 'move') {
-				walk = Math.sin(Math.PI * t);
-				pos.y -= step * 0.21 * walk;
+				if (move?.travel === 'march') {
+					walk = strides(k);
+					pos = towards(at(actor), pos, walk / 4);
+				} else {
+					pos = towards(at(actor), pos, ease);
+					if (boost) {
+						altitude = step * 3.6 * t * (1 - t);
+						settle = (k - boostContact) / (1 - boostContact);
+					} else {
+						walk = Math.sin(Math.PI * t);
+						pos.y -= step * 0.21 * walk;
+					}
+				}
 			}
 			if (target && attack && move) {
 				const recoil = clamp((fireTime - salvo.first) / 0.48, 0, 1);
@@ -329,7 +379,7 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 				}
 				guns = muzzleOffsets(u.kind, width, angle, kick, aim, attack.broadside)
 					.map(p => ({ x: pos.x + p.x, y: pos.y - lift + p.y }));
-			} else angle = turn(start, angle, clamp(k * 3, 0, 1));
+			} else angle = turn(start, angle, clamp(k * (move?.travel ? 5 : 3), 0, 1));
 		}
 		if (unit === victim && fireTime > salvo.impact) pos.x += Math.sin(k * 80) * 4 * (1 - k);
 		const { x, y } = pos;
@@ -341,8 +391,13 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 			ctx.globalAlpha = 1;
 		}
 		ctx.globalAlpha = u.done && !u.guard && u.side === b.turn && u.id !== actor?.id ? 0.63 : 1;
-		drawUnit(ctx, u.kind, color, x, y - lift, width, angle, s.time, walk, kick);
+		if (altitude > 0) thrusters(ctx, x, y, step, altitude, s.time);
+		const landingPhase = clamp(settle, 0, 1);
+		if (settle >= 0 && settle < 1) dust(ctx, x, y + step * 0.15, step, settle);
+		const compression = Math.sin(Math.PI * Math.sqrt(landingPhase));
+		drawUnit(ctx, u.kind, color, x, y - lift, width, angle, s.time, { walk, kick, altitude, compression });
 		ctx.globalAlpha = 1;
+		if (altitude > 0) continue;
 		// On the lower diagonals the heading arrow sits beside the HP plate.
 		const dy = Math.sin(angle);
 		ctx.save();
@@ -372,7 +427,8 @@ export const field = function (ctx: CanvasRenderingContext2D, box: Box, s: Sessi
 	// Readouts stay pinned to their hex through shake, recoil and explosions.
 	for (const unit of b.units) {
 		if (!unit.hp && unit !== victim) continue;
-		if (a?.type === 'move' && a.id === unit.id && k < 0.78) continue;
+		if (s.descent !== null && unit.side === 0 && s.descent < landing.fall + landing.stagger * unit.id) continue;
+		if (a?.type === 'move' && a.id === unit.id && k < (move?.travel === 'march' ? 0.87 : 0.78)) continue;
 		const before = unit === victim && target && fireTime < salvo.impact;
 		const u = before ? target : unit === current && predicted ? predicted : unit;
 		const recent = !move && !s.plan && u.side === s.side && u.id === s.lastHit?.target.id ? s.lastHit.shot : null;

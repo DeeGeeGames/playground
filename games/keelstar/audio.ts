@@ -2,10 +2,14 @@ import { salvo, type Session } from './state';
 
 type Cue =
 	| 'tap'
+	| 'deny'
 	| 'broadside'
 	| 'build'
 	| 'move'
 	| 'step'
+	| 'stomp'
+	| 'jets'
+	| 'land'
 	| 'guard'
 	| 'fire'
 	| 'hit'
@@ -17,12 +21,16 @@ type Cue =
 	| 'defeat'
 	| 'turn'
 	| 'launch';
-const pitches: Record<Cue, number[]> = {
+const pitches: Record<Cue, [number, ...number[]]> = {
 	tap: [690, 1030],
+	deny: [280, 168],
 	broadside: [133, 106, 125, 95, 106],
 	build: [330, 495, 660],
 	move: [165, 220, 330],
-	step: [82, 69, 82],
+	step: [116],
+	stomp: [75],
+	jets: [148],
+	land: [89],
 	guard: [440, 294],
 	fire: [190, 108],
 	hit: [90, 48],
@@ -129,6 +137,17 @@ export class Sound {
 		const bus = this.fx;
 		if (!this.context || !bus || !bus.gain.value) return;
 		const t = this.context.currentTime;
+		if (cue === 'jets') {
+			this.tone(bus, t, 3700, 0.67 / speed, 0.31, 'noise', 0.07, 0.11 / speed);
+			this.tone(bus, t, pitches.jets[0], 0.58 / speed, 0.14, 'sine', 0.32, 0.085 / speed);
+			return;
+		}
+		if (cue === 'step' || cue === 'stomp' || cue === 'land') {
+			const duration = (cue === 'land' ? 0.5 : cue === 'stomp' ? 0.3 : 0.16) / speed;
+			this.tone(bus, t, cue === 'step' ? 2360 : 1360, duration, 0.35, 'noise', 0.06, 0.004);
+			this.tone(bus, t, pitches[cue][0], duration, cue === 'step' ? 0.18 : 0.34, 'sine', 0.42, 0.004);
+			return;
+		}
 		if (cue === 'broadside' || cue === 'fire') {
 			const side = cue === 'broadside';
 			const launch = (i: number) => t + Math.max(0, salvo.first + i * salvo.interval - weaponTime) * salvo.duration / speed;
@@ -151,8 +170,8 @@ export class Sound {
 			this.tone(bus, t, won ? 8300 : 1100, 0.95, 0.13, 'noise', 0.1, 0.04);
 			return;
 		}
-		const heavy = ['hit', 'kill', 'step'].includes(cue);
-		const interval = (cue === 'tap' ? 0.035 : cue === 'step' ? 0.13 : heavy ? 0.055 : 0.094) / speed;
+		const heavy = cue === 'hit' || cue === 'kill';
+		const interval = (cue === 'tap' ? 0.035 : heavy ? 0.055 : 0.094) / speed;
 		pitches[cue].forEach((f, i) => {
 			if (heavy)
 				this.tone(
