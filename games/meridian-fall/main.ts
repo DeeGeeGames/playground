@@ -19,9 +19,9 @@ const start = async function (root: HTMLElement) {
 	const audio = createAudio();
 	const game = new Game();
 	const menu = createMenu(game, audio, view.effects.clear);
-	const poll = bind(game, root, life.signal, menu.action, audio.unlock);
+	const controls = bind(game, root, life.signal, menu.action, audio.unlock);
 	const world = ECSpresso.create().withResource('bridge', game).withFixedTimestep(1 / 60).build();
-	world.addSystem('bridge controls').inPhase('preUpdate').setProcess(({ dt }) => poll(dt));
+	world.addSystem('bridge controls').inPhase('preUpdate').setProcess(({ dt }) => controls.poll(dt));
 	world.addSystem('fleet engagement').inPhase('fixedUpdate').withResources(['bridge']).setProcess(function ({ dt, resources: { bridge } }) {
 		const sortie = bridge.sortie;
 		if (!sortie || bridge.page !== 'battle') return;
@@ -36,8 +36,14 @@ const start = async function (root: HTMLElement) {
 		}
 		const id = b.player;
 		stepCombat(b, bridge.input, dt);
+		controls.consumed();
 		bridge.input.ability = false;
 		if (b.events.length) {
+			for (const event of b.events) {
+				if (event.kind !== 'disabled' || event.target !== bridge.target?.id || !bridge.target?.hp) continue;
+				sortie.message = bridge.target.name + ' · ' + event.system + ' disabled';
+				sortie.expires = b.time + 2;
+			}
 			view.effects.emit(b);
 			audio.events(b);
 			b.events.length = 0;
@@ -48,8 +54,7 @@ const start = async function (root: HTMLElement) {
 			sortie.expires = b.time + 4;
 		}
 		if (sortie.outcome === 'victory' && bridge.isStory) {
-			bridge.prefs.completed = Math.max(bridge.prefs.completed, bridge.choice + 1);
-			bridge.save();
+			bridge.recordVictory();
 		} else if (sortie.mission.goal === 'survival' && bridge.prefs.record < sortie.wave) {
 			bridge.prefs.record = sortie.wave;
 			bridge.save();

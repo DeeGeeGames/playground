@@ -58,7 +58,7 @@ export const chapters: readonly Mission[] = [
 	{
 		title: 'A debt of air', sector: 'Cinnabar Cut', goal: 'escort', protectedName: 'Lantern',
 		brief: 'The recorder belongs to Lantern, a hospital ship carrying empty beds and twelve thousand fresh admissions. The Crown wants the ship impounded before it reaches the listening post.',
-		objective: 'Keep Lantern alive until it reaches the post.',
+		objective: 'Keep Lantern alive. Guard its route to the post.',
 		fleet: union(cruiser, frigate, frigate), waves: [crown(frigate, cruiser), crown(cruiser)],
 		radio: 'Lantern  /  A cruiser is crossing our bow. Please clear a lane.',
 		report: 'The post finds every missing heartbeat inside the Meridian, the transit network that ties our worlds together. A Crown officer opens a private channel. “You stole our hour first.”',
@@ -68,7 +68,7 @@ export const chapters: readonly Mission[] = [
 		brief: 'Three days earlier. Commodore Senn of the Brass Crown has been ordered to stop a Union battleship from collecting another hour of time from his home. Take Senn’s chair and cut through the screen.',
 		objective: 'Sink The Bailiff before the extraction completes.',
 		fleet: crown(cruiser, destroyer, frigate), waves: [union(heavy, cruiser, frigate, corvette)],
-		radio: 'Senn  /  Don’t chase the escorts. Mark The Bailiff and concentrate fire.',
+		radio: 'Senn  /  Stay on The Bailiff. Let the escorts pass.',
 		report: 'The Bailiff was flying under sealed orders from Admiral Orra. Aboard its wreck, Senn finds a chart of twenty future collections. Ilex is the first. His daughter lives at the last.',
 	},
 	{
@@ -90,7 +90,7 @@ export const chapters: readonly Mission[] = [
 	{
 		title: 'What we carried', sector: 'Frostline', goal: 'escort', protectedName: 'Lullaby',
 		brief: 'Low Bell has woven a beacon from the memories of the lost. Bring it into real space. Orra’s hunters have orders to destroy anything that speaks with a human voice. Beware of using Veil. It may draw fire onto Lullaby.',
-		objective: 'Escort Lullaby. Target weapons to silence pursuers.',
+		objective: 'Guard Lullaby. Disable the pursuers’ weapons.',
 		fleet: choir(heavy, cruiser, frigate, frigate), waves: [union(corvette, cruiser, destroyer, cruiser), union(heavy, cruiser, frigate)],
 		radio: 'Lullaby  /  The beacon is singing. A ship called Resolute is answering us.',
 		report: 'Vale accepts a memory of a daughter she has yet to raise. She cuts her engines and invites the Choir aboard. Orra declares the entire patrol lost in action.',
@@ -194,8 +194,10 @@ const deploy = function (sortie: Sortie) {
 	for (const [i, hull] of group.hulls.entries()) {
 		const slot = i % 2 === 0 ? i / 2 : -(i + 1) / 2;
 		const marked = m.goal === 'hunt' && i === 0;
+		// The Bailiff is behind its screen. The captain must designate it to bypass the escorts.
+		const depth = marked ? 25 : Math.abs(slot) * 9;
 		const ship = add(b, marked ? m.protectedName ?? 'Flagship' : names(group.faction, i + offset + 4), group.faction, hull, 'enemy',
-			position.x + slot * 20, position.y + Math.sin(i * 4 + wave) * 13, position.z - Math.abs(slot) * 9);
+			position.x + slot * 20, position.y + Math.sin(i * 4 + wave) * 13, position.z - depth);
 		ship.yaw -= angle;
 		if (marked) sortie.mark = ship;
 	}
@@ -226,10 +228,15 @@ export const launch = function (m: Mission, difficulty: number): Sortie {
 };
 
 export const deadline = 65;
+export const escortWave = 23;
+export const survivors = function (s: Sortie) {
+	return s.battle.ships.filter(ship => ship.side === 'fleet' && ship.hp > 0);
+};
+
 export const advance = function (s: Sortie) {
 	const { battle: b, mission: m, asset, mark } = s;
 	if (s.outcome) return;
-	const escorts = b.ships.filter(ship => ship.side === 'fleet' && ship.hp > 0);
+	const escorts = survivors(s);
 	const fail = escorts.length === 0 || (asset && asset.hp <= 0) || (m.goal === 'hunt' && b.time >= deadline);
 	const clear = !b.ships.some(ship => ship.side === 'enemy' && ship.hp > 0);
 	const arrived = asset?.destination && asset.position.distanceTo(asset.destination) < 6;
@@ -239,7 +246,7 @@ export const advance = function (s: Sortie) {
 		s.ended = b.time;
 		return;
 	}
-	if ((clear && (s.wave + 1 < m.waves.length || m.goal === 'survival')) || (m.goal === 'escort' && s.wave === 0 && b.time > 23)) {
+	if ((clear && (s.wave + 1 < m.waves.length || m.goal === 'survival')) || (m.goal === 'escort' && s.wave === 0 && b.time > escortWave)) {
 		s.wave++;
 		if (m.goal === 'survival') {
 			for (const ship of escorts) ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp * .28);

@@ -197,8 +197,18 @@ export const createEffects = function (root: Group) {
 				if (target.id === battle.player) shake = Math.max(shake, e.heavy ? .23 : .06);
 				effects.push({ born, duration: e.heavy ? .78 : .53, draw(p) {
 					const point = target.position.clone().add(offset);
-					if (e.shield) shield(target, point, p, false);
-					shine(point, e.shield ? 0x49cfff : 0xff7b14, e.heavy ? 9 : 4.5, 1 - p);
+					if (e.shield) shield(target, point, e.breach ? Math.min(1, p * 2.6) : p, false);
+					if (e.breach) {
+						// The failing arc sheds a short fan of hot fragments in the impact plane.
+						const normal = offset.clone().normalize();
+						const tangent = normal.clone().cross(Math.abs(normal.y) < .9 ? up : new Vector3(1, 0, 0)).normalize();
+						for (let i = 0; i < 9; i++) {
+							const reach = target.length * (.22 + i % 4 * .05) * (1 - (1 - p) ** 3);
+							const spark = point.clone().addScaledVector(tangent.applyAxisAngle(normal, 2 * Math.PI / 9), reach);
+							shine(spark, 0xffb63e, 1.7, (1 - p) ** 2);
+						}
+					}
+					shine(point, e.breach ? 0xffb63e : e.shield ? 0x49cfff : 0xff7b14, e.heavy ? 9 : 4.5, 1 - p);
 					shine(point, 0xfffaf1, e.heavy ? 4 : 2, 1 - p);
 				} });
 			}
@@ -225,9 +235,18 @@ export const createEffects = function (root: Group) {
 				if (ship.faction === 'union') shield(ship, ship.position, 0, true);
 				else shine(ship.position, palette[ship.faction], ship.length * 2.5, .6);
 			}
-			if (ship.hp < ship.maxHp * .4) {
-				const point = new Vector3(0, .08, .25).multiplyScalar(ship.length).applyEuler(new Euler(ship.pitch, ship.yaw, ship.bank, 'YXZ')).add(ship.position);
-				shine(point, 0xff5110, ship.length * (.5 + Math.sin(time * 25) * .11), .9);
+			if (ship.hp < ship.maxHp * .45 && !(ship.active && ship.faction === 'choir')) {
+				const rotation = new Euler(ship.pitch, ship.yaw, ship.bank, 'YXZ');
+				const point = new Vector3(.04, .135, .29).multiplyScalar(ship.length).applyEuler(rotation).add(ship.position);
+				shine(point, 0xff5110, ship.length * (.52 + Math.sin(time * 25) * .11), .96);
+				// Hot vent debris clears the deck and streams aft under thrust.
+				for (let i = 0; i < 9; i++) {
+					const age = (time * 1.35 + i * .61) % 1;
+					const spread = new Vector3(Math.sin(i * 11) * .19, .16 + .08 * Math.cos(i * 4), .12 + ship.speed * .024);
+					const spark = point.clone().addScaledVector(spread.applyEuler(rotation), age * ship.length);
+					shine(spark, 0xff701a, ship.length * .18, 1 - age);
+					shine(spark, 0xffefb0, ship.length * .06, 1 - age);
+				}
 			}
 		}
 		for (let i = lightIndex; i < lights.length; i++) { const v = lights[i]; if (v) v.visible = false; }

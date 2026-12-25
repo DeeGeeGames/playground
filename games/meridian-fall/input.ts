@@ -64,7 +64,7 @@ export const bind = function (
 	let page = game.page;
 	let owner = -1;
 	let last = 0, muted = 0;
-	let muteHelm = false, muteCamera = false;
+	let muteHelm = false, muteCamera = false, activePad = false;
 	let direction = '', repeat = 0;
 	let reconnect = false;
 	let inactive = false;
@@ -75,6 +75,7 @@ export const bind = function (
 	};
 	// A held button or stick must return to neutral before it can act on a new screen.
 	const latch = function (pad: Gamepad | undefined | null) {
+		activePad = false;
 		muted = last = pad ? buttons(pad) : 0;
 		muteHelm = !!pad && !!(axis(pad.axes[0]) || axis(pad.axes[1]));
 		muteCamera = !!pad && !!(axis(pad.axes[2]) || axis(pad.axes[3]));
@@ -103,7 +104,7 @@ export const bind = function (
 	const losePad = function () {
 		owner = -1;
 		reconnect = true;
-		if (game.device === 'pad') interrupt();
+		if (game.device === 'pad' || activePad) interrupt();
 	};
 	window.addEventListener('gamepaddisconnected', e => { if (owner === e.gamepad.index) losePad(); }, { signal });
 	window.addEventListener('blur', function () { inactive = true; interrupt(); }, { signal });
@@ -199,7 +200,7 @@ export const bind = function (
 	for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
 		window.addEventListener(name, release, { signal });
 
-	return function (dt: number) {
+	const poll = function (dt: number) {
 		sync();
 		if (inactive || document.hidden) return;
 		const pads = getPads();
@@ -226,6 +227,7 @@ export const bind = function (
 			if (!rx && !ry) muteCamera = false;
 			if (muteHelm) x = y = 0;
 			if (muteCamera) rx = ry = 0;
+			activePad = !!(mask || x || y || rx || ry);
 			if (edges || x || y || rx || ry) game.device = 'pad';
 			if (edges) unlock();
 			if (page !== 'battle') {
@@ -242,7 +244,9 @@ export const bind = function (
 				return;
 			}
 			for (const [i, command] of bridgeButtons.entries()) {
-				if ((edges & (1 << i)) && !continuous.has(command)) send(command);
+				if (!(edges & (1 << i))) continue;
+				if (continuous.has(command)) taps.add(command);
+				else send(command);
 				if (game.page !== 'battle') return;
 			}
 		}
@@ -253,7 +257,6 @@ export const bind = function (
 			game.orbit.pitch *= Math.exp(-5 * dt);
 		}
 		const held = new Set([...keys.values(), ...pointers.values(), ...taps]);
-		taps.clear();
 		for (const [i, command] of bridgeButtons.entries()) if (mask & (1 << i)) held.add(command);
 		const on = function (key: string) { return Number(held.has(key)); };
 		game.input.turn = on('right') - on('left') || axis(stick?.turn) || x;
@@ -263,4 +266,6 @@ export const bind = function (
 		game.input.fire = held.has('fire') || !!(mouse & 1);
 		game.input.torpedo = held.has('torpedo') || !!(mouse & 2);
 	};
+	// At high refresh rates a render may run without a combat step.
+	return { poll, consumed() { taps.clear(); } };
 };

@@ -76,10 +76,10 @@ nav {display:grid;gap:clamp(3px,.62vh,9px);margin-top:1.3em}
 footer {display:flex;gap:2.3em;color:var(--fog);position:absolute;left:var(--left);bottom:var(--bottom);letter-spacing:.095em;font-size:clamp(11px,.74rem,18px)}
 kbd {display:inline-block;vertical-align:middle;text-align:center;padding:.2em .52em .24em;font:600 .94em/1 Barlow,sans-serif;letter-spacing:.07em;border:1px solid #b8d4ef80;border-radius:4px;color:#e3f2ff;margin-right:.34em}
 .objective {color:var(--ice);border-left:3px solid;padding:.45em .85em;background:linear-gradient(90deg,#20547366,transparent)}
-.route {display:flex;gap:.6em;margin:1.3em .2em}
-.route i {width:1.5em;height:.32em;background:#466080;transform:skewX(-30deg)}
-.route .done {background:var(--ice)}
-.route .current {background:var(--gold);box-shadow:0 0 12px #ffc3639e}
+.route {display:flex;gap:.6em;margin:1.1em .2em .6em}
+.route i {width:1.5em;height:1.2em;border-top:.32em solid #466080;text-align:center;color:var(--gold);font-style:normal;line-height:1.05}
+.route .done {border-color:var(--ice)}
+.route .current {border-color:var(--gold);box-shadow:0 -4px 9px -4px #ffcc7899}
 dl,.systems {color:var(--ice);font-size:.9rem}
 dl {display:grid;grid-template-columns:1fr 1fr;text-transform:uppercase;letter-spacing:.09em}
 dd,dt {margin:0;padding:.36em 0;border-bottom:1px solid var(--line)}
@@ -143,3 +143,67 @@ th {color:var(--ice)}
 	.controls td,.controls th {padding:.11em}
 	.controls .guide p {margin:.46em 0}
 }
+
+.honor {display:flex;align-items:center;gap:.55em;color:var(--fog);font-size:.94rem;margin:.75em 0;line-height:1.24}
+.honor i {font:1.7em/1 Display,sans-serif;color:#82abc8}
+.honor.earned,.honor.earned i {color:var(--gold)}
+.honor.earned i {text-shadow:0 0 .65em #ffc250}
+.tactics section {justify-content:space-between;gap:3vw}
+.tactics .page {flex-shrink:0}
+.tactics .systems {margin:.4em 0}
+.tactics nav {margin-top:1em}
+.tactics .adjust {letter-spacing:.04em}
+.plot {
+	margin:auto 0;text-align:center;width:42vw;max-width:33rem;padding:1.1em;
+	background:radial-gradient(ellipse at 50% 35%,#0c344daf,#020e20ed 76%);
+	border-block:1px solid var(--line);
+}
+.radar {display:block;width:min(100%,50vh);margin:.35em auto;overflow:visible}
+.blip {cursor:pointer}
+.blip:hover {stroke:white}
+.key {display:flex;gap:1.2em;justify-content:center;font-size:.9em;white-space:nowrap;color:var(--gold)}
+.key span:nth-child(2) {color:var(--red)}
+.key span:last-child {color:var(--ice)}
+.contact-log {margin:1em 0 0;padding:.75em 0;border-top:1px solid var(--line)}
+.contact-log strong {color:var(--red);letter-spacing:.04em}
+.plot p {max-width:29em;min-height:2.9em;color:var(--ice);margin:0 auto;font-size:.93em;text-wrap:balance}
+@media(max-height:600px) and (min-aspect-ratio:8/9) {
+	.tactics .page {width:47vw}
+	.tactics .plot {position:sticky;top:0;align-self:flex-start;margin-block:0;max-height:95vh}
+	.tactics .adjust {font-size:clamp(11px,2.15vw,14px);padding-left:.6em}
+	.tactics .adjust i {width:1.35em}
+	.plot {font-size:clamp(11px,1.9vw,14px);padding:.3em .55em}
+	.plot .radar {width:min(85%,39vh)}
+	.contact-log {margin:.4em 0 0;padding:.3em 0}
+	.key {font-size:.86em;gap:.6em}
+	.plot p {line-height:1.17}
+}
+@media(max-aspect-ratio:8/9) {
+	.tactics section {flex-direction:column;gap:0;justify-content:safe center}
+	.tactics .page {display:contents}
+	.tactics nav {order:1;margin-top:.6em}
+	.tactics .option {height:clamp(33px,5vh,44px)}
+	.tactics .page>small:first-child {display:none}
+	.plot {margin:0;width:100%;max-width:none;font-size:clamp(12px,3.4vw,16px);display:grid;grid-template-columns:42% 58%;padding:.4em;align-items:center}
+	.plot>small {grid-area:1/2;font-size:.82em}
+	.contact-log {grid-area:2/2;margin:0;padding:.3em;border:0}
+	.key {grid-area:4/1/5/3;margin-top:.2em}
+	.plot p {min-height:0;grid-area:3/2;padding:0 .3em;line-height:1.2}
+	.plot .radar {grid-area:1/1/4/2;width:100%;max-height:22vh;margin:0}
+	.tactics .page>small {font-size:.73rem;letter-spacing:.06em}
+	.tactics .adjust {font-size:clamp(12px,4vw,17px);padding-left:.75em}
+	.tactics .adjust i {width:1.35em}
+	.tactics h1 {margin-bottom:.2em}
+	.key {font-size:.86em;gap:.6em}
+	.tactics .systems {font-size:.84rem}
+}
+@media(max-height:650px) and (max-aspect-ratio:8/9) {
+	.tactics h1 {display:none}
+	.tactics .option {height:32px}
+	.tactics section {padding-block:1.5vh}
+	.tactics .systems {font-size:.77rem}
+	.plot {font-size:11.5px}
+}
+.audio-prompt {display:block;margin:.6em auto;padding:.52em .8em;color:var(--gold);background:#021124e6;border:1px solid var(--line)}
+.boot a {opacity:0;animation:reveal .5s 5s forwards}
+@keyframes reveal {to {opacity:1}}

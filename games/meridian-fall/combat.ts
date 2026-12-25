@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { acquire, navigate, separate } from './combat-helm';
-import { abilityCooldown, beamCost, canFire, cloaked, combatStats, facing, forward } from './combat-stats';
+import { abilityCooldown, beamCost, canFire, cloaked, combatStats, facing, forward, weaponRate } from './combat-stats';
 import type { Battle, Facing, Helm, System, Target, Torpedo, Vessel } from './types';
 
 export { abilityName, abilityCooldown, beamCost, beamRange, torpedoRange, combatStats, createVessel, canFire, facing } from './combat-stats';
@@ -22,10 +22,7 @@ const recharge = function (ship: Vessel, dt: number) {
 		}
 	}
 
-	const weapons = ship.systems.weapons;
-	const supply = ship.power === 'weapons' ? 1.4 : ship.power === 'balanced' ? 1 : .85;
-	const overdrive = ship.faction === 'crown' && ship.active > 0 ? 2 : 1;
-	const cycle = dt * overdrive * supply * (weapons < .2 ? 0 : .5 + weapons * .5);
+	const cycle = dt * weaponRate(ship);
 	ship.charge = Math.min(1, ship.charge + cycle * .14);
 	ship.beamDelay = Math.max(0, ship.beamDelay - cycle);
 	ship.reload = Math.max(0, ship.reload - cycle);
@@ -73,15 +70,39 @@ const damage = function (battle: Battle, ship: Vessel, from: Vector3, amount: nu
 	const opening = heavy ? remaining : remaining * .78;
 	const precise = system !== 'hull';
 	const component = precise ? system : incidental[arc];
-	const wear = precise ? (opening + amount * .12) / (ship.maxHp * .25) : opening / ship.maxHp;
-	ship.systems[component] = Math.max(0, ship.systems[component] - wear);
-	ship.hp = Math.max(0, ship.hp - opening * (precise ? .72 : 1));
+	const wear = precise ? (opening + amount * .05) / (ship.maxHp * .25) : opening / ship.maxHp;
+	const previous = ship.systems[component];
+	ship.systems[component] = Math.max(0, previous - wear);
+	ship.hp = Math.max(0, ship.hp - opening * (precise ? .64 : 1));
+	if (ship.systems[component] < .2 && previous >= .2) {
+		battle.events.push({ kind: 'disabled', target: ship.id, system: component });
+	}
 	const point = impactPoint(ship, from, shield);
-	battle.events.push({ kind: 'hit', target: ship.id, point, shield, heavy });
+	const breach = shield && (ship.shields[arc] === 0 || ship.systems.shields < .2);
+	battle.events.push({ kind: 'hit', target: ship.id, point, shield, breach, heavy });
 	if (ship.hp === 0) battle.events.push({ kind: 'destroy', target: ship.id });
 };
 
 const missileSpeed = 38;
+const hitRadius = function (target: Vessel) { return target.length * .43; };
+
+export const incoming = function (battle: Battle, ship: Vessel) {
+	let count = 0, seconds = Infinity;
+	let arc: Facing | undefined;
+	for (const shot of battle.torpedoes) {
+		if (shot.target !== ship.id) continue;
+		count++;
+		const offset = shot.position.clone().sub(ship.position);
+		const distance = offset.length() - hitRadius(ship);
+		const closing = missileSpeed + forward(ship).dot(offset.normalize()) * ship.speed;
+		const eta = Math.max(0, distance / closing);
+		if (eta >= seconds) continue;
+		seconds = eta;
+		arc = facing(ship, shot.position);
+	}
+	return arc ? { arc, seconds, count } : undefined;
+};
+
 const intercept = function (at: Vector3, target: Vessel) {
 	const delta = target.position.clone().sub(at);
 	const lead = delta.length() / missileSpeed;
@@ -95,7 +116,7 @@ const track = function (battle: Battle, shot: Torpedo, dt: number) {
 	const direction = intercept(shot.position, target);
 	shot.velocity.lerp(direction.multiplyScalar(missileSpeed), Math.min(1, 5 * dt)).setLength(missileSpeed);
 	const step = shot.velocity.clone().multiplyScalar(dt);
-	const radius = target.length * .43;
+	const radius = hitRadius(target);
 	const offset = target.position.clone().sub(shot.position);
 	const progress = Math.min(1, Math.max(0, offset.dot(step) / (step.lengthSq() || 1)));
 	if (offset.addScaledVector(step, -progress).lengthSq() <= radius * radius) {
@@ -144,11 +165,14 @@ const command = function (battle: Battle) {
 
 export const stepCombat = function (battle: Battle, input: Helm, dt: number) {
 	const leader = command(battle);
+	if (battle.order === 'guard' && !battle.ships.some(s => s !== leader && s.side === 'fleet' && s.hp > 0)) battle.order = 'focus';
 	if (input.turn || input.pitch || input.throttle) battle.auto = false;
 	for (const ship of battle.ships) {
 		if (ship.hp <= 0) continue;
 		recharge(ship, dt);
 		if (ship.cooldown > 0 || ship.hull === 'station' || (ship.hull === 'transport' && ship.faction !== 'choir')) continue;
+		// A screening Choir wing must stay visible to draw locks.
+		if (battle.order === 'guard' && ship !== leader && ship.side === 'fleet' && ship.faction === 'choir') continue;
 		const threatened = arcs.some(arc => ship.shields[arc] <= ship.maxShield * .45 && ship.shieldDelay[arc] > 0);
 		if (ship === leader ? input.ability : threatened) activate(battle, ship);
 	}
