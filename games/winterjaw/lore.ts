@@ -8,7 +8,7 @@ export const abilities = [
 	{ level: 1, title: 'Fang chain', help: 'Hold Bite for a three-hit chain. The last bite sweeps through nearby foes.' },
 	{ level: 2, title: 'Pounce', help: 'Leap up to 8 m and stagger your quarry. Costs 24 breath.' },
 	{ level: 3, title: 'Rally howl', help: 'Stun nearby wolves and regain life. Recovers in 18 seconds.' },
-	{ level: 5, title: 'Riposte', help: 'Evade a strike at the last moment. Your next hit deals double damage.' },
+	{ level: 5, title: 'Riposte', help: 'Evade on gold. Your next hit within 2.2 seconds deals double damage.' },
 	{ level: 7, title: 'Blood warmth', help: 'Bring down any rival to recover 8 life.' },
 	{ level: 10, title: 'Avalanche', help: 'Pounce strikes every enemy within 4 m of landing.' },
 	{ level: 13, title: 'Long song', help: 'Howl recovers twice as fast.' },
@@ -98,7 +98,7 @@ export const echoes = [
 ];
 
 export const vows = [
-	{ goal: 'Share a kill with the den', name: 'Pip finds his feet', story: 'Pip swallows, then tugs at your ear. “Come listen with me at the den. I know where the sound comes through.”' },
+	{ goal: 'Share a kill with the den', name: 'Pip finds his feet', story: 'Pip swallows. When he looks up, his ears are high again. “Come listen with me at the den. I know where the sound comes through.”' },
 	{ goal: 'Drink at a coastal spring', name: 'Fresh beneath the salt', story: 'You drink. Fern watches, then digs until the little spring runs clear. The pack can follow the herds to the coast again. Their water keeps your throat cool.' },
 	{ goal: 'Howl at a mountain spring', name: 'A crack in the ice', story: 'Your call resonates in the hollow beneath the ice. A seam opens. All the way down to the den, there is the sound of running water. Rowan answers from the valley.' },
 ];

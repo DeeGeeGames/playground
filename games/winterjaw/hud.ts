@@ -1,5 +1,6 @@
 import { keycap, symbols } from './art';
-import { closest, moveName, preyType, radius, type Body, type Event, type Game } from './game';
+import { biteArc, dodgeCost, moveName, radius, warning } from './combat';
+import { closest, preyType, type Body, type Event, type Game } from './game';
 import type { Device } from './input';
 import { echoes, lands, packs, ranks } from './lore';
 import { level, maxBreath, maxLife, points, type Settings } from './progress';
@@ -39,20 +40,37 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		draw.lineTo(c, d);
 		draw.stroke();
 	};
-	const mark = function(point: Point, dy: number, label: string, color: string, u: number, fraction = -1) {
+	const labels: { x: number; y: number; width: number }[] = [];
+	const mark = function(point: Point, dy: number, label: string, color: string, u: number, fraction = -1, urgent = false) {
 		const { x, y, visible } = scene.project(point, dy);
 		if (!visible || x < 0 || y < 0 || y > innerHeight || x > innerWidth) return;
-		if (y < innerHeight * 0.18 && !label.startsWith('!')) return;
+		const top = innerWidth <= innerHeight ? innerHeight * 0.32 : Math.max(innerHeight * 0.19, 7.8 * u);
+		const danger = label.startsWith('!');
+		if (y < top && !danger) return;
 		draw.save();
-		draw.translate(x, Math.max(innerHeight * 0.19, y));
-		draw.font = font(1.06 * u);
+		draw.font = font((urgent ? 1.2 : 1.06) * u);
 		draw.textAlign = 'center';
-		draw.fillStyle = '#0b111ade';
 		const width = draw.measureText(label).width + 1.1 * u;
+		const cx = clamp(x, width / 2, innerWidth - width / 2);
+		let cy = Math.max(top, y);
+		// Keep clustered names readable, especially the family at the den.
+		const overlaps = function() {
+			return labels.some(p => Math.abs(cx - p.x) < (width + p.width) / 2 && Math.abs(cy - p.y) < 2 * u);
+		};
+		while (cy >= top && overlaps()) cy -= u * 2.1;
+		if (cy < top) {
+			if (!danger) { draw.restore(); return; }
+			cy = top;
+			while (overlaps()) cy += u * 2.1;
+		}
+		labels.push({ x: cx, y: cy, width });
+		draw.translate(cx, cy);
+		draw.fillStyle = urgent ? '#ffe19f' : '#0b111ade';
 		draw.fillRect(-width / 2, -1.25 * u, width, 1.66 * u);
-		draw.fillStyle = color;
+		draw.fillStyle = urgent ? '#231713' : color;
 		draw.fillText(label, 0, -0.08 * u);
-		if (fraction >= 0) draw.fillRect(-width / 2, u * 0.4, width * fraction, u * 0.18);
+		draw.fillStyle = color;
+		if (fraction >= 0) draw.fillRect(-width / 2, u * 0.4, width * fraction, u * (urgent ? 0.34 : 0.18));
 		draw.translate(0, u * 1.04);
 		draw.rotate(0.7854);
 		draw.fillRect(-u * 0.23, -u * 0.23, u * 0.46, u * 0.46);
@@ -75,43 +93,45 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		draw.strokeStyle = color;
 		draw.stroke();
 	};
-	const threat = function(a: Body, game: Game, u: number) {
+	const threat = function(a: Body, game: Game, u: number, dodge: string) {
 		if (a.hp <= 0) return;
-		const warning = a.windup > 0;
+		const attack = warning(a, game.hero);
+		const urgent = attack?.urgent && game.evade <= 0 && game.breath >= dodgeCost
+			&& (game.hero.move === 'idle' || game.hero.move === 'bite');
 		const color = a.strike === 'frost' ? cyan : red;
 		const name = a.kind === 'alpha' ? packs[game.site]?.alpha ?? 'Alpha' : a.kind === 'guard' ? 'Guard' : a.kind;
-		if (warning || a.move === 'leap' && a.strike === 'quake') {
+		if (attack) {
 			const area = a.strike === 'quake';
 			const target = area ? a.aim : a;
-			const t = clamp(1 - a.windup / a.tell, 0, 1);
+			const t = attack.fill;
 			const r = radius(a.strike);
 			if (a.strike === 'rush') {
 				draw.lineWidth = u * 0.22;
-				draw.strokeStyle = red;
+				draw.strokeStyle = urgent ? gold : red;
 				for (const side of [-1, 1]) {
 					const start = scene.project(offset(a, a.yaw + side * Math.PI / 2, r), 0.12);
 					const end = scene.project(offset(a.aim, a.yaw + side * Math.PI / 2, r), 0.12);
 					if (start.visible && end.visible) line(start.x, start.y, end.x, end.y);
 				}
 			} else {
-				const arc = area || a.strike === 'frost' ? Math.PI : 1.28;
+				const arc = area || a.strike === 'frost' ? Math.PI : biteArc;
 				ring(target, r, color, color + '2a', a.yaw, arc);
-				ring(target, r * t, color, color + '21', a.yaw, arc);
+				ring(target, r * t, urgent ? gold : color, color + '21', a.yaw, arc);
 			}
 		}
 		if (game.locked === a) ring(a, 1.26, gold, '#ffcf8420');
-		if (a.kind === 'guard' || a.kind === 'alpha' || a.hostile || warning || game.locked === a || a.hp < a.max || game.scent) {
-			const text = warning ? '!  ' + moveName[a.strike] : a.stun > 0 ? 'Stunned' : name;
+		if (a.kind === 'guard' || a.kind === 'alpha' || a.hostile || attack || game.locked === a || a.hp < a.max || game.scent) {
+			const text = attack ? '!  ' + (urgent && dodge ? dodge : moveName[a.strike]) : a.stun > 0 ? 'Stunned' : name;
 			mark(a, a.kind === 'hare' ? 0.8 : a.kind === 'alpha' || a.kind === 'deer' ? 2.48 : 1.85,
-				text, warning ? color : preyType(a.kind) || a.stun > 0 ? gold : '#fff4df', u, warning ? 1 - a.windup / a.tell : a.hp / a.max);
-			if (warning && distance(a, game.hero) < 12) {
+				text, attack ? color : preyType(a.kind) || a.stun > 0 ? gold : '#fff4df', u, attack?.fill ?? a.hp / a.max, urgent);
+			if (attack && distance(a, game.hero) < 12) {
 				const v = scene.project(a, 1);
 				if (!v.visible || v.x < 0 || v.x > innerWidth || v.y > innerHeight * 0.87) {
 					const diff = angle(scene.camera.yaw - heading(game.hero, a));
 					const x = innerWidth * (0.5 + 0.41 * Math.sin(diff));
 					const y = innerHeight * (0.5 - 0.29 * Math.cos(diff));
 					draw.font = font(u * 2);
-					draw.fillStyle = color;
+					draw.fillStyle = urgent ? gold : color;
 					draw.fillText('⚠', x, y);
 				}
 			}
@@ -242,6 +262,7 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			draw.scale(ratio, ratio);
 		}
 		draw.clearRect(0, 0, innerWidth, innerHeight);
+		labels.length = 0;
 		if (game.celebration > 0) {
 			const sceneTitle = '<div class="cinema"><strong>' + (game.trial ? 'Night watch · ' + game.streak + ' / 9' : (packs[game.site]?.name ?? '') + ' claimed') + '</strong></div>';
 			if (prev !== sceneTitle) { controls = ''; prev = sceneTitle; container.innerHTML = sceneTitle; }
@@ -272,17 +293,18 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			for (const f of game.family) if (game.scent) hud(f, 2, f.kind === 'sister' ? 'Fern' : f.kind === 'pup' ? 'Pip' : 'Rowan', gold);
 			if (distance(home, h) > 4) hud(home, 2, 'Hollow den', gold);
 		}
+		const pad = mode === 'pad', touchMode = mode === 'touch';
+		const dodge = !settings.hints ? '' : pad ? 'B · Dodge' : touchMode ? 'Dodge' : 'Space · Dodge';
 		for (const a of game.trial ? game.enemies : [...game.wildlife, ...game.enemies]) {
 			if (distance(h, a) > (game.scent ? 42 : 24)) continue;
 			if (a.hp <= 0 && a.respawn > 14) mark(a, 1.05, 'Meat', gold, u);
-			else threat(a, game, u);
+			else threat(a, game, u, dodge);
 		}
 		renderEffects(dt, u);
 		if (!game.trial) compass(game, u, point, Boolean(destination));
 		remaining -= dt;
 		const land = packs[game.site];
 		const alpha = game.enemies.find(a => a.kind === 'alpha' && a.hp > 0);
-		const pad = mode === 'pad', touchMode = mode === 'touch';
 		const cap = function(p: string, k: string) { return keycap(pad ? p : k); };
 		const prompt = game.interaction;
 		const atIce = game.spring && region(h) === 'mountain' && !s.thaw && !game.trial;
@@ -296,11 +318,16 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		const nearStone = stone >= 0;
 		const call = (touchMode ? 'Howl · ' : cap('RB', 'R')) + (game.note ? 'Answer the stone' : 'Start echo run · ' + echoWindow(s) + 's');
 		const away = game.note ? 'Sprint to stone ' + (game.note + 1) : s.trail === 'fen' ? 'Seek stone 1' : '';
+		const prey = !land && settings.hints && h.move === 'idle' ? game.target : undefined;
+		const hunting = prey && preyType(prey.kind) && !prey.hostile && (game.scent || !s.hunts && point === prey);
+		const hunt = !hunting ? '' : distance(h, prey) <= 4 && game.breath >= 8 ? (touchMode ? 'Bite' : cap('X', 'J') + 'Bite') + ' · ' + prey.kind :
+			!s.hunts ? (touchMode ? '' : cap('LT', 'C')) + 'Hold Scent · Stalk within 4 m' : '';
 		const cue = game.cut ? game.cut.name + ' sealed · See Map' :
 			nearStone ? stone === game.note ? call : away :
 			atIce ? level(s) < 3 ? 'Howl at level 3' : (touchMode ? 'Howl' : cap('RB', 'R')) + ' Break the ice' :
+			hunt && prompt?.action === 'Rest' && h.hp >= h.max ? hunt :
 			prompt ? (touchMode ? 'Use · ' : cap('A', 'E')) + prompt.action :
-			nearStag ? (touchMode ? '' : cap('LT', 'C')) + (game.stalking > 0 ? 'Hold Scent · ' + Math.floor(game.stalking * 50) + '%' : 'Hold Scent · Get within 7 m') : '';
+			nearStag ? (touchMode ? '' : cap('LT', 'C')) + (game.stalking > 0 ? 'Hold Scent · ' + Math.floor(game.stalking * 50) + '%' : 'Hold Scent · Get within 7 m') : hunt;
 		const task = game.trial ? 'Night watch · ' + (game.streak + 1) + ' / 9' : land ? (alpha ? 'Kill the alpha' : 'Guards slain  ' + s.guards[game.site] + ' / ' + land.guards) : tip;
 		const hint = function(key: string, label: string, cooldown = 0) { return '<span>' + key + (cooldown > 0 ? Math.ceil(cooldown) + 's' : label) + '</span>'; };
 		const guide = land ? hint(cap('LB', 'F'), 'Focus') : hint(cap('LT', 'C'), 'Scent') + hint(cap('RT', 'Shift'), 'Sprint');
@@ -319,7 +346,8 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		}
 		const shade = s.health < maxLife(s) * 0.24 || h.wound > 0 ? 'wounded' : game.scent ? 'smell' : '';
 		const stats = `<strong>${s.wolf.name} <small>· ${ranks[s.wins.length]}</small></strong>${meter('life', s.health / maxLife(s))}${meter('breath', game.breath / maxBreath(s))}
-			<div class="pair">${meter('food', s.hunger / 100)}${meter('water', s.thirst / 100)}</div>`;
+			<div class="pair">${meter('food', s.hunger / 100)}${meter('water', s.thirst / 100)}</div>
+			${game.counter > 0 ? '<div class="riposte">✦ Riposte ×2</div>' : ''}`;
 		const content = `
 			<div class="mission"><b>${land?.name ?? lands[terrain]}</b><span class="${destination || land ? '' : 'main-trail'}">${destination || land ? '' : '◇ '}${task}</span>
 			${!land && !game.note ? '<span class="promise">' + (destination ? 'Map · Mother’s song' : quest.prize) + '</span>' : ''}

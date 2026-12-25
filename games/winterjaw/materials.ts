@@ -28,6 +28,19 @@ export const surfaceMap = function(name: 'grass' | 'gneiss' | 'loam') {
 };
 export type SurfaceMap = ReturnType<typeof surfaceMap>;
 
+// Keep each floating gem or band out of the same sightline as its stone.
+export const markerMaterial = function(color: number, focus: THREE.Vector3) {
+	const material = new THREE.MeshBasicMaterial({ color });
+	material.onBeforeCompile = function(shader) {
+		shader.uniforms['focus'] = new THREE.Uniform(focus);
+		shader.vertexShader = 'varying vec3 world;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+			'#include <begin_vertex>\nworld = (modelMatrix * vec4(position, 1.)).xyz;');
+		shader.fragmentShader = 'uniform vec3 focus; varying vec3 world;\n' +
+			shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + sightline);
+	};
+	return material;
+};
+
 // Neutral detail maps are sampled as linear multipliers on the biome colours.
 // Project in world space so the pattern crosses chunk and geometry boundaries.
 export const rockMaterial = function(stone: SurfaceMap, focus?: THREE.Vector3) {

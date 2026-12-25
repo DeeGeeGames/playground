@@ -49,7 +49,7 @@ export const reached = function(s: Journey, beat: Song) {
 };
 export const forestWon = function(s: Journey) { return s.wins.some(i => i < 3); };
 export const vowStory = function(s: Journey, i: number) {
-	if (i === 0 && !forestWon(s)) return 'Pip swallows, then tugs at your ear. “I know where the sound comes through. Chase one pack out of the woods and I’ll show you.”';
+	if (i === 0 && !forestWon(s)) return 'Pip swallows. When he looks up, his ears are high again. “I know where the sound comes through. Chase one pack out of the woods and I’ll show you.”';
 	return vows[i]?.story ?? '';
 };
 export const beyondValley = function(s: Journey) {
@@ -84,7 +84,7 @@ export const objective = function(s: Journey, quarry: Point | undefined, stag: P
 	if (homecoming(s) && !s.ended && s.trail === 'lost') {
 		return next('Homecoming', 'Lead the pack at home', 'Take your place as Alpha, then listen to Pip at the den to follow Mother’s trail.', home, 'Unlock Night watch');
 	}
-	if (!s.hunts) return next('The smallest share', 'Hunt & feed Pip', 'Hold Scent to stalk. Bite within 3 m, then use the kill to share it.', quarry ?? home, west);
+	if (!s.hunts) return next('The smallest share', 'Hunt & feed Pip', 'Hold Scent to stalk. Bite within 4 m, then use the kill to share it.', quarry ?? home, west);
 	if (s.trail === 'lost') {
 		if (!forestWon(s) && first) return next('A path for Pip', 'Defeat ' + first.alpha, 'Win any Hearthwood border so Pip can show you where he heard Mother.', first, west);
 		return next('Under stone', 'Listen to Pip at home', 'Return to the den and listen to your little brother. The map lets you travel home.', home, west);
