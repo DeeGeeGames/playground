@@ -38,8 +38,9 @@ const isPlanet = function (p: unknown, expected: Planet): p is Planet {
 
 const isWar = function (value: unknown, worlds: Planet[], active: Force): value is War {
 	if (!isRecord(value)) return false;
-	const { from, to, cargo, battle } = value;
+	const { from, to, cargo, battle, delegated } = value;
 	if (!natural(from) || !natural(to) || !isRoster(cargo) || !isBattle(battle)) return false;
+	if (delegated !== undefined && (delegated !== true || battle.winner === null)) return false;
 	const a = worlds[from];
 	const b = worlds[to];
 	if (!a?.spent || a.owner !== active || !a.links.includes(to) || !b || b.owner === active

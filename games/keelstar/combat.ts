@@ -212,21 +212,51 @@ export const act = function (b: Battle, a: Action): Battle {
 	return { ...b, units };
 };
 
-// Compare complete maneuver + shot plans, then issue one order. Re-evaluation
-// after the maneuver gives the renderer and save system a real turn boundary.
-export const aiAction = function (b: Battle): Action {
-	const u = b.units.find(t => active(b, t));
-	if (!u) return { type: 'end' };
+const maneuvers = function (b: Battle, u: Unit) {
 	const id = u.id;
 	const plans: Extract<Action, { type: 'move' | 'rotate' }>[] = [];
 	if (!u.moved) {
 		plans.push({ type: 'rotate', id, step: -1 }, { type: 'rotate', id, step: 1 });
 		for (const to of reachable(b, u)) plans.push({ type: 'move', id, to });
 	}
+	return [null, ...plans];
+};
+
+// Each foe gets its own best legal shot from this position. This describes
+// exposure, not a prediction of the AI's target or a combined damage total.
+export const returnFire = function (b: Battle, id: number) {
+	const unit = b.units[id];
+	if (!unit?.hp || unit.side !== b.turn || b.winner !== null) return null;
+	const next = endTurn(b);
+	if (next.winner !== null) return null;
+	let strongest: { kind: Kind; hit: Shot } | undefined;
+	let count = 0;
+	for (const foe of next.units) {
+		if (!active(next, foe)) continue;
+		let canHit = false;
+		for (const plan of maneuvers(next, foe)) {
+			// A move preview assumes an unguarded unit, even though ending
+			// the turn without firing would automatically raise Guard.
+			const hit = shot(next, plan ? maneuver(foe, plan) : foe, unit);
+			if (!hit) continue;
+			canHit = true;
+			if (!strongest || hit.damage > strongest.hit.damage) strongest = { kind: foe.kind, hit };
+		}
+		if (canHit) count++;
+	}
+	return strongest ? { ...strongest, count } : null;
+};
+
+// Compare complete maneuver + shot plans, then issue one order. Re-evaluation
+// after the maneuver gives the renderer and save system a real turn boundary.
+export const aiAction = function (b: Battle): Action {
+	const u = b.units.find(t => active(b, t));
+	if (!u) return { type: 'end' };
+	const id = u.id;
 	const foes = b.units.filter(t => t.side !== u.side && t.hp > 0);
 	let best = -Infinity;
 	let order: Action = { type: 'guard', id };
-	for (const plan of [null, ...plans]) {
+	for (const plan of maneuvers(b, u)) {
 		const p = plan ? maneuver(u, plan) : u;
 		for (const v of foes) {
 			const hit = shot(b, p, v);

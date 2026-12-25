@@ -49,6 +49,8 @@ export const campaignMenu = function (s: Session) {
 					${button('sound', 'FX ' + ['off', '1', '2', '3'][s.sound])}
 				</div>
 				${button('fast', 'Battle speed · ' + (s.fast ? 'Fast' : 'Standard'))}
+				${button('delegateSafe', 'Delegate safe wins · ' + (s.delegateSafe ? 'On' : 'Off'))}
+				<p>Let officers fight new battles they can win without losing a unit. You still review each result.</p>
 				${document.fullscreenEnabled ? button('fullscreen', document.fullscreenElement ? 'Windowed' : 'Fullscreen', 'center') : nothing}
 				${activation}${help}${back}`;
 		case 'credits':
@@ -63,6 +65,10 @@ export const campaignMenu = function (s: Session) {
 					? 'The original save could not be loaded. Replacing it will erase it permanently.'
 					: 'Your current campaign and its progress will be lost.'}</p>
 				${button('cancel', 'Keep current campaign', 'back', 'primary')}${button('replace', 'Replace and start')}`;
+		case 'rematch':
+			return html`<h2>Replay this galaxy?</h2>
+				<p>Start again on the same ${c.size} worlds at ${c.difficulty} difficulty. Your current result and log will be replaced.</p>
+				${button('cancel', 'Keep result', 'back', 'primary')}${button('replay', 'Replay from turn 1', 'world')}`;
 		case 'leave':
 			return html`<h2>Leave without saving?</h2><p>Your latest progress will be lost if you leave the game.</p>
 				${button('cancel', 'Stay', 'back', 'primary')}${button('leave', 'Leave game')}`;
@@ -94,6 +100,10 @@ export const campaignMenu = function (s: Session) {
 					mech to invade. Leave defenders behind or build replacements.
 				</p>
 				<p>
+					Use ⇄ to cycle formations. Each letter marks a unit's starting hex. F is Frigate, C is Cruiser,
+					S is Scout and T is Titan. The gold lead starts closest to the enemy and acts first on Auto.
+				</p>
+				<p>
 					Each departure costs one order. After a transfer or conquest, both ports can still build but cannot launch again this turn. Begin each turn with
 					two orders plus one per four worlds. Build up to four ships and four mechs per planet. Income includes a
 					4 credit stipend.
@@ -103,7 +113,7 @@ export const campaignMenu = function (s: Session) {
 					Watch for extra defenders at +4 worlds.</p>
 				<h3>Break orbit, then land</h3>
 				<p>
-					Tap a unit, then a blue hex to move or ↶ ↷ to pivot 60°. Check the preview and confirm. Attack once or
+					Move to a blue hex or pivot 60° with ↶ ↷. Moving sets your facing and spends your pivot. Attack once or
 					guard to block 2 damage. Ending your turn guards all unused units. Defending Cruisers and Titans start on Guard if another ship or mech fights alongside them in the same battle. Guard ends when their turn starts. Defenders hold after ${roundLimit}
 					rounds.
 				</p>
@@ -112,6 +122,9 @@ export const campaignMenu = function (s: Session) {
 					damage. Mechs face their shots. Rock cover (◆) blocks 2 damage beyond one hex. Scouts get +1 up close.
 					Every hit deals at least 1 damage. Survivors repair after battle.
 				</p>
+				<p>A preview shows how many enemies could hit you next turn and the strongest single hit.
+					It assumes they can move or pivot and you don't guard. Preview a shot to account for a kill
+					or a mech turning. Other orders can change the risk.</p>
 				<h3>Controls</h3>
 				<p>Drag or pinch to explore. Tap twice to confirm a target. Use +/− or scroll to zoom.</p>
 				<p>
@@ -141,7 +154,9 @@ export const campaignMenu = function (s: Session) {
 				${stand ? html`<p>${faction[stand.rival]} took your last world, <strong>${c.planets[stand.world]?.name}</strong>, on turn ${stand.round}.</p>` : nothing}
 				<p>${winner === 0 ? (lastWorld ? lastWorld.name + ' was the last to fall. ' : '') + 'The Sol Accord holds all ' + c.size + ' worlds with ' + quantity(ships, 'ship') + ' and ' + quantity(fleet.length - ships, 'mech') + '.'
 					: faction[winner] + ' united all ' + c.size + ' worlds on turn ' + c.round + '.'}</p>
-				${button('new', 'New campaign', 'world', 'primary')}${button('log', 'Campaign log', 'log')}${title}`;
+				${button('new', 'New campaign', 'world', 'primary')}
+				${button('rematch', 'Replay this galaxy', 'next')}
+				<div class="pair">${button('log', 'Log', 'log')}${title}</div>`;
 		}
 		default:
 			return nothing;

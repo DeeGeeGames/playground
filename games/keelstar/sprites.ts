@@ -132,15 +132,21 @@ const handPosition = function (step: number, kick: number) {
 	return 1 - Math.round(step * 0.6) - kick;
 };
 
-const walker = function (heavy: boolean, phase: number, kick: number) {
+const walker = function (heavy: boolean, pose: number, kick: number) {
 	const model = stack(54, 26);
 	const { mount } = model;
-	const gait = Math.sin(phase);
-	const bob = phase ? Math.round(Math.abs(gait) * 2) : 0;
+	// Six poses per stride. Retract the planted foot at travel speed while
+	// the other knee comes through. Negative poses compress on touchdown.
+	const phase = Math.max(0, pose - 1) / 6;
+	const stepTime = phase % 1;
+	const rise = Math.sin(Math.PI * stepTime);
+	const bob = pose < 0 ? pose : Math.round(rise * 2);
 	for (const sign of [-1, 1]) {
 		const leg = mount(sign);
-		const step = phase ? Math.round(sign * gait * 7) : sign * 5;
-		const lift = phase ? Math.round(5 * Math.max(0, Math.cos(phase) * sign)) : 0;
+		const planted = sign === (phase < 1 ? 1 : -1);
+		const swing = stepTime * stepTime * (3 - 2 * stepTime);
+		const step = pose > 0 ? Math.round(10 - 20 * (planted ? stepTime : 1 - swing)) : sign * 5;
+		const lift = planted ? 0 : Math.round(6 * rise);
 		const knee = Math.round(step / 2) + lift + 2;
 		// Feet, actuators, shin plates and knees.
 		leg('ink', step - 6, step + 7, 5, 14, lift, lift + 3, 2);
@@ -243,7 +249,7 @@ const raster = function (
 	const ctx = sheet.getContext('2d');
 	if (!ctx) return sheet;
 	const model = kind === 'frigate' || kind === 'cruiser'
-		? hulls[kind] : walker(kind === 'titan', pose * Math.PI / 6, kick);
+		? hulls[kind] : walker(kind === 'titan', pose, kick);
 	const { layers, height, center } = model;
 	const shades = Object.entries(colors).map(([name, hex]) => {
 		const pigment = hex || color;
@@ -342,10 +348,10 @@ export const muzzleOffsets = function (
 
 export const drawUnit = function (
 	ctx: CanvasRenderingContext2D, kind: Kind, color: string, x: number, y: number,
-	width: number, angle: number, time: number, walk = 0, kick = 0,
+	width: number, angle: number, time: number, { walk = 0, kick = 0, altitude = 0, compression = 0 } = {},
 ) {
 	const { space, pitch, heading, scale } = projection(kind, width, angle);
-	const pose = space || walk <= 0.05 ? 0 : 1 + Math.floor(time * (kind === 'titan' ? 18 : 22)) % 12;
+	const pose = space ? 0 : walk > 0 && walk < 4 ? 1 + Math.round(walk * 6) % 12 : -Math.round(compression * 3);
 	const sprite = raster(kind, color, pose, heading, pitch, kick);
 	ctx.save();
 	ctx.translate(x, y);
@@ -378,6 +384,7 @@ export const drawUnit = function (
 		ctx.beginPath();
 		ctx.ellipse(0, 21, 18, 7, 0, 0, 2 * Math.PI);
 		ctx.fill();
+		ctx.translate(0, -altitude / scale);
 	}
 	ctx.drawImage(sprite, -half, -half);
 	ctx.restore();

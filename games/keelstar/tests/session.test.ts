@@ -21,6 +21,52 @@ const storage = function (campaign: string) {
 	return access;
 };
 
+test('only an explicit change of lead alters the landing formation across orbit and reload', function () {
+	const invade = function (changeLead: boolean) {
+		const store = storage(JSON.stringify(newCampaign(56502658)));
+		const game = new Game(new Session(() => store));
+		for (const id of ['continue', 'route', 'deploy', 'minusfrigate']) game.command(id);
+		if (changeLead) game.command('leadground');
+		for (const id of ['plusfrigate', 'minusscout', 'plusscout', 'send']) game.command(id);
+		expect(game.s.battle?.units[0]?.kind).toBe('frigate');
+		for (const id of ['auto', 'resolve', 'settle']) game.command(id);
+		const resumed = new Game(new Session(() => store));
+		resumed.command('continue');
+		expect(resumed.s.battle?.theater).toBe('ground');
+		expect(resumed.s.battle?.units[0]?.kind).toBe(changeLead ? 'titan' : 'scout');
+		for (const id of ['auto', 'resolve', 'settle']) resumed.command(id);
+		return resumed.s.planet;
+	};
+	expect(invade(false).owner).toBe(-1);
+	expect(invade(true).owner).toBe(0);
+});
+
+test('safe delegation preserves command of costly battles and never takes over a saved turn', function () {
+	const store = storage(JSON.stringify(newCampaign(25)));
+	const game = new Game(new Session(() => store));
+	for (const id of ['continue', 'route', 'deploy', 'send']) game.command(id);
+	expect(game.s.battle?.winner).toBeNull();
+	game.command('menu');
+	game.command('settings');
+	game.command('delegateSafe');
+	const resumed = new Game(new Session(() => store));
+	resumed.command('continue');
+	expect(JSON.stringify(resumed.s.c)).toBe(JSON.stringify(game.s.c));
+	expect(resumed.s.battle?.winner).toBeNull();
+	for (const id of ['auto', 'resolve', 'settle']) resumed.command(id);
+	expect(resumed.s.battle).toMatchObject({ theater: 'ground', winner: 0 });
+	expect(resumed.s.modal).toBe('result');
+	expect(resumed.s.planet.owner).toBe(-1);
+	store.setItem(campaignKey, JSON.stringify(newCampaign(56502658)));
+	const risky = new Game(new Session(() => store));
+	for (const id of ['continue', 'route', 'deploy', 'send']) risky.command(id);
+	expect(risky.s.battle?.winner).toBeNull();
+	expect(risky.s.ready).toBe(true);
+	for (const id of ['auto', 'resolve', 'settle']) risky.command(id);
+	expect(risky.s.c.log.join(' ')).toContain('4 credits to rebuild');
+	expect(risky.s.battle?.winner).toBeNull();
+});
+
 test('a failed read, preference change and retry preserve the original campaign', function () {
 	const campaign = newCampaign(137, 12, 'admiral');
 	const checkpoint = JSON.stringify(campaign);

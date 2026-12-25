@@ -1,9 +1,9 @@
 import { Sound } from './audio';
 import { buy, deploy, endTurn, faction, newCampaign, settleBattle, stepCPU } from './campaign';
 import { center, plotting, revealSelection, zoom, type Box } from './chart';
-import { act, aiAction, autoBattle, reachable, shot, stats, type Action, type Hex, type Unit } from './combat';
+import { act, aiAction, autoBattle, distance, reachable, shot, stats, type Action, type Hex, type Unit } from './combat';
 import { same } from './field';
-import { kinds, salvo, seed, Session, weaponTime, type Modal } from './state';
+import { boostContact, kinds, landing, salvo, seed, Session, strides, weaponTime, type Modal } from './state';
 
 const cycle = function (ids: number[], id: number, step: number) {
 	return ids[(ids.indexOf(id) + ids.length + step) % ids.length] ?? id;
@@ -23,6 +23,7 @@ export class Game {
 		s.plan = null;
 		s.from = null;
 		s.anim = null;
+		s.descent = null;
 		s.delay = 0.4;
 		if (s.c.winner !== null) {
 			s.id = s.c.lastStand?.world ?? s.c.finalWorld ?? s.id;
@@ -31,9 +32,22 @@ export class Game {
 			this.sound.play(s.c.winner === 0 ? 'victory' : 'defeat');
 		} else if (s.war) {
 			s.id = s.war.to;
+			// Only a new engagement may be delegated by this preference.
+			// Continuing a save must not issue orders on the player's behalf.
+			if (checkpoint && s.delegateSafe && s.war.battle.winner === null) {
+				const outcome = autoBattle(s.war.battle);
+				if (outcome.winner === s.side && outcome.units.every(u => u.side !== s.side || u.hp > 0)) {
+					s.war.battle = outcome;
+					s.war.delegated = true;
+				}
+			}
 			if (s.war.battle.winner !== null) this.result();
 			else {
 				this.selectUnit();
+				if (checkpoint && s.war.battle.theater === 'ground') {
+					s.descent = 0;
+					this.sound.play('jets', s.fast ? 2 : 1);
+				}
 				if (s.side === 1) s.notice('Incoming attack · Defend ' + s.planet.name, 1.5);
 			}
 		}
@@ -91,6 +105,7 @@ export class Game {
 		const s = this.s;
 		if (s.battle) {
 			if (!s.ready) return;
+			s.descent = null;
 			const units = s.battle.units.filter(u => u.hp && u.side === s.side && !u.done);
 			this.selectUnit(
 				s.battle.units[
@@ -112,12 +127,13 @@ export class Game {
 			b = s.battle,
 			u = s.unit;
 		if (!b || !s.ready) return;
+		s.descent = null;
 		s.cursor = h;
 		s.focus = '';
 		s.dirty = true;
 		const target = b.units.find(t => t.hp && same(h, t));
 		if (target?.side === s.side) {
-			if (target.done) s.notice('Unit already acted', 1);
+			if (target.done) this.reject('Unit already acted');
 			else this.selectUnit(target);
 			return;
 		}
@@ -126,11 +142,11 @@ export class Game {
 		if (target) {
 			if (plan?.type === 'fire' && plan.target === target.id) return this.battleAction(plan);
 			if (plan && plan.type !== 'fire') {
-				s.notice('Confirm or cancel the maneuver first', 1.1);
+				this.reject('Confirm or cancel the maneuver first');
 				return;
 			}
 			if (!shot(b, u, target)) {
-				s.notice(stats[target.kind].name + ' · ' + target.hp + ' HP · Out of range', 1.2);
+				this.reject(stats[target.kind].name + ' · ' + target.hp + ' HP · Out of range');
 				return;
 			}
 			s.plan = { type: 'fire', id: u.id, target: target.id };
@@ -139,9 +155,13 @@ export class Game {
 			s.plan = { type: 'move', id: u.id, to: { q: h.q, r: h.r } };
 		} else {
 			s.plan = null;
-			s.notice(u.moved ? 'Fire or guard' : 'Outside movement range', 1);
+			return this.reject(u.moved ? 'Fire or guard' : 'Outside movement range');
 		}
 		this.sound.play('tap');
+	}
+	reject(reason: string) {
+		this.sound.play('deny');
+		this.s.notice(reason, 1.4);
 	}
 	private battleAction(action: Action) {
 		const s = this.s,
@@ -165,20 +185,23 @@ export class Game {
 		}
 		const fire = action.type === 'fire';
 		const aimTime = fire && before.theater === 'ground' ? 0.22 : 0;
+		const walker = before.theater === 'ground' && action.type === 'move' ? before.units[action.id] : undefined;
+		const span = walker && action.type === 'move' ? distance(walker, action.to) : 0;
+		const travel = span > 1 ? 'boost' : span ? 'march' : null;
+		const duration = fire ? salvo.duration + aimTime : action.type === 'guard' ? 0.22
+			: travel === 'boost' ? 0.52 + span * 0.12 : walker?.kind === 'titan' ? 0.92 : 0.55;
 		s.anim = {
 			before,
 			action,
 			elapsed: 0,
-			duration: fire ? salvo.duration + aimTime : action.type === 'guard' ? 0.22 : 0.55,
+			duration,
+			travel,
 			impact: false,
 			aimTime,
 			fired: false,
 		};
-		if (!fire)
-			this.sound.play(
-				action.type === 'guard' ? 'guard' : action.type === 'move' && before.theater === 'ground' ? 'step' : 'move',
-				s.fast ? 2 : 1,
-			);
+		if (!fire && travel !== 'march')
+			this.sound.play(action.type === 'guard' ? 'guard' : travel === 'boost' ? 'jets' : 'move', s.fast ? 2 : 1);
 	}
 	private result() {
 		this.open('result');
@@ -197,7 +220,7 @@ export class Game {
 	private load() {
 		const s = this.s;
 		if (!s.origin) return;
-		s.cargo = [...s.origin.roster];
+		s.manifest = s.origin.roster.map(kind => ({ kind, aboard: true }));
 		this.open('deploy', 'send');
 	}
 	command(id: string) {
@@ -240,10 +263,12 @@ export class Game {
 			return;
 		}
 		if (id === 'start' && s.slot !== 'empty') return this.enter('replace', 'cancel');
-		if (id === 'start' || id === 'replace' || id === 'temporary') {
-			s.slot = id === 'temporary' ? 'temporary' : 'campaign';
+		if (id === 'rematch' && c.winner !== null) return this.enter('rematch', 'cancel');
+		const replay = id === 'replay' && s.modal === 'rematch' && c.winner !== null;
+		if (id === 'start' || id === 'replace' || id === 'temporary' || replay) {
+			if (!replay) s.slot = id === 'temporary' ? 'temporary' : 'campaign';
 			s.saved = s.slot === 'campaign';
-			s.c = newCampaign(seed(), s.size, s.difficulty);
+			s.c = replay ? newCampaign(c.seed, c.size, c.difficulty) : newCampaign(seed(), s.size, s.difficulty);
 			s.id = 0;
 			s.camera = { x: 0, y: 0, zoom: 1 };
 			this.resume();
@@ -261,8 +286,8 @@ export class Game {
 			else void document.documentElement.requestFullscreen().catch(fail);
 			return;
 		}
-		if (id === 'music' || id === 'sound' || id === 'fast') {
-			if (id === 'fast') s.fast = !s.fast;
+		if (id === 'music' || id === 'sound' || id === 'fast' || id === 'delegateSafe') {
+			if (id === 'fast' || id === 'delegateSafe') s[id] = !s[id];
 			else s[id] = (s[id] + 1) % 4;
 			s.savePreferences();
 			return;
@@ -285,12 +310,14 @@ export class Game {
 			if (!c.war) {
 				if (c.captures?.length && c.active !== 0 && s.planet.owner !== 0) this.sound.play('capture');
 				if (!s.modal) s.notice(c.log[0] ?? '');
-			} else this.sound.play('launch');
+			}
 			return;
 		}
 		if (id === 'auto' && s.war && s.war.battle.winner === null) return this.open('auto');
 		if (id === 'resolve' && s.war) {
+			s.war.delegated = true;
 			s.anim = null;
+			s.descent = null;
 			s.lastHit = null;
 			s.war.battle = autoBattle(s.war.battle);
 			this.result();
@@ -298,6 +325,7 @@ export class Game {
 			return;
 		}
 		if (!s.ready) return;
+		s.descent = null;
 		if (id === 'end') {
 			if (!s.battle && !c.orders) this.pass();
 			else this.open('end', 'pass');
@@ -325,12 +353,13 @@ export class Game {
 		}
 		if (id === 'attack') s.from = s.invasionSource?.id ?? null;
 		if (id === 'deploy' || id === 'attack') return this.load();
+		if (id === 'leadspace' || id === 'leadground') return s.cycleFormation(id === 'leadspace' ? 'space' : 'ground');
 		if (id === 'send' && s.origin) {
 			if (!deploy(c, s.origin.id, s.id, s.cargo)) return;
 			this.resume();
 			if (c.winner !== null) return;
 			if (!s.modal && !s.battle) s.notice(c.log[0] ?? '');
-			this.sound.play('launch');
+			if (s.descent === null && !s.war?.delegated) this.sound.play('launch');
 			return;
 		}
 		for (const k of kinds) {
@@ -338,14 +367,13 @@ export class Game {
 				s.save();
 				this.sound.play('build');
 			}
-			if (id === 'plus' + k) {
-				s.cargo.push(k);
-				if (s.usingPad && s.cargo.filter(t => t === k).length === s.origin?.roster.filter(t => t === k).length)
-					s.focus = 'minus' + k;
-			}
-			if (id === 'minus' + k) {
-				s.cargo.splice(s.cargo.indexOf(k), 1);
-				if (s.usingPad && !s.cargo.includes(k)) s.focus = 'plus' + k;
+			const add = id === 'plus' + k;
+			if (add || id === 'minus' + k) {
+				const available = s.manifest.filter(t => t.kind === k && t.aboard !== add);
+				const unit = add ? available[0] : available.at(-1);
+				if (unit) unit.aboard = add;
+				if (s.usingPad && available.length === 1) s.focus = (add ? 'minus' : 'plus') + k;
+				return;
 			}
 		}
 	}
@@ -358,9 +386,28 @@ export class Game {
 		const speed = s.fast && s.battle ? 2 : 1;
 		const dt = delta * speed;
 		s.time += delta;
+		if (s.descent !== null && s.battle) {
+			// Only the attackers drop. The board accepts player orders during
+			// arrival and skips the remaining flourish on the first order.
+			const previous = s.descent;
+			s.descent += dt;
+			let last = 0;
+			for (const unit of s.battle.units) {
+				if (unit.side !== 0) continue;
+				last = landing.fall + unit.id * landing.stagger;
+				if (previous < last && s.descent >= last) this.sound.play('land', speed);
+			}
+			if (s.descent < last + landing.settle) return;
+			s.descent = null;
+		}
 		if (s.anim) {
 			const a = s.anim;
+			const previous = a.elapsed / a.duration;
 			a.elapsed += dt;
+			const progress = a.elapsed / a.duration;
+			if (a.travel === 'march' && a.action.type === 'move' && Math.floor(strides(progress)) > Math.floor(strides(previous)))
+				this.sound.play(a.before.units[a.action.id]?.kind === 'titan' ? 'stomp' : 'step', speed);
+			if (a.travel === 'boost' && previous < boostContact && progress >= boostContact) this.sound.play('land', speed);
 			if (!a.fired && a.action.type === 'fire' && weaponTime(a) >= 0) {
 				a.fired = true;
 				const attacker = a.before.units[a.action.id],
