@@ -1,7 +1,8 @@
 import { html, nothing } from 'lit-html';
-import { deadline, chapters, classes, cost, tonnage, factions, hulls, launch, modes, nations, skirmish } from './campaign';
-import { combatStats } from './combat';
-import { count, difficulties, duration, formations, next, pct, type Game, type Page } from './state';
+import { deadline, chapters, classes, cost, tonnage, factions, hulls, launch, modes, nations, skirmish, survivors } from './campaign';
+import { abilityName, combatStats } from './combat';
+import { count, damageScale, difficulties, duration, formations, next, pct, type Game, type Page } from './state';
+import { plot } from './plot';
 import { icon, wordmark, type Icon } from './insignia';
 import { guide, lessons, roles, skills } from './guide';
 import type { createAudio } from './audio';
@@ -47,7 +48,8 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 			case 'hangar': home(2); break;
 			case 'tactics': case 'pause': g.show('battle'); break;
 			case 'result': home(); break;
-			case 'retreat': case 'restart': g.show('pause'); break;
+			case 'retreat': g.show('pause', 4); break;
+			case 'restart': g.show('pause', 1); break;
 			case 'battle': g.show('pause'); break;
 		}
 	};
@@ -55,7 +57,7 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 		const m = g.isStory ? g.mission : skirmish(g.skirmish);
 		if (!m) return;
 		g.sector = g.isStory ? g.choice : g.skirmish.sector;
-		g.sortie = launch(m, { Cadet: .64, Captain: 1, Admiral: 1.32 }[g.prefs.difficulty]);
+		g.sortie = launch(m, damageScale[g.prefs.difficulty]);
 		g.orbit = { yaw: 0, pitch: 0 };
 		g.camera = 'Chase';
 		clear();
@@ -129,8 +131,9 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 					...(more ? [button('Next mission', 'start', function () { g.sortie = undefined; g.choice++; g.squadron = undefined; g.show('briefing'); })] : []),
 					...(win && g.isStory && !more ? [button('Finish campaign', 'campaign', () => home())] : []),
 					button(win ? 'Replay' : 'Retry', 'fight', start),
+					...(g.isStory ? [button('Mission briefing', 'fleet', function () { g.sortie = undefined; g.show('briefing'); })] : []),
 					...(g.isStory ? [] : [button('Edit skirmish', 'settings', function () { g.sortie = undefined; g.show('skirmish'); })]),
-					button('Return to title', 'back', () => home()),
+					...(win && g.isStory && !more ? [] : [button('Return to title', 'back', () => home())]),
 				];
 			}
 			case 'controls': return [
@@ -150,13 +153,15 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 			case 'credits': return [ret];
 			case 'tactics': {
 				if (!player || !s) return [resume];
-				const { battle } = s;
+				const { battle, asset } = s;
+				const system = battle.system;
+				const strength = target && system !== 'hull' ? ' · ' + pct(target.systems[system]) : '';
 				return [
 					resume,
-					cycle('Helm', player.name + ' · ' + pct(player.hp / player.maxHp), d => g.command('transfer', d)),
+					...(g.canOrder ? [cycle('Helm', player.name + ' · ' + pct(player.hp / player.maxHp), d => g.command('transfer', d))] : []),
 					cycle('Target', target ? target.name + ' · ' + pct(target.hp / target.maxHp) : 'Scanning', d => g.command('target', d)),
-					cycle('Aim at', battle.system, d => g.command('system', d)),
-					cycle('Wing order', formations[battle.order], d => g.command('order', d)),
+					cycle('Aim at', system + strength, d => g.command('system', d)),
+					...(g.canOrder ? [cycle('Wing order', battle.order === 'guard' && asset ? 'Guard ' + asset.name : formations[battle.order], d => g.command('order', d))] : []),
 					cycle('Power', player.power, d => g.command('power', d)),
 					cycle('Repair', player.repair, d => g.command('repair', d)),
 					cycle('Auto helm', battle.auto ? 'On' : 'Off', d => g.command('auto', d)),
@@ -207,6 +212,8 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 		return html`<div class="menu ${g.page} ${g.sortie ? 'overlay' : ''}">
 			<section><div class="page">
 				${title ? wordmark : heading(g)}
+				${audio.blocked && (title || g.page === 'briefing' || g.page === 'pause' || g.page === 'skirmish')
+					? html`<button class="audio-prompt" @click=${audio.unlock}>Browser muted · Click or tap here for sound</button>` : nothing}
 				${g.notice ? html`<p class="warning">${g.notice}</p>` : nothing}
 				${!g.saved ? html`<p class="warning">Storage unavailable. Progress is temporary.</p>` : nothing}
 				<nav>${rows.map((row, i) => html`
@@ -218,7 +225,7 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 						${row.value ? html`<i class="prev">‹</i><b>${row.value}</b><i>›</i>` : html`<i class="chevron"></i>`}
 					</button>`)}
 				</nav>
-			</div></section>
+			</div>${g.page === 'tactics' ? plot(g, rows[g.row]?.label ?? '') : nothing}</section>
 			${title ? html`<div class="flag">
 				<button @click=${() => action('left')}>‹</button>
 				<div><small>${nations[g.faction]}</small><strong>${classes[g.faction].cruiser} <em> / </em> Cruiser</strong></div>
@@ -235,14 +242,21 @@ const titles = {
 	home: '', briefing: 'Campaign', skirmish: 'Skirmish', controls: 'Flight manual', settings: 'Settings', credits: 'Credits', hangar: 'Fleet archive',
 	battle: '', result: 'After action', pause: 'Paused', tactics: 'Orders', retreat: 'Leave battle?', restart: 'Restart?',
 };
+const commendation = function (rank: number) {
+	const level = difficulties[rank - 1];
+	return html`<div class="honor ${level ? 'earned' : ''}">
+		<i>✦</i>${level ? 'All ships home · ' + level : 'Bring every squadron ship home to earn a star.'}
+	</div>`;
+};
 const heading = function (g: Game) {
 	const { page, mission: m, sortie: s, skirmish: match } = g;
 	if (page === 'briefing' && m) return html`
 		<small>Mission ${count(g.choice + 1)} / 09 &nbsp; · &nbsp; ${m.sector}</small>
 		<h1>${m.title}</h1>
-		<div class="route">${chapters.map((_, i) => html`<i class=${i === g.choice ? 'current' : i < g.prefs.completed ? 'done' : ''}></i>`)}</div>
+		<div class="route">${chapters.map((_, i) => html`<i class=${i === g.choice ? 'current' : i < g.prefs.completed ? 'done' : ''}>${g.prefs.honors[i] ? '✦' : ''}</i>`)}</div>
 		<p>${m.brief}</p>
 		<p class="objective">${m.objective}</p>
+		${commendation(g.prefs.honors[g.choice] ?? 0)}
 		<small>${nations[m.fleet.faction]} &nbsp; / &nbsp; ${m.fleet.hulls.length} ships</small>`;
 	if (page === 'squadron' && m) {
 		const focused = g.draft[g.row];
@@ -262,12 +276,21 @@ const heading = function (g: Game) {
 	if (page === 'result' && s) {
 		const win = s.outcome === 'victory', survival = s.mission.goal === 'survival';
 		const b = s.battle, finale = win && g.isStory && g.choice === chapters.length - 1;
-		const loss = s.asset && s.asset.hp <= 0 ? s.asset.name + ' was destroyed. Stay close and draw fire away from it.' :
-			s.mission.goal === 'hunt' && s.ended && s.ended >= deadline ? 'The extraction completed. Focus fire on The Bailiff.' : 'Your last ship was lost. Rotate damaged shield arcs out of fire or try targeting weapons.';
+		const returned = survivors(s).length;
+		const losses = b.ships.filter(ship => ship.side === 'fleet' && ship.hp <= 0).map(ship => ship.name);
+		const loss = s.asset && s.asset.hp <= 0 ? s.asset.name + ' was destroyed. ' + (b.order === 'guard'
+			? 'Use the red lines in Orders to find attackers. Disable their weapons before they can fire again.'
+			: 'Send your wing to Guard before attackers close. Check the red lock lines in Orders.') :
+			s.mission.goal === 'hunt' && s.ended && s.ended >= deadline ? 'The extraction completed. Focus fire on The Bailiff.' :
+			'Your last ship was lost. Turn a fresh blue arc into incoming fire or target weapons to silence the guns.';
 		return html`<small>${s.mission.title} &nbsp; / &nbsp; ${duration(s.ended ?? b.time)}</small>
 			<h1>${survival ? 'Wave ' + (s.wave + 1) : finale ? 'Campaign complete' : win ? 'Victory' : 'Defeat'}</h1>
 			<p>${survival ? 'Waves cleared · ' + s.wave + ' / Best · ' + g.prefs.record : win ? s.mission.report : loss}</p>
-			<small>${b.ships.filter(ship => ship.side === 'fleet' && ship.hp > 0).length} ships returned
+			${win && g.isStory ? commendation(returned === s.mission.fleet.hulls.length ? g.rank : 0) : nothing}
+			${finale ? html`<p class="objective">Campaign stars · ${g.prefs.honors.filter(Boolean).length} / ${chapters.length}
+				&nbsp; · &nbsp; Admiral · ${g.prefs.honors.filter(rank => rank === difficulties.length).length}</p>` : nothing}
+			${losses.length && !survival ? html`<p class="warning">Lost · ${losses.join(', ')}</p>` : nothing}
+			<small>${returned} / ${s.mission.fleet.hulls.length} ships returned
 			${g.isStory && win && g.saved ? ' · Progress saved' : ''}</small>`;
 	}
 	const p = g.player;
@@ -278,8 +301,13 @@ const heading = function (g: Game) {
 			Armada: 'Eight ships per side. Command four with four allied escorts.',
 			Survival: 'Repel waves with field repairs between fights. Best · ' + g.prefs.record,
 		})[match.mode]}</p>` : nothing}
-		${page === 'tactics' && p ? html`<small>${p.name} &nbsp; / &nbsp; ${pct(p.hp / p.maxHp)} hull</small>
+		${page === 'tactics' && p ? html`<small>${p.name} &nbsp; / &nbsp; ${pct(p.hp / p.maxHp)} hull · ${abilityText(p)}</small>
 			<p class="systems">Engines ${pct(p.systems.engines)} · Shields ${pct(p.systems.shields)} · Weapons ${pct(p.systems.weapons)}</p>` : nothing}
 		${page === 'credits' ? html`<p>Meridian Fall · DeeGee Games</p><p>Built with ECSpresso, Three.js and Lit. Barlow type by Jeremy Tribby, licensed under the <a href="./Barlow-OFL.txt" target="_blank">SIL Open Font License</a>.</p>` : nothing}
 		${page === 'retreat' || page === 'restart' ? html`<p>This battle will be lost. Completed missions will stay unlocked.</p>` : nothing}`;
+};
+
+const abilityText = function (ship: NonNullable<Game['player']>) {
+	return abilityName[ship.faction]
+		+ (ship.active ? ' active' : ship.cooldown ? ' ' + Math.ceil(ship.cooldown) + 's' : ' ready');
 };

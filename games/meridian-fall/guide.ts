@@ -17,8 +17,8 @@ export const lessons = [
 	{
 		title: 'First engagement',
 		text: html`<p>Your helm starts in pursuit. It follows the marked target and holds firing range. <strong>You control the guns.</strong></p>
-			<p>Hold beams to burn through the facing blue arc. Launch torpedoes down the exposed side to tear open the hull. Both weapons track the marked ship.</p>
-			<p>Beams reach 95 km across the bow and sides. Torpedoes reach 145 km within 48° of the bow. A gray weapon is out of arc, out of range or offline.</p>`,
+			<p>Burn through the facing blue arc with beams. When it reads <strong>Open</strong>, torpedoes can tear into the hull. At long range, fire early so your beams strip the shield before impact.</p>
+			<p>Beams reach 95 km across the bow and sides. Torpedoes reach 145 km within 48° of the bow. Turn to bring a target back into your firing arc.</p>`,
 	},
 	{
 		title: 'Helm & weapons',
@@ -31,14 +31,14 @@ export const lessons = [
 			['Torpedoes', 'LT', 'E / RMB', 'Torp'],
 			['Special', 'X', 'X', 'Ability'],
 			['Next target', 'A', 'Tab', 'Target'],
-			['Aim at system', 'LB', 'Q', 'Orders'],
+			['Aim at system', 'LB', 'Q', 'Aim'],
 		],
 	},
 	{
 		title: 'Bridge commands',
 		rows: [
 			['Transfer ship', 'Y', 'F', 'Orders'],
-			['Wing order', 'RB', 'R', 'Orders'],
+			['Wing order', 'RB', 'R', 'Wing button'],
 			['Power', 'D-pad ←', 'Z', 'Orders'],
 			['Repairs', 'D-pad →', 'C', 'Orders'],
 			['Orbit view', 'Right stick', 'Drag', 'Drag'],
@@ -57,12 +57,24 @@ export const lessons = [
 		title: 'Fleet tactics',
 		text: html`<p>Steer or change throttle to take the helm. Throttle holds its setting. Turn a fresh shield toward enemy fire. Each facing starts to recharge after six seconds without a hit.</p>
 		<p><strong>Focus fire</strong> synchronizes your squadron on the marked ship and subsystem. <strong>Form up</strong> keeps your wing close. <strong>Hold</strong> stops their advance. <strong>Hunt</strong> gives them free rein.</p>
-		<p>Transfer command to any surviving squadron ship. The orders panel freezes combat while you plan. An allied civilian or station cannot take command.</p>`,
+		<p>Transfer command to any surviving squadron ship. Orders freezes combat. If a fast ship escapes your torpedo arc, route power to engines to turn faster. Track view keeps it in sight.</p>`,
+	},
+	{
+		title: 'Incoming fire',
+		text: html`<p>A double chirp means torpedoes are inbound. The red warning shows the <strong>nearest impact time</strong> and the side under threat. Watch the red arrow on your shield dial as you turn.</p>
+			<p>Turn a fresh blue arc into the salvo, route power to shields, or use Breakwater or Veil. A fresh arc takes less hull damage, but turning can take your tubes off target.</p>
+			<p>Open Orders to freeze time. On the plot, red lines show who the enemy is tracking. The gold diamond is your objective.</p>`,
+	},
+	{
+		title: 'Guard duty',
+		text: html`<p>On defense missions, change <strong>Focus fire</strong> to <strong>Guard</strong> to send your wing ahead of the transport or between a station and its attackers.</p>
+			<p>Enemies tracking the objective switch to closer ships. Choir guards stay visible to draw fire. Protect your wing by disabling enemy weapons.</p>
+			<p>On convoy duty, try sending guards as the ambush arrives. Too early and they face both waves. Too late and torpedoes already in flight keep their locks.</p>`,
 	},
 	{
 		title: 'Damage control',
-		text: html`<p>Target engines to slow a ship, shields to stop regeneration, or weapons to silence its guns. Precision fire sacrifices hull damage. A system goes offline below 20%.</p>
-		<p>Reroute power for extra speed, faster firing, or stronger shields at the expense of the other two. Repair teams can spread out or work on one system at a time.</p>
+		text: html`<p>Target engines to halt thrust, shields to drop every arc, or weapons to silence the guns. A system goes offline below 20%. Switch back to hull to finish the job faster.</p>
+		<p>Reroute power for extra speed, faster firing, or stronger shields at the expense of the other two. Concentrate repairs before a system fails, then return to balanced.</p>
 		<p>Each ship has a special ability on a 30-second cycle. Check the fleet archive for details.</p>`,
 	},
 ];

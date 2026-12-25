@@ -3,6 +3,7 @@ import type { Faction, Hull } from './types';
 import { Shipwright, disposePlating, type Frame } from './shipwright';
 import { antenna, azure, battery, dark, gold, ice, iron, red, rocket, sides, steel, turret, white } from './ship-parts';
 import { pelagic } from './pelagic';
+import { pendulum } from './pendulum';
 
 const blood = 0xa82121;
 const copper = 0xf4843b;
@@ -306,9 +307,13 @@ const destroyer = function (b: Shipwright, faction: keyof typeof paint) {
 
 const models = new Map<string, Group>();
 
-export const createShip = function (faction: Faction, hull: Hull): Group {
-	const key = faction + '-' + hull;
+export const createShip = function (faction: Faction, hull: Hull, clock = false): Group {
+	const key = clock ? 'pendulum' : faction + '-' + hull;
 	let template = models.get(key);
+	if (!template && clock) {
+		template = pendulum();
+		models.set(key, template);
+	}
 	if (!template) {
 		const builder = new Shipwright();
 		if (hull === 'station') station(builder, faction);
@@ -325,9 +330,13 @@ export const createShip = function (faction: Faction, hull: Hull): Group {
 };
 
 export const animateShip = function (model: Group, time: number, throttle: number) {
-	const burn = .76 + .61 * Math.abs(throttle) + .042 * Math.sin(time * 17);
+	const flicker = .042 * Math.sin(time * 17);
 	for (const child of model.children) {
+		if (child.name === 'minute') child.rotation.z = -time * Math.PI / 30;
+		if (child.name === 'hour') child.rotation.z = 1.12 - time * Math.PI / 360;
 		if (child instanceof Sprite) {
+			const drive = child.position.z > 2;
+			const burn = drive ? .21 + 1.22 * Math.abs(throttle) + flicker : 1 + flicker;
 			child.scale.x = child.scale.y = child.scale.z * burn;
 		}
 	}

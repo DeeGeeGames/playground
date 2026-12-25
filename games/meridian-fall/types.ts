@@ -5,7 +5,7 @@ export type Hull = 'corvette' | 'destroyer' | 'frigate' | 'cruiser' | 'dreadnoug
 export type System = 'engines' | 'weapons' | 'shields';
 export type Target = System | 'hull';
 export type Power = System | 'balanced';
-export type Order = 'escort' | 'focus' | 'hold' | 'free';
+export type Order = 'escort' | 'focus' | 'guard' | 'hold' | 'free';
 export type Facing = 'fore' | 'aft' | 'port' | 'starboard';
 export type Side = 'fleet' | 'ally' | 'enemy';
 
@@ -57,7 +57,8 @@ export interface Torpedo {
 
 export type Event =
 	| { kind: 'beam' | 'launch', source: number, target: number }
-	| { kind: 'hit', target: number, point: Vector3, shield: boolean, heavy: boolean }
+	| { kind: 'hit', target: number, point: Vector3, shield: boolean, breach: boolean, heavy: boolean }
+	| { kind: 'disabled', target: number, system: System }
 	| { kind: 'destroy' | 'ability', target: number };
 
 export interface Battle {

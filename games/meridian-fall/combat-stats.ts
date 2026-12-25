@@ -12,6 +12,21 @@ export const torpedoRange = 145;
 export const beamCost = .14;
 export const abilityCooldown = 30;
 
+export const weaponRate = function (ship: Vessel, active = ship.active) {
+	const weapons = ship.systems.weapons;
+	const supply = ship.power === 'weapons' ? 1.4 : ship.power === 'balanced' ? 1 : .85;
+	const overdrive = ship.faction === 'crown' && active > 0 ? 2 : 1;
+	return overdrive * supply * (weapons < .2 ? 0 : .5 + weapons * .5);
+};
+
+// Reload is measured in weapon cycles. Redline can end before the next round.
+export const reloadSeconds = function (ship: Vessel) {
+	const rate = weaponRate(ship, 0);
+	if (!rate) return Infinity;
+	const normal = ship.reload / rate;
+	return ship.faction === 'crown' ? Math.max(normal / 2, normal - ship.active) : normal;
+};
+
 interface Profile {
 	length: number;
 	hp: number;

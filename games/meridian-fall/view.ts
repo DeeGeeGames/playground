@@ -4,13 +4,25 @@ import {
 } from 'three';
 import { animateShip, createShip, disposeShipAssets } from './ships';
 import { bearings } from './bearings';
+import { combatStats } from './combat-stats';
 import { createCosmos } from './cosmos';
 import { createEffects } from './effects';
 import type { Game } from './state';
 import type { Faction, Hull, Vessel } from './types';
 
-const display = function (faction: Faction, hull: Hull) {
-	const model = createShip(faction, hull);
+// Fade a crossing wingmate along the actual sight line, including when the
+// captain is looking broadside. Ships beyond the contact stay solid.
+const visibility = function (ship: Vessel, eye: Vector3, subject: Vessel) {
+	const ray = subject.position.clone().sub(eye);
+	const offset = ship.position.clone().sub(eye);
+	const depth = offset.dot(ray) / (ray.lengthSq() || 1);
+	if (depth <= 0 || depth >= 1) return 1;
+	const clearance = offset.addScaledVector(ray, -depth).length() / ship.length;
+	return .09 + .91 * MathUtils.smoothstep(clearance, .24, .7);
+};
+
+const display = function (faction: Faction, hull: Hull, clock: boolean) {
+	const model = createShip(faction, hull, clock);
 	// The templates share surfaces. Isolate just the instances that need to
 	// become translucent, keeping the rest of the fleet on shared materials.
 	const surfaces: Material[] = [];
@@ -44,16 +56,17 @@ const display = function (faction: Faction, hull: Hull) {
 			model.rotation.z = roll + age * age * .36;
 			return age < span;
 		},
-		move(ship: Vessel, time: number, eye: Vector3) {
+		move(ship: Vessel, time: number, eye: Vector3, sight: number) {
 			roll = ship.bank;
 			model.position.copy(ship.position);
-			model.rotation.set(ship.pitch, ship.yaw, ship.bank, 'YXZ');
+			model.rotation.set(ship.pitch, ship.yaw - (clock ? 1.35 : 0), ship.bank, 'YXZ');
 			model.scale.setScalar(ship.length / 10);
 			const clearance = eye.distanceTo(ship.position) / ship.length;
-			const opacity = MathUtils.smoothstep(clearance, .55, 1.35);
+			const opacity = Math.min(sight, MathUtils.smoothstep(clearance, .55, 1.35));
 			const cloaked = faction === 'choir' && ship.active > 0;
 			fade(cloaked ? .14 * opacity : opacity);
-			animateShip(model, time, ship.throttle);
+			const top = combatStats(ship.hull, ship.faction).speed;
+			animateShip(model, time, top ? Math.min(1.65, Math.abs(ship.speed) / top) : 0);
 		},
 		dispose() {
 			model.removeFromParent();
@@ -136,8 +149,8 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		const axis = track ? target.position.clone().sub(player.position).normalize() : undefined;
 		const yaw = (axis ? Math.atan2(-axis.x, -axis.z) : player.yaw) + orbit.yaw;
 		const pitch = (axis ? Math.asin(axis.y) : player.pitch) + orbit.pitch;
-		const scale = player.hull === 'corvette' || player.hull === 'frigate' ? 2.54 : player.hull === 'dreadnought' ? 1.93 : 2.12;
-		const distance = player.length * scale * (camera.aspect < .9 ? 1.4 : 1);
+		const scale = player.hull === 'corvette' || player.hull === 'frigate' ? 2.54 : player.faction === 'choir' ? 2.43 : 2.18;
+		const distance = player.length * scale * (camera.aspect < .9 ? 1.48 : 1);
 		const desiredPitch = MathUtils.clamp(pitch - .37, -1.52, 1.52);
 		if (lastPlayer !== player) {
 			bearing = yaw;
@@ -155,7 +168,7 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		camera.position.copy(player.position).add(offset);
 		lastPlayer = player;
 		camera.lookAt(player.position);
-		camera.rotateX(tactical ? .142 : camera.aspect < .9 ? .088 : .137);
+		camera.rotateX(tactical ? .142 : camera.aspect < .9 ? .05 : .121);
 		camera.rotateZ(player.bank * .11);
 		if (shake > .002) {
 			camera.position.x += Math.sin(time * 87) * shake;
@@ -182,15 +195,20 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			const elapsed = game.page === 'battle' ? dt : 0;
 			const shake = effects.update(b, time, elapsed);
 			chase(game, player, shake, elapsed);
+			const target = game.target;
 			for (const ship of b.ships) {
 				if (ship.hp <= 0) continue;
 				let item = models.get(ship);
 				if (!item) {
-					item = display(ship.faction, ship.hull);
+					item = display(ship.faction, ship.hull, ship === sortie?.mark && ship.hull === 'station' && ship.faction === 'union');
 					models.set(ship, item);
 					scene.add(item.model);
 				}
-				item.move(ship, time, camera.position);
+				const sight = ship.side === 'enemy' || ship === player ? 1 : Math.min(
+					visibility(ship, camera.position, player),
+					target ? visibility(ship, camera.position, target) : 1,
+				);
+				item.move(ship, time, camera.position, sight);
 			}
 			sectors.model.visible = game.camera === 'Tactical';
 			sectors.model.position.copy(player.position);
@@ -203,15 +221,30 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		cosmos.update(camera, time);
 		renderer.render(scene, camera);
 	};
-	const project = function (s: Vessel) {
+	const project = function (s: Vessel, touch: boolean) {
 		const local = s.position.clone().applyMatrix4(camera.matrixWorldInverse);
 		const pos = s.position.clone().project(camera);
 		const dir = local.z >= 0 ? -1 : 1;
 		const x = pos.x * dir, y = -pos.y * dir;
 		const visible = local.z < 0 && Math.abs(x) <= .95 && Math.abs(y) <= .87;
-		const scale = visible ? 1 : .84 / Math.max(.001, Math.abs(x), Math.abs(y));
+		// Reserve the top for radio traffic, the left for the roster and the
+		// bottom for instruments. On short touch screens use the gap between thumbs.
+		const narrow = width < 541;
+		const side = touch ? .88 : x < 0 ? Math.min(.7, 1 - 260 / width) : .88;
+		const horizontal = Math.max(.36, side);
+		const shortTouch = touch && height <= 500;
+		const vertical = y < 0 ? (narrow || height <= 500 ? .39 : .52)
+			: shortTouch ? .52 : touch ? Math.max(.05, .88 - 400 / height) : Math.max(.17, .9 - 262 / height);
+		const scale = visible ? 1 : 1 / Math.max(.001, Math.abs(x) / horizontal, Math.abs(y) / vertical);
+		const left = (1 + x * scale) * 50;
+		const top = (1 + y * scale) * 50;
+		// At phone height the side instruments can extend above the horizon.
+		// Only downward bearings in the central gap can use the lower edge.
+		const besideControls = shortTouch && !visible && Math.min(left, 100 - left) * width / 100 < 195;
+		const aboveInstruments = (height - 190) / height * 100;
+		const safeTop = besideControls ? Math.min(top, Math.max(31, aboveInstruments)) : top;
 		const size = MathUtils.clamp(height * s.length * 1.35 / Math.max(1, -local.z), 35, width * .33);
-		return { x: (1 + x * scale) * 50, y: (1 + y * scale) * 50, angle: Math.atan2(y * height, x * width), visible, size };
+		return { x: left, y: safeTop, angle: Math.atan2(y * height, x * width), visible, size };
 	};
 	return {
 		render, project, effects,

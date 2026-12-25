@@ -241,6 +241,21 @@ const createMixer = function (ctx: AudioContext) {
 		if (!player || muted || sound <= 0 || ctx.state !== 'running') return;
 		const now = ctx.currentTime;
 		for (const event of battle.events) {
+			if (event.kind === 'disabled') {
+				if (event.target === player.target) {
+					tone(action, now, glass, 520, 650, .14, .18);
+					tone(action, now + .11, glass, 910, 910, .1, .35);
+				}
+				continue;
+			}
+			if (event.kind === 'launch' && event.target === player.id && now >= (ready.get('incoming') ?? 0)) {
+				ready.set('incoming', now + 1.2);
+				for (const delay of [0, .13]) tone(action, now + delay, 'sine', 960, 720, .09, .16, .006, .06);
+			}
+			if (event.kind === 'hit' && event.breach && (event.target === player.target || event.target === player.id)) {
+				tone(action, now, glass, 1120, 130, .14, .36);
+				rush(action, now, 4200, 430, .32, .54);
+			}
 			const id = 'source' in event ? event.source : event.target;
 			const ship = battle.ships.find(s => s.id === id);
 			if (!ship) continue;
@@ -294,7 +309,7 @@ const createMixer = function (ctx: AudioContext) {
 		if (muted) void ctx.suspend().catch(() => {});
 		else if (ctx.state !== 'running') void ctx.resume().catch(() => {});
 	};
-	return { update, events, cue, focus, dispose() { void ctx.close().catch(() => {}); } };
+	return { update, events, cue, focus, get blocked() { return !muted && ctx.state === 'suspended'; }, dispose() { void ctx.close().catch(() => {}); } };
 };
 
 export const createAudio = function () {
@@ -307,6 +322,7 @@ export const createAudio = function () {
 	window.addEventListener('focus', resume, { signal: life.signal });
 	document.addEventListener('visibilitychange', resume, { signal: life.signal });
 	return {
+		get blocked() { return mixer?.blocked && game && (game.prefs.sound || game.prefs.music); },
 		unlock() {
 			if (!mixer && typeof AudioContext !== 'undefined') {
 				// Denying playback or exhausting the browser's context limit

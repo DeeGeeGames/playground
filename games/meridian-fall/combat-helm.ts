@@ -4,18 +4,29 @@ import type { Battle, Helm, Vessel } from './types';
 
 const { clamp, damp } = MathUtils;
 
+const guardPost = function (battle: Battle) {
+	if (battle.order !== 'guard') return;
+	return battle.ships.find(s => s.side === 'ally' && (s.destination || s.hull === 'station') && s.hp > 0);
+};
+
 export const acquire = function (battle: Battle, ship: Vessel, leader: Vessel | undefined) {
-	const preferred = ship.side === 'fleet' && ship !== leader && battle.order === 'focus'
-		? leader?.target : ship.target;
+	const wing = ship.side === 'fleet' && ship !== leader;
+	const asset = guardPost(battle);
+	const guard = wing ? asset : undefined;
+	// Attackers tracking a guarded ship can be drawn off by a closer hull.
+	// Once committed to a warship they stay on it. Missiles keep their original locks.
+	const screened = asset && ship.side === 'enemy' && ship.target === asset.id;
+	const preferred = wing && battle.order === 'focus' ? leader?.target : ship.target;
 	let nearest: Vessel | undefined;
 	let best = Infinity;
 	for (const contact of battle.ships) {
 		if (contact.hp <= 0 || !hostile(ship, contact) || cloaked(contact)) continue;
-		if (contact.id === preferred) {
+		if (!guard && !screened && contact.id === preferred) {
 			nearest = contact;
 			break;
 		}
-		const score = contact.position.distanceToSquared(ship.position);
+		const score = contact.position.distanceToSquared(guard?.position ?? ship.position)
+			* (guard && contact.target === guard.id ? .4 : 1);
 		if (score < best) {
 			best = score;
 			nearest = contact;
@@ -44,6 +55,21 @@ const course = function (
 	}
 
 	const commanded = ship.side === 'fleet' && ship !== leader;
+	const guard = commanded && guardPost(battle);
+	if (guard) {
+		// Cover the convoy's route, or put the wing on the threatened side of a station.
+		const slot = guard.position.clone();
+		if (guard.destination) {
+			slot.addScaledVector(forward(guard), wing === 2 ? 37 : 24);
+		} else if (target) {
+			slot.addScaledVector(target.position.clone().sub(guard.position).normalize(), 28);
+		}
+		const side = wing === 2 ? 0 : wing === 0 ? 16 : -16;
+		slot.x += Math.cos(guard.yaw) * side;
+		slot.z -= Math.sin(guard.yaw) * side;
+		if (slot.distanceToSquared(ship.position) > 64 || !target) return stationKeeping(ship, slot, 0, speed);
+		return { ...stationKeeping(ship, target.position, 0, speed), throttle: 0 };
+	}
 	if (commanded && leader && battle.order === 'escort') {
 		const slot = leader.position.clone().addScaledVector(forward(leader), wing < 2 ? -8 : -24);
 		if (wing < 2) {

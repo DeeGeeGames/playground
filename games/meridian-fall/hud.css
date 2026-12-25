@@ -33,7 +33,7 @@
 .readout {bottom:var(--bottom);display:flex;gap:1em;align-items:center;min-width:26vw;padding:.75em 1em;background:var(--glass);border-top:1px solid var(--line);color:var(--ice)}
 .readout>div {flex:1}
 .readout button,.minor {display:block;line-height:1.7;text-align:left;color:white;white-space:nowrap}
-.readout .minor {font-size:.91em;color:var(--fog)}
+.readout .minor,.readout .aim {font-size:.91em;color:var(--fog)}
 .hostile {flex-direction:row-reverse;color:var(--red)}
 .shield {width:clamp(48px,6vw,126px)}
 .weapons,.routing {bottom:var(--bottom);display:flex;gap:.48em;white-space:nowrap}
@@ -41,8 +41,8 @@
 .weapons .armed {color:#fff;border-color:#a1f7ffba;background-color:#15557b}
 .weapons .armed kbd {background:#8ce5ff;color:#05142a;text-shadow:none}
 .weapons .armed:not(:first-child) kbd {background:var(--gold)}
-.weapons .bar {margin-top:.72em}
-.routing {bottom:calc(var(--bottom) + 5.3em);font-size:.91em}
+.weapons .bar {margin-top:.28em}
+.routing {bottom:calc(var(--bottom) + 5.95em);font-size:.91em}
 .routing button {color:#d2e0eb}
 .contact {
 	--tone:#6ae8ff;
@@ -53,7 +53,7 @@
 .contact.priority {--tone:var(--gold)}
 .contact i {width:.65em;height:.65em;transform:rotate(45deg);display:block;border:2px solid;box-shadow:0 0 4px #051326}
 .contact span {position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + .46em);text-transform:uppercase;font-size:.88em;letter-spacing:.1em;white-space:nowrap}
-.contact.locked {pointer-events:none}
+.contact.locked,.contact.ally {pointer-events:none}
 .contact.locked i {transform:none;box-shadow:none;position:absolute;inset:0;width:100%;height:100%;border:2px solid;clip-path:polygon(0 0,25% 0,25% 32%,75% 32%,75% 0,100% 0,100% 25%,80% 25%,80% 75%,100% 75%,100% 100%,75% 100%,75% 70%,25% 70%,25% 100%,0 100%,0 75%,20% 75%,20% 25%,0 25%)}
 .contact.edge i {transform:rotate(var(--angle));border:none;background:currentColor;width:20px;height:20px;clip-path:polygon(0 0,100% 50%,0 100%,25% 50%)}
 .contact.locked.edge {width:28px;height:28px}
@@ -65,9 +65,9 @@
 .hud.touch {font-size:clamp(11px,1.45vw,17px)}
 .touch .readout {bottom:calc(var(--bottom) + 8.5em);gap:.45em;min-width:0;padding:.4em .65em}
 .touch .shield {width:4em}
-.touch .wing,.touch .routing,.touch .bridge button:first-child,.touch .minor {display:none}
+.touch .wing,.touch .routing,.touch .bridge button:first-child {display:none}
 .touch .weapons {left:auto;right:var(--edge);transform:none;display:grid;grid-template-columns:repeat(2,5.8em);grid-template-rows:repeat(2,3.6em);gap:.5em}
-.touch .weapons button {min-width:0;padding:.4em;border-radius:10px}
+.touch .weapons button {min-width:0;padding:.2em;line-height:1;border-radius:10px}
 .touch .weapons button:first-child {grid-area:1/2/3/3}
 .touch .switch {right:calc(var(--edge) + 12.64em);height:3.6em;bottom:var(--bottom)}
 .helm {left:var(--edge);bottom:var(--bottom);display:flex;align-items:flex-end;gap:.5em}
@@ -77,7 +77,6 @@
 .helm i {display:block;width:3.5em;height:3.5em;transform:translate(var(--x,0px),var(--y,0px));background:#77d6ff47;border:1px solid var(--ice);border-radius:50%}
 .touch .bridge button {height:3.5em;min-width:3.5em}
 .touch .mission {max-width:65%}
-.touch .radio {top:22%;max-width:62vw}
 @media(max-height:500px) {
 	.hud {--bottom:2vh}
 	.mission {max-width:54vw}
@@ -107,8 +106,9 @@
 	.hud:not(.touch) .bridge {flex-direction:column}
 	.hud:not(.touch) .readout {font-size:clamp(8px,2.6vw,11px);bottom:calc(var(--bottom) + 12.5em);padding:.35em}
 	.hud:not(.touch) .friendly .minor kbd {display:none}
-	.hud:not(.touch) .wing {top:32%;font-size:.9em}
-	.hud:not(.touch) .radio {top:13%;left:var(--edge);transform:none;width:63vw;font-size:.9em;padding:.4em .55em}
+	.hud:not(.touch) .wing {top:29%;font-size:.9em}
+	.hud:not(.touch) .mission {font-size:.93em}
+	.hud:not(.touch) .radio {top:16%;left:var(--edge);transform:none;width:69vw;font-size:.9em;padding:.4em .55em}
 	.hud:not(.touch) .weapons {font-size:.94em}
 }
 @media(max-width:700px) and (orientation:landscape) {
@@ -120,13 +120,70 @@
 	.hud:not(.touch) .weapons,.hud:not(.touch) .routing {font-size:1.45vw}
 	.hud:not(.touch) .bridge {font-size:1.57vw}
 	.hud:not(.touch) .mission {font-size:9px;padding:.3em .5em}
-	.hud:not(.touch) .radio {top:16%;min-width:63vw;font-size:9px;padding:.24em .35em}
+	.hud:not(.touch) .radio {top:19%;min-width:63vw;font-size:9px;padding:.24em .35em}
 	.contact.locked span {top:calc(100% + .22em);bottom:auto}
 }
 
-.radio.warning {color:var(--red)}
+.hud .warning {color:var(--red)}
 @media(max-width:700px) {
 	.contact span {font-size:.8em}
 	.touch .readout {max-width:48vw}
 	.touch .readout strong {font-size:.86em}
 }
+
+/* Fire control */
+.readout .strip {
+	position:absolute;bottom:100%;right:0;white-space:nowrap;text-transform:uppercase;
+	font:700 1.05em/1 Display,sans-serif;letter-spacing:.09em;padding:.36em .83em;
+	color:var(--ice);background:#082038ed;border-top:2px solid;
+}
+.strip.opening {color:var(--gold);background:#311d0bf2}
+.strip.alert {left:0;right:auto;color:#ffe6ce;background:#8d261af2;border-color:var(--red)}
+.incoming {animation:alarm .55s ease-in-out alternate infinite}
+@keyframes alarm {to {stroke:#fff4ce}}
+.weapons small {display:block;font-size:.85em;color:var(--fog);margin-top:.28em;letter-spacing:.08em}
+.weapons .armed small {color:var(--ice)}
+.weapons .armed:not(:first-child) small {color:var(--gold)}
+.contact span {left:calc(50% + clamp(8em - var(--at),0px,100vw - 8em - var(--at)));text-shadow:0 1px 3px #000,0 0 4px #000}
+.contact.low-label span {top:calc(100% + .22em);bottom:auto}
+.contact.edge span {display:none}
+.touch .wing-order {top:calc(max(3vh,env(safe-area-inset-top)) + 4em);right:var(--edge);border:1px solid var(--line);padding:.5em .7em;min-width:7.5em;color:var(--gold);background:var(--glass)}
+.touch .weapons small {font-size:.87em;letter-spacing:.025em;margin-top:.16em}
+.touch .weapons .bar {margin:.28em .15em 0}
+.touch .readout {min-width:14em}
+.touch .readout .aim {font-size:.93em;line-height:1.3}
+.touch .radio {top:18%;width:max-content;max-width:60vw}
+@media(max-width:1000px) {
+	.readout .strip {font-size:1em;letter-spacing:.05em;padding:.32em .45em}
+	.hud:not(.touch) .routing {bottom:calc(var(--bottom) + 5.5em)}
+}
+@media(max-width:700px) {
+	.touch .readout {min-width:0;width:min(48vw,15em)}
+	.touch .strip {font-size:.94em}
+	.contact span {letter-spacing:.04em}
+}
+@media(max-height:500px) {
+	.touch .mission {max-width:43vw;line-height:1.22}
+	.touch .radio {font-size:.92em;top:2.8vh;left:47%;transform:none;min-width:0;max-width:31%;padding:.3em .6em}
+	.touch .wing-order {top:calc(max(3vh,env(safe-area-inset-top)) + 3.8em)}
+	.touch .readout {padding:.26em .44em;font-size:10px;bottom:calc(var(--bottom) + 9.2em)}
+	.touch .readout button {line-height:1.32}
+	.touch .readout .bar {margin:.14em 0}
+	.touch .readout .strip {font-size:.94em}
+}
+@media(max-width:540px) and (orientation:portrait) {
+	.touch .radio {top:16.8%;font-size:.97em;line-height:1.2;padding:.33em .6em;max-width:90vw}
+	.touch.hunt .radio {top:calc(3vh + 4.6em);left:var(--edge);transform:none;max-width:68vw}
+	.touch .mission {max-width:65vw;line-height:1.3}
+	.touch .wing-order {height:3.5em}
+	.hud:not(.touch) .routing {bottom:calc(var(--bottom) + 5.95em)}
+}
+.verdict {top:13%;left:50%;transform:translateX(-50%);text-transform:uppercase;white-space:nowrap;text-align:center;font:700 1.4em Display,sans-serif;padding:.52em 2em;border-block:1px solid;color:var(--gold);background:var(--glass);letter-spacing:.16em;animation:reveal .55s}
+.verdict.defeat {color:var(--red)}
+.wing-order>div {display:flex;gap:3px}
+.wing-order .bar {flex:1;background:#bc77716b;height:.36em;margin-bottom:0}
+.touch .readout .minor {display:block;letter-spacing:-.02em;font-size:.88em}
+.hud .radio {pointer-events:none}
+.radio.warning::first-letter,.contact-log div::first-letter {text-transform:uppercase}
+.contact.edge {pointer-events:none}
+.contact.edge.enemy:not(.locked) {pointer-events:auto}
