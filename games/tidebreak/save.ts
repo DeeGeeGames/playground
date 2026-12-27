@@ -24,14 +24,28 @@ const parse = function(raw: unknown) {
 
 export const load = function() {
 	try {
-		return parse(JSON.parse(localStorage.getItem(key) ?? '{}'));
+		const raw = localStorage.getItem(key);
+		if (raw === null) return parse(null);
+		const data: unknown = JSON.parse(raw);
+		if (typeof data !== 'object' || !data || !('medals' in data) || !Array.isArray(data.medals)) return;
+		return parse(data);
 	} catch {
-		return parse(null);
+		return undefined;
 	}
 };
 
-export const save = function(data: ReturnType<typeof load>) {
+export const openRecords = function() {
+	const loaded = load();
+	return { data: loaded ?? parse(null), readable: !!loaded };
+};
+
+export const save = function(data: ReturnType<typeof parse>) {
 	try {
+		// A settings change in a second tab must not roll back newer victories.
+		const latest = load();
+		if (!latest) return false;
+		data.medals = data.medals.map((grade, i) => Math.max(grade, latest.medals[i] ?? 0));
+		data.best = data.best.map((streak, i) => Math.max(streak, latest.best[i] ?? 0));
 		localStorage.setItem(key, JSON.stringify(data));
 		return true;
 	} catch {

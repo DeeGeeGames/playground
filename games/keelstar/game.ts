@@ -252,7 +252,7 @@ export class Game {
 		if (id === 'new') {
 			s.size = c.size;
 			s.difficulty = c.difficulty;
-			return this.enter('new', 'size' + s.size);
+			return this.enter('new', s.slot === 'empty' ? 'start' : 'size' + s.size);
 		}
 		if (id === 'cadet' || id === 'captain' || id === 'admiral') {
 			s.difficulty = id;

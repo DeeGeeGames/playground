@@ -114,18 +114,25 @@ const combat = function(g: Game) {
 	if (b.clear && b.stage === 'castle') return html`<div class="welcome"><h2>Moonrise Keep</h2><p>Welcome home, Knight ${g.lives}.</p></div>`;
 	const device = g.input.device;
 	const k = binding(device);
+	const parry = b.parrying ? 'Parrying' : b.guarding ? b.shields ? 'Blocking' : 'Lower shield' :
+		b.guardLock ? 'Parry in ' + (Math.ceil(b.guardLock * 10) / 10).toFixed(1) + 's' : 'Parry ready';
 	const lesson = [
 		html`<kbd>${k.move}</kbd> Walk to the dummy`,
-		html`<kbd>${k.attack}</kbd> Strike with your sword`,
+		html`<kbd>${k.attack}</kbd> Hold for a sword combo`,
 		html`<kbd>${k.guard}</kbd> Hold to block the swing`,
-		html`Release, then tap <kbd>${k.guard}</kbd> when <b>! turns gold</b>`,
+		b.guarding && !b.parrying ? html`Release <kbd>${k.guard}</kbd> and wait for <b>gold</b>` :
+			b.guardLock && !b.parrying ? 'Wait for your parry to reset' :
+				html`Tap <kbd>${k.guard}</kbd> once when <b>! turns gold</b>`,
 		'Riposte!',
 	];
 	const boss = b.stage === 'castle' ? b.enemies[0] : undefined;
 	return html`<div class="hud">
 		<div class="vitals">
 			<div class="hearts">${Array.from({ length: b.maximum }, (_, i) => html`<span class=${i < b.hp ? 'lit' : ''}>${icon('heart')}</span>`)}</div>
-			<div class="shields ${b.guardLock > 0 && !b.guarding ? 'cooling' : ''}">${[0, 1].map(i => html`<span class=${i < b.shields ? 'lit' : ''}>${icon('shield')}</span>`)}</div>
+			<div class="shields ${b.guardLock > 0 && !b.guarding ? 'cooling' : ''}">
+				${[0, 1].map(i => html`<span class=${i < b.shields ? 'lit' : ''}>${icon('shield')}</span>`)}
+				${!b.dead && !b.clear && (b.stage !== 'training' || b.lesson === 3) ? html`<span class="parry">${parry}</span>` : nothing}
+			</div>
 		</div>
 		<div class="objective"><h3>${names[b.stage]}</h3>
 			${boss ? html`<div class="boss"><i style=${'width:' + boss.hp / boss.max * 100 + '%'}></i></div>The Hollow King` :
@@ -143,7 +150,7 @@ const combat = function(g: Game) {
 
 export const update = function(g: Game, ui: HTMLElement) {
 	const locked = g.input.device === 'pad' && !g.audio.ready && !g.record.muted && g.time > .5;
-	const message = g.message || (locked ? 'Tap or press a key for sound' : '');
+	const message = g.message || (g.page !== 'battle' && g.saveWarning) || (locked ? 'Tap or press a key for sound' : '');
 	const view = g.page === 'title' ? title(g) : g.workshop ? fitting(g) : g.page === 'battle' ? combat(g) : overlay(g);
 	render(html`${view}${message ? html`<div class="toast">${message}</div>` : nothing}`, ui);
 };

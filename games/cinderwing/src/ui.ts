@@ -101,12 +101,25 @@ const flyby = function (v: View) {
 		<h3>${friendly ? 'Cinderwing' : missionAt(v.level).boss}</h3>
 	</div>`;
 };
-const objective = function (v: View) {
+const objective = function (v: View, flight?: Flight) {
 	const challenge = challenges[v.level];
-	const earned = v.profile.book[v.level]?.medal;
-	return challenge ? html`<div class="challenge ${earned ? 'earned' : ''}">
-		<b>${earned ? '★' : '☆'} &nbsp;${challenge.name}</b> &nbsp; ${challenge.goal}
-	</div>` : '';
+	if (!challenge || v.rush) return '';
+	const earned = flight ? flight.state === 'clear' && challenge.earned(flight) : v.profile.book[v.level]?.medal;
+	const paused = v.page === 'paused' && flight;
+	const progress = flight && v.level === 1 ? ` · Best chain ${flight.best}`
+		: paused && v.level === 0 ? ` · ${paused.caught} caught`
+		: paused && v.level === 3 ? ` · ${countCrew(paused.rescued)} aboard`
+		: paused && v.level === 4 ? ` · ${paused.hits} hit${paused.hits === 1 ? '' : 's'}` : '';
+	return html`<div class="challenge ${earned ? 'earned' : ''}">
+		<b>${earned ? '★' : '☆'} &nbsp;${challenge.name}</b> &nbsp; ${challenge.goal}${progress}
+	</div>`;
+};
+
+const advice = function (f: Flight) {
+	if (f.lastHit === 'beam') return 'A beam cut through your armor. Leave the red lane before it fires and wait for it to fade.';
+	if (f.lastHit === 'collision') return 'Hull collision. Your field only catches pink shots. Leave room to dodge ships and mines.';
+	if (f.exhausted) return 'Your field ran dry. Release to rearm it, even if the gauge has filled again.';
+	return 'A pink shot got through. Raise the field just before impact, then release to send missiles back.';
 };
 
 const details = function (p: Profile) {
@@ -129,6 +142,10 @@ export const menu = function (v: View, go: Dispatch, speaker: Portrait): Templat
 			${chev}<span>${label}</span>${extra ? html`<em>${extra}</em>` : ''}</button>`;
 	};
 	const back = button('back', 'Back', '', 'minor');
+	const audio = [
+		button('music', 'Music', p.music * 10 + '%  ›'), button('sound', 'Effects', p.sound * 10 + '%  ›'),
+		button('mute', 'Audio', p.muted ? 'Off' : 'On'),
+	];
 	const chapter = html`<div class="eyebrow">Flight ${digits(level + 1)} <i></i> ${m.time}</div>`;
 	const wrapper = function (label: string, heading: string, body: TemplateResult, extra = '') {
 		return html`<section class="panel ${extra}">${page === 'hangar' || page === 'ready' ? flyby(v) : ''}<div class="eyebrow">${label}</div><h2>${heading}</h2>${body}</section>`;
@@ -145,7 +162,7 @@ export const menu = function (v: View, go: Dispatch, speaker: Portrait): Templat
 				)}
 			</section>
 			<footer><button data-nav="playground" @click=${() => go('playground')}>‹ &nbsp; Playground</button>
-			<span>${!v.writable ? 'Saving unavailable' : device === 'pad' ? 'D-pad   Move     ·     A   Select     ·     B   Back' : device === 'touch' ? 'Tap to select' : '↑ ↓   Move     ·     Enter   Select     ·     Esc   Back'}</span></footer>`;
+			<span>${!v.writable ? 'Saving unavailable · Session only' : device === 'pad' ? 'D-pad   Move     ·     A   Select     ·     B   Back' : device === 'touch' ? 'Tap to select' : '↑ ↓   Move     ·     Enter   Select     ·     Esc   Back'}</span></footer>`;
 		case 'chart': {
 			const r = p.book[level];
 			return html`<section class="panel chart">${flyby(v)}
@@ -191,20 +208,20 @@ export const menu = function (v: View, go: Dispatch, speaker: Portrait): Templat
 					<div><h3>${move} &nbsp; / &nbsp; Fly</h3><p>Line up for automatic fire. Fly into SOS pods for armor and a rescue. Avoid ships and red beams.</p></div>
 					<div><h3>Hold ${field} &nbsp; / &nbsp; Catch</h3><p>Guns go quiet while your field catches pink shots. Release to fire homing missiles and recharge.</p></div>
 					<div><h3>Chain kills &nbsp; / &nbsp; Score</h3><p>Five kills raise your multiplier. Keep it alive with catches. For S, save all three, catch 12 shots and take at most two hits without a guardian retry.</p></div>
-					<div><h3>${pause} &nbsp; / &nbsp; Pause</h3><p>Progress saves after each flight on this device.</p></div>
+					<div><h3>${pause} &nbsp; / &nbsp; Pause</h3><p>${v.writable ? 'Clear a flight to save its rescues, score and rank on this device.' : 'Saving is unavailable. Progress lasts for this session.'}</p></div>
 				</div>${list(back)}
 			`);
 		case 'options':
 			return wrapper('Flight systems', 'Options', html`
 				<p class="intro">${modes[p.mode].hint} &nbsp; ×${modes[p.mode].score} score.</p>
-				${list(button('mode', 'Difficulty', modes[p.mode].name + '  ›'), button('music', 'Music', p.music * 10 + '%  ›'),
-					button('sound', 'Effects', p.sound * 10 + '%  ›'), button('mute', 'Audio', p.muted ? 'Off' : 'On'),
+				${list(button('mode', 'Difficulty', modes[p.mode].name + '  ›'), ...audio,
 					document.fullscreenEnabled ? button('full', 'Fullscreen', document.fullscreenElement ? 'On' : 'Off') : '', back)}
 			`);
 		case 'paused':
 			return wrapper(v.rush ? 'Boss rush' : m.name, 'Paused', html`
 				${details(p)}
-				${list(button('resume', 'Resume'), button('manual', 'How to fly'), button('mute', 'Audio', p.muted ? 'Off' : 'On'),
+				${objective(v, f)}
+				${list(button('resume', 'Resume'), button('manual', 'How to fly'), ...audio,
 					document.fullscreenEnabled ? button('full', 'Fullscreen') : '', button('retire', 'End flight', '', 'minor'))}
 			`);
 		case 'retire':
@@ -214,13 +231,16 @@ export const menu = function (v: View, go: Dispatch, speaker: Portrait): Templat
 			if (!f) return '';
 			const win = f.state === 'clear';
 			if (v.rush) return wrapper('Boss rush    /    ' + (level + Number(win)) + ' of 6', win ? 'Sky clear' : 'Grounded', html`
+				${win ? '' : html`<p class="intro">${advice(f)}</p>`}
 				<p class="intro">${points(v.total)} pts &nbsp; / &nbsp; Best ${points(p.bestRush)} pts</p>
 				${list(button('again', 'Fly again'), button('title', 'Main menu'))}
 			`);
 			return wrapper(m.name + '    /    ' + modes[p.mode].name, win ? 'Flight clear' : 'Mayday', html`
-				${win ? talk(m.close) : html`<p class="intro">${f.checkpoint ? 'Retry from the guardian with full armor. Retry rank is capped at B.' : 'Catch pink rounds just before impact. Dodge hulls and wait for red beams to fade before crossing.'}</p>`}
+				${win ? talk(m.close) : html`<p class="intro">${advice(f)}
+					${f.checkpoint ? 'Retry the guardian with full armor for up to a B rank.' : f.rescued ? 'Clear the flight to bring the crew home.' : ''}</p>`}
 				<div class="report">${win ? html`<b>${grade(f)}</b>` : ''}<div><h3>${points(f.score)} pts &nbsp; / &nbsp; ${countCrew(f.rescued)} rescued</h3>
 					<p>${f.kills} kills &nbsp; · &nbsp; ${f.caught} caught &nbsp; · &nbsp; ${f.hits} ${f.hits === 1 ? 'hit' : 'hits'}</p></div></div>
+				${win ? objective(v, f) : ''}
 				${v.unlocks.length ? html`<div class="spec">Unlocked &nbsp; ${v.unlocks.join('  /  ')}</div>` : ''}
 				${list(win ? button('next', level === 5 ? 'Light the beacon' : 'Next flight') : f.checkpoint ? button('continue', 'Retry guardian') : '',
 					button('retry', win ? 'Fly again' : 'Restart flight'), button('chart', 'Flight log', '', 'minor'))}

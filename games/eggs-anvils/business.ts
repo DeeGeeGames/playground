@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../shared/save-slot';
 import { cost, fits, goods, onFloor, orderAt, orders, type Layout, type Parcel, type Card } from './orders';
 
 const key = 'eggs-anvils:dispatch:1';
@@ -68,25 +69,33 @@ const validPlan = function(value: unknown, id: number, press: boolean): value is
 		&& cargo.every(p => !p.wrap || goods[p.kind].limit > 0 || onFloor(p));
 };
 
-export const save = function(data: Business) {
-	try {
-		localStorage.setItem(key, JSON.stringify({ ...data, drafts: [...data.drafts], best: [...data.best], lines: [...data.lines] }));
-		return true;
-	} catch {
-		return false;
-	}
-};
-
-export const load = function() {
+export const openBusiness = function() {
+	const slot = createSaveSlot(key);
 	const data = initial();
+	const save = function() {
+		return slot.write(JSON.stringify({ ...data, drafts: [...data.drafts], best: [...data.best], lines: [...data.lines] }));
+	};
+	const session = { data, save, available: true };
+	const protect = function() {
+		slot.protect();
+		session.available = false;
+		return session;
+	};
 	try {
-		const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-		if (!isObject(value)) return data;
+		const raw = slot.read();
+		if (raw === null) return session;
+		const value: unknown = JSON.parse(raw);
+		if (!isObject(value) || Array.isArray(value)) return protect();
 		for (const name of ['cash', 'shipped', 'repeats', 'music', 'effects', 'slots'] as const) {
 			const n = value[name];
 			if (integer(n, name === 'slots' ? 3 : name === 'music' || name === 'effects' ? 100 : undefined)) data[name] = n;
+			else if (n !== undefined) protect();
 		}
-		data.slots = Math.max(1, data.slots);
+		if (data.slots < 1) {
+			protect();
+			data.slots = 1;
+		}
+		if ('press' in value && typeof value['press'] !== 'boolean') protect();
 		data.press = value['press'] === true;
 		for (const name of ['best', 'drafts'] as const) {
 			const pairs = value[name];
@@ -96,15 +105,18 @@ export const load = function() {
 				if (!integer(id, orders.length * 2 - 1) || !validPlan(plan, id, data.press)) continue;
 				if (name === 'drafts' || cost(plan) < fee(id)) data[name].set(id, plan);
 			}
+			if (pairs !== undefined && (!Array.isArray(pairs) || data[name].size !== pairs.length)) protect();
 		}
 		const lines = value['lines'];
 		if (Array.isArray(lines)) for (const id of lines) {
 			if (integer(id) && data.best.has(id) && data.lines.size < data.slots) data.lines.add(id);
 		}
+		if (lines !== undefined && (!Array.isArray(lines) || data.lines.size !== lines.length)) protect();
 		const current = value['current'];
 		if (integer(current, Math.min(nextJob(data), orders.length * 2 - 1))) data.current = current;
+		else if (current !== undefined) protect();
 	} catch {
-		return initial();
+		return protect();
 	}
-	return data;
+	return session;
 };

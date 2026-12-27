@@ -1,3 +1,4 @@
+import { readGamepads } from '../../../shared/input';
 import { jump } from './travel';
 import { locked, sectorOf, sectors, type Sector } from './sectors';
 import { brand } from './brand';
@@ -29,7 +30,7 @@ import { buildWorld, deed, dollars, flagship, hail, heading, logbook, settle, to
 import { deckHud, helmHud, key, localSite, sightedSite } from './hud';
 import { bind, preferences, type Command, type Device } from './input';
 import { clamp, distance, faces, tell, type World, type Crew, type Ship, type Site } from './model';
-import { readSlot, erase, save } from './save';
+import { openLogs } from './save';
 import { view } from './view';
 
 const start = async function (root: HTMLElement) {
@@ -38,7 +39,8 @@ const start = async function (root: HTMLElement) {
 	if (!canvas || !ui) throw new Error('No bridge');
 	const life = new AbortController(),
 		signal = life.signal;
-	let slots = [0, 1, 2].map(readSlot);
+	const logs = openLogs();
+	let slots = logs.list();
 	const latest = function () {
 		return slots
 			.map((f, i) => ({ i, t: f?.world ? f.date : -1 }))
@@ -76,7 +78,7 @@ const start = async function (root: HTMLElement) {
 		}
 	};
 	let camera = createView();
-	let device: Device = matchMedia('(pointer:coarse)').matches ? 'touch' : 'pad';
+	let device: Device = matchMedia('(pointer:coarse)').matches ? 'touch' : readGamepads().some(p => p?.connected) ? 'pad' : 'keys';
 	let screen: Screen = 'title',
 		tab: Tab = 'Jobs',
 		index = 0;
@@ -85,7 +87,7 @@ const start = async function (root: HTMLElement) {
 		then = 0,
 		stopping = false,
 		lastSave = 0,
-		storage = true;
+		storage = !slots.every(s => s?.unavailable);
 	let tipRow = 0,
 		tip = '',
 		until = 0,
@@ -96,7 +98,7 @@ const start = async function (root: HTMLElement) {
 		const stored = localStorage.getItem(volumeKey);
 		if (stored && Number(stored) >= 0 && Number(stored) <= 1) volume = Number(stored);
 	} catch {
-		storage = false;
+		// Volume and career logs are stored independently.
 	}
 	audio.volume(volume);
 	let mission: Mission = 'planet',
@@ -110,7 +112,7 @@ const start = async function (root: HTMLElement) {
 	};
 	const checkpoint = function () {
 		if (opening) return;
-		storage = save(w, slot);
+		storage = logs.save(w, slot);
 		lastSave = w.time;
 	};
 	const notify = function (message: string) {
@@ -142,7 +144,8 @@ const start = async function (root: HTMLElement) {
 	};
 	const title = function () {
 		opening = true;
-		slots = [0, 1, 2].map(readSlot);
+		slots = logs.list();
+		storage = !slots.every(s => s?.unavailable);
 		camera.center();
 		audio.cancelCharge();
 		go('title');
@@ -163,8 +166,10 @@ const start = async function (root: HTMLElement) {
 		go(fresh ? 'wire' : 'helm');
 	};
 	const resume = function (i: number) {
-		const data = readSlot(i);
+		const data = logs.readSlot(i);
+		slots[i] = data;
 		if (!data?.world) return notify('No readable log in that slot');
+		storage = true;
 		enter(data.world, i);
 	};
 	const begin = function (danger: number) {
@@ -177,7 +182,7 @@ const start = async function (root: HTMLElement) {
 	};
 	const startNew = function () {
 		const free = slots.findIndex(s => !s);
-		if (!storage && slots.every(s => !s?.world)) {
+		if (slots.every(s => s?.unavailable)) {
 			candidate = 0;
 			return go('intro');
 		}
@@ -468,10 +473,11 @@ const start = async function (root: HTMLElement) {
 							detail: f?.world
 								? chapter(f.world) + ' · ' + logbook(f.world)
 								: f
-									? 'Damaged save. Replace or delete to reuse this berth.'
+									? f.unavailable ? 'Cannot read this log. Return to the title to retry.' : 'Damaged save. Replace or delete to reuse this berth.'
 									: 'Open a new career here.',
 							run() {
 								candidate = i;
+								if (f?.unavailable) return notify('Cannot read log · Return to title to retry');
 								if (!f && mode === 'delete') return notify('Already empty');
 								if (!f) return go('intro');
 								if (mode === 'load') return resume(i);
@@ -501,8 +507,8 @@ const start = async function (root: HTMLElement) {
 							detail: 'Your old progress in this berth will be lost.',
 							run() {
 								if (mode === 'new') return go('intro');
-								if (!erase(candidate)) return notify('Could not erase log');
-								slots = [0, 1, 2].map(readSlot);
+								if (!logs.erase(candidate)) return notify(logs.changed(candidate) ? 'Log changed · Return to title to reload' : 'Could not erase log');
+								slots = logs.list();
 								mode = 'load';
 								go('files', candidate);
 							},
@@ -834,7 +840,7 @@ const start = async function (root: HTMLElement) {
 								try {
 									localStorage.setItem(volumeKey, String(volume));
 								} catch {
-									storage = false;
+									notify('Sound setting applies this session');
 								}
 							},
 						},
@@ -1046,6 +1052,13 @@ const start = async function (root: HTMLElement) {
 			${alternative(w) ? html`<div class="other">${alternative(w)}</div>` : ''}
 		</div>`;
 	};
+	const panelWarning = function () {
+		if (!storage) return logs.changed(slot) ? 'Session only · Log changed elsewhere' : 'Session only · Save unavailable';
+		return audio.locked() ? 'Tap or press a key for audio' : '';
+	};
+	const inlineTip = function () {
+		return screen === 'radio' || screen === 'wire' || screen === 'settings' || screen === 'files' || screen === 'confirm';
+	};
 	const panel = function () {
 		const page = menu(),
 			list = page.items;
@@ -1055,7 +1068,7 @@ const start = async function (root: HTMLElement) {
 			${screen === 'nav' ? chart() : ''}
 			${transmission ? html`<aside class="call"><small>Freight 09 &nbsp; / &nbsp; ${w.story.sector}</small>
 				<strong>${page.label}</strong>${telegram()}</aside>` : ''}
-			<section>${screen === 'title' ? html`${brand()}<small class="kicker"><i></i> A frontier western <i></i></small>` : html`<small>${page.label}</small><h1>${page.title}</h1>`}
+			<section>${screen === 'title' ? html`${brand()}<small class="kicker"><i></i> A frontier western <i></i></small>` : html`<small>${page.label}${panelWarning() ? ' · ' + panelWarning() : ''}</small><h1>${page.title}</h1>`}
 				${screen === 'intro' ? html`<div class="intro-copy">“June, it’s Ma. They cut the radio so I wired the whistle to the rail. Get the survey key at Red Bluff. Three towns’ worth of water on this train and I can’t stop it.”</div>` : ''}
 				${screen === 'deed' ? html`<div class="intro-copy">${ending(w)}<br>${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'} · ${c.kills} ${c.kills === 1 ? 'ship' : 'ships'} taken · ${w.story.rescues} ${w.story.rescues === 1 ? 'freighter' : 'freighters'} saved</div>` : ''}
 				${screen === 'credits' ? html`<div class="intro-copy">For the ones who keep the engines running long after the last train leaves.</div>` : ''}
@@ -1085,7 +1098,7 @@ const start = async function (root: HTMLElement) {
 						else index = i;
 					}}>${row.portrait !== undefined ? portrait(row.portrait) : ''}<span>${row.title}</span><b>${row.value}</b></button>`,
 				)}</div>
-				<div class="detail">${transmission && tip && index === tipRow ? html`<b class="gold">${tip}</b>` : list[index]?.detail}</div>
+				<div class="detail">${inlineTip() && tip && index === tipRow ? html`<b class="gold">${tip}</b>` : list[index]?.detail}</div>
 				<footer>${screen === 'nav' || screen === 'port' ? html`<button @click=${() => go('radio')}>${k('Y', 'T')}Radio</button>` : ''}${screen === 'guide' ? '' : html`<button @click=${() => choose(index)}>${k('A', 'Enter')}Select</button>`} ${screen === 'title' ? '' : html`<button @click=${menuBack}>${k('B', 'Esc')}${screen === 'wire' ? 'Fly' : screen === 'port' && !nested(state) ? 'Launch' : screen === 'team' && mission === 'defense' ? 'Defend' : 'Back'}</button>`}</footer>
 			</section></div>`;
 	};
@@ -1100,8 +1113,8 @@ const start = async function (root: HTMLElement) {
 					? deckHud(away, team, device, send)
 					: panel();
 		render(
-			html`${page}${tip && screen !== 'radio' && screen !== 'wire' ? html`<div class="toast">${tip}</div>` : ''}
-			${!storage || audio.locked() ? html`<span class="warning">${!storage ? 'Session only · Save unavailable' : 'Tap or press a key for audio'}</span>` : ''}`,
+			html`${page}${tip && !inlineTip() ? html`<div class="toast">${tip}</div>` : ''}
+			${(piloting() || screen === 'away' || screen === 'title') && panelWarning() ? html`<span class="warning">${panelWarning()}</span>` : ''}`,
 			ui,
 		);
 		const id = screen + '-' + tab + index;

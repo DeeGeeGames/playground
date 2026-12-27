@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 export type Command = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'pause' | 'hint' | 'undo' | 'reset';
 export type Device = 'keys' | 'pad' | 'pointer';
 
@@ -38,18 +39,16 @@ export const listen = function (dispatch: (key: Command, device: Device) => void
 		event.preventDefault();
 		if (!event.repeat || repeatable(key)) dispatch(key, 'keys');
 	}, { signal });
+	const readGamepads = createGamepadReader(signal);
 	let previous: Command | undefined;
 	let repeat = 0;
 	let frame: number;
 	const poll = function (time: number) {
 		frame = requestAnimationFrame(poll);
-		if (document.hidden || !document.hasFocus()) return;
 		let pressed: Command | undefined;
-		try {
-			for (const pad of navigator.getGamepads?.() ?? []) {
-				if (pad && (pressed = readPad(pad))) break;
-			}
-		} catch { return; } // Embedded pages may restrict gamepad access.
+		for (const pad of readGamepads()) {
+			if (pad && (pressed = readPad(pad))) break;
+		}
 		if (pressed && (pressed !== previous || (repeatable(pressed) && time >= repeat))) {
 			repeat = time + (pressed === previous ? 146 : 370);
 			unlock();

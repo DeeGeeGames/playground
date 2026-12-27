@@ -278,12 +278,17 @@ export const hud = function (root: HTMLElement, s: Session) {
 				const alive = survivors(b, s.side);
 				const lost = b.units.filter(v => v.side === s.side && !v.hp).length;
 				const kills = b.units.filter(v => v.side !== s.side && !v.hp).length;
+				const timedOut = b.winner === 1 && b.units.some(v => v.side === 0 && v.hp);
+				const home = s.war && c.planets[s.war.from];
 				return html`<small>${p.name} · Round ${b.round}${s.war?.delegated ? ' · Auto' : ''}</small>
 					<h2>${win ? 'Victory' : 'Defeat'} in ${b.theater === 'space' ? 'orbit' : 'battle'}</h2>
 					${alive.length ? html`<div class="survivors">${alive.map(k => art(k))}</div>` : nothing}
 					${incoming ? damageReport() : nothing}
 					<p>Your units · ${alive.length} survived · ${lost} lost<br>Enemy losses · ${kills}</p>
 					${lost ? html`<p class="gold">${lossReport(b, s.side)}</p>` : nothing}
+					${timedOut ? html`<p class="gold">The defenders held for ${roundLimit} rounds. Surviving attackers withdraw.</p>` : nothing}
+					${home && !win && s.side === 0 && b.theater === 'space'
+						? html`<p>Your mechs return to ${home.name} without landing.</p>` : nothing}
 					<p>
 						${land ? (s.side === 0 ? 'Orbit secured. The garrison still holds the surface.' : 'Orbit lost. Your mechs must hold the surface.') : b.winner === 1 ? 'The defenders held ' + p.name + '.' : p.name + ' falls to the ' + faction[c.active] + '.'}
 					</p>
@@ -330,7 +335,7 @@ export const hud = function (root: HTMLElement, s: Session) {
 				${keyed(screen, html`<section class=${screen}>${dialog()}</section>`)}
 			</div>` : nothing}
 			${s.toast ? html`<div class="toast">${s.toast}</div>` : nothing}
-			${!s.saved ? html`<div class="unsaved">Autosave unavailable</div>` : nothing}`,
+			${!s.saved ? html`<div class="unsaved">${s.changedElsewhere ? 'Save changed elsewhere · Not saving' : 'Autosave unavailable'}</div>` : nothing}`,
 		root,
 	);
 	for (const canvas of root.querySelectorAll<HTMLCanvasElement>('.vista')) {

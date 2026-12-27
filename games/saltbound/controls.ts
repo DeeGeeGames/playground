@@ -31,6 +31,7 @@ export const controls = function (
 		previous = new Set<number>(),
 		held = '',
 		repeat = 0;
+	const blocked = new Set<number>();
 	const set = function (next: Device) {
 		if (device === next) return;
 		device = next;
@@ -39,6 +40,10 @@ export const controls = function (
 	};
 	const stick = root.querySelector<HTMLElement>('#stick i');
 	const clear = function () {
+		// Returning from the menu with B or A must not brake or realign
+		// the rig. Wait for a new press before issuing any held command.
+		blocked.clear();
+		for (const button of previous) blocked.add(button);
 		keys.clear();
 		fingers.clear();
 		tapped.clear();
@@ -59,11 +64,18 @@ export const controls = function (
 		clear();
 		if (live()) action('pause');
 	};
-	window.addEventListener('blur', lose, options);
+	// A pad can also be driving the newly focused window. Ignore its held
+	// buttons on return, especially A on the pause screen.
+	let waitForRelease = false;
+	const interrupt = function () {
+		waitForRelease = true;
+		lose();
+	};
+	window.addEventListener('blur', interrupt, options);
 	document.addEventListener(
 		'visibilitychange',
 		function () {
-			if (document.hidden) lose();
+			if (document.hidden) interrupt();
 		},
 		options
 	);
@@ -210,7 +222,7 @@ export const controls = function (
 	const poll = function (now: number) {
 		const dt = Math.min(0.08, (now - lastPoll) / 1000);
 		lastPoll = now;
-		if (!navigator.getGamepads || document.hidden) return;
+		if (!navigator.getGamepads || document.hidden || !document.hasFocus()) return;
 		let list;
 		try {
 			list = Array.from(navigator.getGamepads()).filter((p): p is Gamepad => p !== null && p.connected);
@@ -218,11 +230,19 @@ export const controls = function (
 			return;
 		}
 		const active = list.find((p) => p.buttons.some((b) => b.pressed) || p.axes.slice(0, 4).some((v) => Math.abs(v) > 0.32));
+		if (waitForRelease) {
+			pad = undefined;
+			previous.clear();
+			held = '';
+			if (active) return;
+			waitForRelease = false;
+		}
 		if (pad && !list.some((p) => p.index === pad?.index)) {
 			if (device === 'pad') lose();
 			previous.clear();
 		}
 		pad = active ?? list.find((p) => p.index === pad?.index) ?? list[0];
+		for (const button of blocked) if (!pressed(button)) blocked.delete(button);
 		if (!pad) return;
 		const rising = function (i: number) {
 			return pressed(i) && !previous.has(i);
@@ -277,7 +297,7 @@ export const controls = function (
 			return usePad ? axis(i) : 0;
 		};
 		const btn = function (i: number) {
-			return usePad && pressed(i);
+			return usePad && !blocked.has(i) && pressed(i);
 		};
 		const k = function (id: string) {
 			return Number(keys.has(id));

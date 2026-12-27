@@ -29,15 +29,14 @@ export const enemies = function (w: World) {
 		.filter((s) => s.faction === 'raider' && s.hp > 0 && distance(w.player, s) < 2600)
 		.sort((a, b) => distance(w.player, a) - distance(w.player, b));
 };
-export const canBoard = function (w: World, target: Ship) {
+export const boardingStatus = function (w: World, target: Ship) {
 	const limit = target.systems.hp[0] ? 0.38 : 0.7;
-	return (
-		target.faction === 'raider' &&
-		target.hp > 0 &&
-		target.hp <= target.max * limit &&
-		distance(target, w.player) < 470 &&
-		!blocked(w, w.player, target)
-	);
+	if (target.faction !== 'raider' || target.hp <= 0 || target.hp > target.max * limit) return 'unavailable';
+	if (distance(target, w.player) >= 470) return 'distant';
+	return blocked(w, w.player, target) ? 'blocked' : 'ready';
+};
+export const canBoard = function (w: World, target: Ship) {
+	return boardingStatus(w, target) === 'ready';
 };
 export const shunt = function (w: World, index: number) {
 	if (index === 3) {

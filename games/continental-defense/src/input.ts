@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import { isCountry, type Country } from './europe';
 import type { Point } from './map';
 import type { Device } from './panel';
@@ -24,6 +25,7 @@ interface Controls {
 export const bindInputs = function (root: HTMLElement, surface: HTMLElement, controls: Controls) {
 	const events = new AbortController();
 	const { signal } = events;
+	const readGamepads = createGamepadReader(signal);
 	const pointers = new Map<number, Point>();
 	let tap: { start: Point; id: Country } | undefined;
 	let tabbing = false;
@@ -140,8 +142,7 @@ export const bindInputs = function (root: HTMLElement, surface: HTMLElement, con
 	const readPad = function (now: number) {
 		frame = requestAnimationFrame(readPad);
 		if (document.hidden || !document.hasFocus()) return;
-		const pads = navigator.getGamepads?.();
-		if (!pads) return;
+		const pads = readGamepads();
 		const pad = owner === undefined ? pads.find(p => p?.connected && (
 			p.buttons.some(b => b.pressed) || p.axes.slice(0, 2).some(axis => Math.abs(axis) >= 0.55)
 		)) ?? pads.find(p => p?.connected) : pads[owner];

@@ -28,7 +28,8 @@ const start = async function(root: HTMLElement) {
 	const touch = root.querySelector<HTMLElement>('#pad');
 	const pauseButton = root.querySelector<HTMLElement>('#pause');
 	const notice = root.querySelector<HTMLElement>('#notice');
-	if (!c || !surface || !touch || !pauseButton || !notice) throw new Error('Missing game surface');
+	const lesson = root.querySelector<HTMLElement>('#lesson');
+	if (!c || !surface || !touch || !pauseButton || !notice || !lesson) throw new Error('Missing game surface');
 	const toast = document.createElement('div');
 	toast.id = 'toast';
 	root.append(toast);
@@ -43,25 +44,26 @@ const start = async function(root: HTMLElement) {
 	for (const key of ['cover', 'logo', 'relics']) {
 		root.style.setProperty('--' + key, 'url("./' + key + '.webp")');
 	}
-	const scene = new Scene();
+	const scene = new Scene(lesson);
 	const audio = new Soundtrack();
-	const { data, save } = openProfile();
+	const { data, save, warning } = openProfile();
 	let battle: ReturnType<typeof createBattle> | null = null;
 	let elapsed = 0;
 	let delay = 0;
 	let frameId = 0;
 	let last = performance.now();
 	let clock = 0;
-	const persist = function() {
+	const status = function(message: string) {
 		audio.set(data.music / 10, data.sfx / 10);
-		const warning = save();
-		notice.textContent = warning;
-		notice.hidden = !warning;
+		notice.textContent = message;
+		notice.hidden = !message;
 	};
+	const persist = function() { status(save()); };
 	const playing = function(): boolean { return menu.page === 'play'; };
 	const update = function(reset = true) {
 		touch.hidden = !playing() || input.device !== 'touch';
 		pauseButton.hidden = !playing();
+		lesson.hidden = !playing();
 		surface.hidden = playing();
 		root.dataset['device'] = input.device;
 		if (reset) input.reset();
@@ -284,7 +286,7 @@ const start = async function(root: HTMLElement) {
 	};
 	window.addEventListener('resize', size, { signal });
 	size();
-	persist();
+	status(warning);
 	menu.device = input.device;
 	menu.show('title');
 	frameId = requestAnimationFrame(frame);

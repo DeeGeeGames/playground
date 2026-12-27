@@ -1,6 +1,7 @@
 import type { Battle, Effect, Point } from './rules';
 import type { Device } from './controls';
 import type { View } from './view';
+import { inStrikeLine } from './towing';
 
 const { cos, sin, min, max, PI } = Math;
 const tau = 2 * PI;
@@ -118,10 +119,19 @@ export class Hud {
 			c.restore();
 		}
 		const boss = b.foes.find(foe => foe.boss);
+		const primed = ball.state === 'tow' && ball.charge === 1;
+		let linedUp = 0;
 		for (const foe of b.foes) {
 			edge(foe, red, .8);
 			const p = pos(foe);
 			const r = foe.radius * u;
+			if (primed && inStrikeLine(b, foe)) {
+				linedUp++;
+				c.setLineDash([5 * s, 4 * s]);
+				ring(p, r + .6 * u, ink, 5);
+				ring(p, r + .6 * u, gold, 3);
+				c.setLineDash([]);
+			}
 			if (!foe.boss) bar(p.x - r * .7, p.y - r - .82 * u, 1.4 * r, 4 * s, foe.hp / foe.maxHp, '#ff654a');
 			if (foe.tell <= 0) continue;
 			c.save();
@@ -209,7 +219,10 @@ export class Hud {
 			}
 			ring(p, 1.19 * u, '#ffaf3c90', 2, 1, '', 1);
 			ring(p, 1.24 * u, ball.charge >= 1 ? '#ffffbf' : gold, 4, ball.charge, '', 1);
-			if (hot && ball.state === 'tow') label('REEL!', p.x, max(21 * s, p.y - 1.8 * u), 19, gold, 'center');
+			if (primed) {
+				const cue = linedUp ? 'RELEASE  ×' + linedUp : 'STEER';
+				label(cue, max(55 * s, min(w - 55 * s, p.x)), max(21 * s, p.y - 1.8 * u), 19, gold, 'center');
+			}
 		}
 		this.pulses = this.pulses.filter(e => {
 			e.age += dt;
@@ -279,7 +292,8 @@ export class Hud {
 		else if (b.special >= 1 && time < this.burst) hint = (device === 'pad' ? 'LB   ' : touch ? '' : 'F   ') + 'Burst ready';
 		else if (b.mission === 0 && !b.exit && time < 25) {
 			const key = device === 'pad' ? 'RT' : touch ? 'Cast' : 'Space';
-			if (!this.cast) hint = 'Tap ' + key + ' to strike twice';
+			if (primed && b.foes.length) hint = linedUp ? 'Release to cut through marked ships' : 'Steer the chain across a ship';
+			else if (!this.cast) hint = 'Tap ' + key + ' to strike twice';
 			else if (!this.moved) hint = (device === 'pad' ? 'Left stick' : touch ? 'Left pad' : 'WASD') + ' to steer';
 			else if (time < 14) hint = 'Hold ' + key + ' to charge  •  Release to reel';
 		}

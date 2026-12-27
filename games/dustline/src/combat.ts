@@ -58,6 +58,7 @@ export const battle = function (run: Run, cue: Battle['cue'], threat: number = l
 	};
 };
 export const current = function (b: Battle) { return weapons[b.chosen] ?? weapons[0]; };
+export const windup = function (b: Battle) { return current(b).wind / (.64 + .16 * b.power[0]); };
 export const weaponReady = function (b: Battle) {
 	const w = current(b);
 	const rel = Math.abs(bearing(b.player, b.enemy));
@@ -100,7 +101,7 @@ export const fire = function (b: Battle) {
 		return note(b, !b.power[0] ? 'Power guns first' : fault || 'Reloading', 'deny');
 	}
 	b.player.side = Math.sign(bearing(b.player, b.enemy)) || 1;
-	b.charging = b.duration = current(b).wind / (.64 + .16 * b.power[0]);
+	b.charging = b.duration = windup(b);
 	b.cue('charge', b.duration);
 };
 

@@ -132,6 +132,8 @@ kbd.pad{border:1px solid currentColor;border-radius:50%;font-size:1.04rem;min-wi
 .touch{position:absolute;font-size:12px;text-transform:uppercase;background:#081720ad;border:1px solid #e7ce99;border-radius:50%;width:var(--d);height:var(--d);color:#ffe7bf;display:grid;place-items:center;pointer-events:auto}
 .touchpad{--d:clamp(41px,min(8.7vw,13vh),70px);--step:calc(var(--d) + 7px)}
 .touch:active{background:#a7692bcc}
+.touch[data-wait]:not([data-wait=""]){align-content:center;color:#d6c9b4;border-color:#d6c9b490;background:#081720df}
+.touch[data-wait]:not([data-wait=""]):after{content:attr(data-wait);color:var(--gold);font-size:11px;line-height:1.1}
 .touch.bite{right:4vw;bottom:calc(5% + var(--step))}.touch.dodge{right:calc(4vw + var(--step));bottom:5%}
 .touch.leap{right:calc(4vw + var(--step));bottom:calc(5% + 2 * var(--step))}
 .touch.howl{right:calc(4vw + 2 * var(--step));bottom:calc(5% + var(--step))}

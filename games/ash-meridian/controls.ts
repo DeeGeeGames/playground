@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../shared/input';
 import type { StopGame } from '../../shared/lifecycle';
 
 export interface Actions {
@@ -137,7 +138,7 @@ export const input = function (root: HTMLElement, actions: Actions, signal: Abor
 	const buttons = ['ok', 'back', 'map', 'inspect', 'prev', 'next', 'out', 'in', 'back', 'menu', '', 'fit', 'up', 'down', 'left', 'right'];
 	let held = new Set<string>();
 	let repeat = 0;
-	let padBlocked = false;
+	const readGamepads = createGamepadReader(signal);
 	let previous = performance.now();
 	const poll = function (now: number) {
 		const dt = Math.min(50, Math.max(0, now - previous));
@@ -151,16 +152,7 @@ export const input = function (root: HTMLElement, actions: Actions, signal: Abor
 				if (dx || dy) map.pan(dx * dt * .62, dy * dt * .62);
 			}
 		}
-		if (padBlocked || !navigator.getGamepads || document.hidden || !document.hasFocus()) return;
-		let pads: (Gamepad | null)[];
-		try {
-			pads = navigator.getGamepads();
-		} catch {
-			// An embedding host may disallow gamepad access. Keep rendering
-			// and accepting the other input devices in that frame.
-			padBlocked = true;
-			return;
-		}
+		const pads = readGamepads();
 		const down = new Set<string>();
 		for (const pad of pads) {
 			if (!pad?.connected) continue;

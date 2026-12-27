@@ -478,7 +478,7 @@ footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
 .menu-actions .end { text-align: center; }
 .dialog.result, .dialog.operations { border-top: 3px solid #6595a4; }
 @media (min-width: 780px), (max-height: 560px) and (orientation: landscape) {
-	.dialog:is(.result, .orders, .operations) {
+	.dialog:is(.title, .result, .orders, .operations) {
 		width: min(760px, 95vw);
 		display: grid;
 		grid-template-columns: 1.25fr 1fr;
@@ -486,8 +486,8 @@ footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
 		align-items: center;
 	}
 	.dialog.operations { grid-template-columns: .8fr 1.2fr; }
-	.dialog:is(.result, .orders, .operations) > * { max-height: 100%; }
-	.dialog.orders .cover {
+	.dialog:is(.title, .result, .orders, .operations) > * { max-height: 100%; }
+	.dialog:is(.title, .orders) .cover {
 		display: block;
 		height: clamp(75px, 20vh, 155px);
 		width: 100%;
@@ -609,4 +609,23 @@ footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
 	}
 	.offensive.stopped .forecast-route { display: none; }
 	.attack { grid-template-columns: 27px 1fr 14px 1fr 27px; }
+}
+
+.title .operation-name { color: var(--gold); margin: 4px 0 12px; font-weight: 600; }
+.title p + p { margin-top: 8px; }
+.overlay button.unsaved {
+	position: absolute;
+	top: calc(var(--edge) + 43px);
+	left: var(--edge);
+	pointer-events: auto;
+	width: auto;
+	height: 26px;
+	padding: 0 7px;
+	font-size: 13px;
+	color: var(--red);
+}
+@media (max-height: 600px) {
+	.dialog.title .cover { display: none; }
+	.title .operation-name { margin-bottom: 4px; }
+	.title p + p { margin-top: 4px; }
 }

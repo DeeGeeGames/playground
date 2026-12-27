@@ -174,12 +174,16 @@ export class Battle {
 		}
 	}
 
+	get parrying() {
+		return this.guarding && this.timed && this.guardAge <= this.parryWindow + .025;
+	}
+
 	private defend(enemy: Enemy, orb?: Orb) {
 		if (this.invincible || this.dead) return;
 		const dummy = enemy.kind === 'dummy';
 		const dir = orb ? -Math.sign(orb.speed) : Math.sign(enemy.x - this.x);
 		this.facing = dir;
-		if (this.guarding && this.timed && this.guardAge <= this.parryWindow + .025) {
+		if (this.parrying) {
 			this.shields = 2;
 			this.counter = .42;
 			this.invincible = .36;
@@ -200,7 +204,9 @@ export class Battle {
 			this.shields = dummy ? 2 : this.shields - 1;
 			this.invincible = .22;
 			this.refill = 1.8;
-			this.emit('guard', this.x + dir * 22, 158, this.shields ? 'Block' : 'Shield spent!');
+			const block = this.shields ? 'Block' : 'Shield spent!';
+			const lesson = this.timed ? 'Release first!' : 'Wait for reset!';
+			this.emit('guard', this.x + dir * 22, 158, dummy && this.lesson === 3 ? lesson : block);
 			if (dummy) this.lesson = 3;
 			return;
 		}
@@ -213,7 +219,8 @@ export class Battle {
 		if (!dummy) {
 			this.hp = Math.max(0, this.hp - (enemy.kind === 'king' && !orb ? 2 : 1));
 		}
-		this.emit('hurt', this.x, 161, dummy ? 'Guard!' : this.guarding ? 'Guard broken' : '');
+		const lesson = this.lesson < 3 ? 'Hold guard!' : !this.guardLock ? 'Tap on gold!' : this.timed ? 'Too early!' : 'One tap!';
+		this.emit('hurt', this.x, 161, dummy ? lesson : this.guarding ? 'Guard broken' : '');
 		if (!this.hp) this.dead = .001;
 	}
 

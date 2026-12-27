@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../../shared/save-slot';
 import { locked, sectorOf } from './sectors';
 import { selectSector } from './travel';
 import { readStory } from './story';
@@ -387,33 +388,39 @@ export const snapshot = function (w: World) {
 		taken: w.sites.filter(s => s.kind === 'cache' && s.taken).map(s => s.id),
 	};
 };
-export const save = function (w: World, slot = 0): boolean {
-	const data = snapshot(w);
-	try {
-		// Do not replace the previous checkpoint with an unrestorable one.
-		if (!restore(data)) return false;
-		localStorage.setItem(slotKey(slot), JSON.stringify(data));
-		return true;
-	} catch {
-		return false;
-	}
-};
-export const readSlot = function (slot: number) {
-	try {
-		const json = localStorage.getItem(slotKey(slot));
-		if (!json) return;
-		const value: unknown = JSON.parse(json);
-		const saved = object(value) ? value['saved'] : undefined;
-		return { world: restore(value), date: within(saved, 1e14) ? saved : 0 };
-	} catch {
-		return { world: undefined, date: 0 };
-	}
-};
-export const erase = function (slot: number) {
-	try {
-		localStorage.removeItem(slotKey(slot));
-		return true;
-	} catch {
-		return false;
-	}
+export const openLogs = function () {
+	const logs = [0, 1, 2].map(i => createSaveSlot(slotKey(i)));
+	const readSlot = function (i: number) {
+		const slot = logs[i];
+		if (!slot) return;
+		let json: string | null;
+		try {
+			json = slot.read();
+		} catch {
+			return { world: undefined, date: 0, unavailable: true };
+		}
+		if (json === null) return;
+		try {
+			const value: unknown = JSON.parse(json);
+			const saved = object(value) ? value['saved'] : undefined;
+			return { world: restore(value), date: within(saved, 1e14) ? saved : 0, unavailable: false };
+		} catch {
+			return { world: undefined, date: 0, unavailable: false };
+		}
+	};
+	return {
+		readSlot,
+		list: () => logs.map((_, i) => readSlot(i)),
+		changed: (i: number) => logs[i]?.changed,
+		erase: (i: number) => logs[i]?.write(null) ?? false,
+		save(w: World, i: number) {
+			try {
+				const data = snapshot(w);
+				// Do not replace the previous checkpoint with an unrestorable one.
+				return !!restore(data) && !!logs[i]?.write(JSON.stringify(data));
+			} catch {
+				return false;
+			}
+		},
+	};
 };

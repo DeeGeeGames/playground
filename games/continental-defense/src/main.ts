@@ -32,8 +32,8 @@ const mount = async function (root: HTMLElement) {
 	const sidebar = element('aside');
 	const modal = element('.modal');
 	const audio = createAudio();
-	let { campaign, records, sound, music, volume } = load();
-	let local = true;
+	const profile = load();
+	let { campaign, records, sound, music, volume, local } = profile;
 	let selected = initialSelection(campaign.game);
 	let moving = false;
 	let menu: Menu | undefined;
@@ -47,7 +47,7 @@ const mount = async function (root: HTMLElement) {
 	const parents: { menu: Menu; focus: number; scroll: number }[] = [];
 
 	const persist = function (next: Campaign) {
-		({ records, local } = save(next, records, sound, music, volume));
+		({ records, local } = save(profile.slot, next, records, sound, music, volume));
 	};
 	const viewport = function () {
 		return layout(surface.clientWidth || 1, surface.clientHeight || 1, camera);
@@ -62,6 +62,7 @@ const mount = async function (root: HTMLElement) {
 		const short = liberated ? `${names[liberated.from]} liberated`
 			: stalled ? 'Offensive stopped' : fallen?.length ? `${fallen.length} fallen` : 'All held';
 		render(html`${tools(sound, camera.zoom, device, audio.blocked)}
+			${!local ? html`<button class="unsaved" data-action="orders">Not saved · Menu</button>` : ''}
 			${moving ? html`<div class="notice move-prompt">Pick a marked neighbor</div>`
 				: hits ? html`<div class="notice report">${summary(hits)}</div>
 					<button class="flash-report" data-action="history">${short} · Log</button>` : ''}`, overlay);
@@ -71,6 +72,7 @@ const mount = async function (root: HTMLElement) {
 		const label = fullscreen ? 'Exit fullscreen' : document.fullscreenEnabled ? 'Fullscreen' : undefined;
 		render(menu ? dialog(menu, campaign.game, {
 			device, sound, volume, blocked: audio.blocked, fullscreen: fullscreenError ? 'Fullscreen failed · Tap to retry' : label, records, pending, local,
+			inProgress: campaign.orders.length > 0,
 		}) : '', modal);
 	};
 	const syncFullscreen = function () {
@@ -192,7 +194,7 @@ const mount = async function (root: HTMLElement) {
 		audio.play(next === 'commit' ? review ? 'denied' : 'counter' : 'select');
 	};
 	const back = function () {
-		if (menu === 'result') return;
+		if (menu === 'result' || menu === 'title') return;
 		const parent = parents.pop();
 		show(parent?.menu, parent?.focus, parent?.scroll);
 		audio.play('undo');
@@ -259,6 +261,15 @@ const mount = async function (root: HTMLElement) {
 		audio.play('select');
 	};
 	const menuAction = function (action: string) {
+		if (menu === 'title' && action === 'start') {
+			show(campaign.game.result === 'playing' ? undefined : 'result');
+			return audio.play('select');
+		}
+		if (action === 'title') {
+			parents.length = 0;
+			moving = false;
+			return show('title');
+		}
 		if (action === 'fullscreen') return void toggleFullscreen();
 		if (action === 'settings') return open('settings');
 		if (action === 'volume') {
@@ -368,7 +379,7 @@ const mount = async function (root: HTMLElement) {
 	};
 	try {
 		modal.addEventListener('focusin', trackFocus);
-		show(campaign.game.result === 'playing' ? undefined : 'result');
+		show('title');
 		document.addEventListener('fullscreenchange', syncFullscreen);
 		observer.observe(surface);
 		unbind = bindInputs(root, surface, {

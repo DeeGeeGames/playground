@@ -25,6 +25,7 @@ const description = function(g: Game) {
 	const level = levels[g.data.level];
 	const story = chapter(g.stage);
 	switch (g.screen) {
+		case 'leave': return html`<small>Pacific Circuit</small><h1>Leave Tidebreak?</h1><p>Return to the Playground launcher?</p>`;
 		case 'chapters': return html`<small>Breaker’s story · ${level}</small><h1>Campaign</h1>`;
 		case 'brief': return html`<small>0${g.stage + 1} / 06 &nbsp; · &nbsp; ${ports[g.stage]} </small><h1>${story.title}</h1>
 			<p><b>${story.call}</b> &nbsp; ${story.line}</p><p><b>Breaker</b> &nbsp; ${story.reply}</p>
@@ -35,7 +36,7 @@ const description = function(g: Game) {
 		case 'manual': return html`<h1>Controls</h1>${guide}`;
 		case 'pause': return html`<small>${ports[g.stage]} / ${g.mode}</small><h1>Paused</h1>
 			${g.notice ? html`<p>${g.notice}</p>` : nothing}`;
-		case 'retire': return html`<h1>Quit match?</h1><p>${g.mode === 'survival' ? 'Your run will end. Your best streak is saved.' : 'Progress in this match will be lost.'}</p>`;
+		case 'retire': return html`<h1>Quit match?</h1><p>${g.mode === 'survival' ? 'Your run will end.' : 'Progress in this match will be lost.'}</p>`;
 		case 'credits': return html`<small>DeeGee Games</small><h1>Tidebreak</h1>
 			<p>Design, programming, pixel art and original score<br><b>DeeGee Games · Codex</b></p>
 			<p>Title illustration created with OpenAI image generation.</p>
@@ -101,7 +102,7 @@ export const menu = function(g: Game, device: Device) {
 		<footer>
 			${device !== 'pointer' ? html`<span><kbd class="arrows">${kb ? '↑ ↓' : '✚'}</kbd> Navigate</span>` : nothing}
 			${device === 'pointer' ? nothing : html`<button data-nav="ok"><kbd class="a">${kb ? 'Enter' : 'A'}</kbd> Select</button>`}
-			${main ? nothing : html`<button data-nav="back"><kbd class="b">${device === 'pointer' ? '‹' : kb ? 'Esc' : 'B'}</kbd> Back</button>`}
+			<button data-nav="back"><kbd class="b">${device === 'pointer' ? '‹' : kb ? 'Esc' : 'B'}</kbd> ${main ? 'Playground' : 'Back'}</button>
 			${!g.saved ? html`<span>Storage unavailable · Session only</span>` : nothing}
 		</footer>
 	</div>`;
@@ -115,7 +116,7 @@ const gauges = function(g: Game, f: Fighter, wins: number, keys: readonly string
 	const color = rival ? '#ff8355' : '#58edff';
 	const combo = f.hits >= 2 ? f.hits + ' hits' : '';
 	const call = f.action === 'stagger' ? 'Staggered' : f.action === 'super' ? 'Surge!' : f.action === 'special' ? f.spec.move :
-		f.parried ? 'Parry!' : f.counter ? 'Counter!' : combo;
+		f.counter ? 'Counter!' : f.parried ? 'Parry!' : combo;
 	const key = function(i: number) { return rival || keys === actions ? '' : keys[i]; };
 	return html`<section class="gauges ${rival ? 'right' : ''}" style="--color:${color}">
 		<div class="identity"><strong>${label}</strong> ${alt ? chapter(g.stage).call : f.spec.name}
@@ -133,12 +134,15 @@ const gauges = function(g: Game, f: Fighter, wins: number, keys: readonly string
 
 const lesson = function(g: Game, keys: readonly string[]) {
 	const [, right, guard, dash, jab, heavy, skill, surge] = keys;
-	if (g.success) return g.drill === 3 ? 'Now a heavy would deal 50% extra.' : 'Next · ' + drills[g.drill + 1];
+	if (g.success) return g.drill === 3 ? 'Counter! Your heavy dealt 50% extra.' : 'Next · ' + drills[g.drill + 1];
+	if (g.drill === 3 && g.duel.q.action === 'stagger') return g.duel.p.action === 'heavy'
+		? 'Land the heavy before the stagger ends.'
+		: `Parry! Tap ${keys === actions ? 'Heavy' : heavy} now for a counter.`;
 	if (keys === actions) return [
 		'Move right or dash to get in range.',
 		'Tap Jab three times, just as each punch lands.',
 		'Land two Heavy punches on a blocking rival.',
-		'Tap Guard as the glove flashes, before impact.',
+		'Tap Guard on the flash, then Heavy to counter.',
 		'Tap Skill to land ' + g.duel.p.spec.move + '.',
 		'Your bar is full. Land a Surge.',
 		'Rival · ' + dummies[g.dummy] + ' / Change behavior from pause.',
@@ -147,7 +151,7 @@ const lesson = function(g: Game, keys: readonly string[]) {
 		`Move right (${right}) or dash (${dash}) to get in range.`,
 		`Tap jab (${jab}) three times, just as each punch lands.`,
 		`Land two heavy punches (${heavy}) on a blocking rival.`,
-		`Tap guard (${guard}) when the glove flashes bright, just before impact.`,
+		`Tap guard (${guard}) on the flash, then heavy (${heavy}) to counter.`,
 		`Hit with ${g.duel.p.spec.move} (${skill}). Step closer if you miss.`,
 		`Your bar is full. Land a Surge (${surge}).`,
 		`Rival · ${dummies[g.dummy]} / Change behavior from pause.`,

@@ -59,7 +59,7 @@ const start = async function (root: HTMLElement) {
 			volume();
 			const result = log.save(career);
 			if (result === 'conflict') conflict();
-			if (result === 'unavailable') toast('Storage unavailable. Progress lasts until you close this page.');
+			if (result === 'unavailable') toast('Could not save. Progress lasts until you close this page.');
 		},
 		open: function (screen) {
 			if (game.screen === 'reload') return;
@@ -232,7 +232,7 @@ const start = async function (root: HTMLElement) {
 		}, options);
 		volume();
 		game.open('title');
-		if (!log.available) toast('Could not read saved progress');
+		if (!log.available) toast('Could not read saved progress. Playing without saving.');
 		try { view = new View(ocean); }
 		catch { toast('WebGL 2 is required. Enable graphics acceleration and reload.'); }
 		frame = requestAnimationFrame(loop);

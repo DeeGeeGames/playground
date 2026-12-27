@@ -63,11 +63,12 @@ export const inputs = function(signal: AbortSignal, unlock: () => void, lost: ()
 	const current = new Map<number, Set<Key>>();
 	let primary: number | undefined;
 	let partner: number | undefined;
-	let device: Device = 'pad';
+	let device: Device = navigator.maxTouchPoints && !pads().length ? 'pointer' : 'pad';
 	let repeat = 0;
 	let nav: Navigation | undefined;
 	let local = false;
 	let playing = false;
+	let refocusing = false;
 
 	const edge = function(key: Key, p: typeof first) {
 		if (key === 'pause' || key === 'back') nav = key;
@@ -123,9 +124,17 @@ export const inputs = function(signal: AbortSignal, unlock: () => void, lost: ()
 		pointers.delete(e.pointerId);
 		unlock();
 	}, { signal });
-	window.addEventListener('pointercancel', function(e) { pointers.delete(e.pointerId); }, { signal });
-	window.addEventListener('blur', clear, { signal });
+	const cancel = function(e: PointerEvent) { pointers.delete(e.pointerId); };
+	window.addEventListener('pointercancel', cancel, { signal });
+	window.addEventListener('lostpointercapture', cancel, { signal });
+	const blur = function() {
+		clear();
+		refocusing = true;
+	};
+	window.addEventListener('blur', blur, { signal });
+	document.addEventListener('visibilitychange', function() { if (document.hidden) blur(); }, { signal });
 	const poll = function(now: number) {
+		if (document.hidden || !document.hasFocus()) return;
 		for (const p of [first, second]) p.held.clear();
 		for (const key of pointers.values()) first.held.add(key);
 		for (const code of keys) {
@@ -145,7 +154,8 @@ export const inputs = function(signal: AbortSignal, unlock: () => void, lost: ()
 			const before = current.get(id);
 			const held = read(pad);
 			current.set(id, held);
-			const fresh = [...held].filter(function(key) { return !before?.has(key); });
+			// A press in another tab must not resume a fight when focus returns.
+			const fresh = refocusing ? [] : [...held].filter(function(key) { return !before?.has(key); });
 			if (fresh.length) {
 				unlock();
 				device = 'pad';
@@ -157,6 +167,7 @@ export const inputs = function(signal: AbortSignal, unlock: () => void, lost: ()
 			for (const key of held) p.held.add(key);
 			for (const key of fresh) edge(key, p);
 		}
+		refocusing = false;
 		if (!playing && repeat && now > repeat && !nav) {
 			nav = (['up', 'down', 'left', 'right'] as const).find(function(key) { return first.held.has(key) || second.held.has(key); });
 			repeat = nav ? now + 133 : 0;

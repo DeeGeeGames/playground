@@ -29,7 +29,7 @@ const armPenalty = function (u: Unit, key: Section) {
 	const p = u.parts[key];
 	return p.crits.includes('Shoulder') ? 4 : p.crits.filter(c => c === 'Arm').length;
 };
-const heatPenalty = function (h: number) { return h >= 24 ? 4 : h >= 17 ? 3 : h >= 13 ? 2 : h >= 8 ? 1 : 0; };
+export const heatPenalty = function (h: number) { return h >= 24 ? 4 : h >= 17 ? 3 : h >= 13 ? 2 : h >= 8 ? 1 : 0; };
 const signed = function (n: number) { return n < 0 ? String(n) : '+' + n; };
 
 export const shots = function (b: Battle, u: Unit, d: Unit, twist = 0, secondary = false, aimed?: Section): Shot[] {

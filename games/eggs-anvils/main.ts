@@ -1,10 +1,11 @@
+import { createGamepadReader } from '../../shared/input';
 import { mountGame } from '../../shared/lifecycle';
 import { html, render, nothing } from 'lit-html';
 import { Bench, tools } from './bench';
 import { Sound, type Cue } from './audio';
-import { base, dividend, fee, load, nextJob, save, settle, target } from './business';
-import { cols, cost, goods, inside, money, orderAt, orders, rows, same, unpack, type Cell } from './orders';
-import { duration, hz, journey, stage, stages, type Journey } from './journey';
+import { base, dividend, fee, nextJob, openBusiness, settle, target } from './business';
+import { cols, cost, goods, inside, money, onFloor, orderAt, orders, rows, same, unpack, type Cell } from './orders';
+import { duration, hz, journey, stage, stages, type Impact, type Journey } from './journey';
 import { geometry, paint } from './paint';
 import { icon } from './icons';
 
@@ -12,11 +13,15 @@ type Screen = 'title' | 'orders' | 'office' | 'work' | 'report' | 'ending';
 type Panel = 'pause' | 'settings' | 'guide' | 'brief';
 type Device = 'keys' | 'pad' | 'touch' | 'mouse';
 
+const cause = function(hit: Impact) {
+	return hit.against === 'tipped pot' ? 'Orchid tipped over' : hit.what + ' hit ' + hit.against.toLowerCase();
+};
+
 void mountGame('game', async function(root) {
 	const sound = new Sound();
-	const data = load();
+	const { data, save, available } = openBusiness();
 	const count = orders.length;
-	let sessionOnly = !save(data);
+	let sessionOnly = !available;
 	let screen: Screen = 'title';
 	let device: Device = 'mouse';
 	let panel: Panel | undefined;
@@ -35,7 +40,7 @@ void mountGame('game', async function(root) {
 	let drag: { pointer: number; cell: Cell; place: boolean } | undefined;
 	let clock = 0;
 	let accumulator = 0;
-	const persist = function() { sessionOnly = !save(data); };
+	const persist = function() { sessionOnly = !save(); };
 	const order = function() { return orderAt(base(id)); };
 	const label = function(i: number) { return (i >= count ? 'EX ' : '') + String(base(i) + 1).padStart(2, '0'); };
 	const record = function(i: number) {
@@ -136,6 +141,10 @@ void mountGame('game', async function(root) {
 	const finish = function() {
 		if (!trip) return;
 		if (!replay) {
+			const damage = new Map(trip.impacts
+				.filter(hit => hit.broke)
+				.map(hit => [hit.parcel, cause(hit) + ' at ' + hit.t.toFixed(2) + 's'] as const));
+			bench.lastTrip = { plan: bench.plan, damage };
 			receipt = trip.cargo.some(p => p.broken) ? undefined : settle(data, id, bench.plan);
 			if (receipt?.first && id + 1 < count * 2) data.current = id + 1;
 			persist();
@@ -277,12 +286,20 @@ void mountGame('game', async function(root) {
 		sound.play('move');
 		update();
 	};
+	const packingHint = function() {
+		if (!data.shipped && id === 0 && bench.tool === 'Move' && !bench.held && !bench.message && !bench.damage?.size) {
+			const hammer = bench.plan.cargo.find(p => p.kind === 'hammer');
+			if (hammer && !onFloor(hammer)) return 'Protect the eggs. Move the hammer to the far right of the floor.';
+			if (hammer && !hammer.wrap && !bench.plan.cards.length) return 'The hammer slides left. Leave a gap and use Cut to block it.';
+		}
+		return bench.hint(action('R', 'X', 'Turn'));
+	};
 	const work = function() {
 		return html`<section class="desk ${trip ? 'moving' : ''}">${workHead()}
 			<div class="board"><canvas @pointerdown=${down} @pointermove=${move} @pointerup=${up} @pointercancel=${cancelDrag}
 				@pointerleave=${leave} @contextmenu=${(e: Event) => e.preventDefault()}></canvas></div>
 			${trip ? tracking(trip) : html`
-				<div class="hint ${bench.message ? 'alert' : ''}">${bench.hint(action('R', 'X', 'Turn'))}</div>
+				<div class="hint ${bench.message ? 'alert' : ''}">${packingHint()}</div>
 				${toolsView()}${priceTag()}
 			`}
 		</section>`;
@@ -291,13 +308,25 @@ void mountGame('game', async function(root) {
 	const report = function() {
 		const broken = trip?.impacts.filter(hit => hit.broke) ?? [];
 		const first = broken[0];
+		const hammer = bench.plan.cargo.find(p => p.kind === 'hammer');
+		const advice = function() {
+			if (id !== 0 || !hammer || !first) return order().tip;
+			if (hammer.wrap || (first.against === 'the box' && !onFloor(first.parcel))) {
+				return 'Give the marked eggs less room to fall. Pack them low or cushion them with Pad.';
+			}
+			if (onFloor(hammer) && !bench.plan.cards.length) {
+				return 'The hammer can slide along the floor. Use Cut to put a divider between it and the eggs.';
+			}
+			return order().tip;
+		};
 		const gold = cost(bench.plan) <= target(id);
 		return html`${receipt ? html`<div class="confetti">${Array.from({ length: 32 }, (_, i) => html`<i style="left:${(i * 17) % 100}%;animation-delay:${(i % 7) * .08}s"></i>`)}</div>` : nothing}
 			<section class="sheet report">
 			<div class="stamp ${receipt ? 'passed' : ''}">${receipt ? gold ? 'Gold seal' : 'Delivered' : 'Damaged'}</div>
 			<h2>${order().name}</h2>
 			${receipt ? html`
-				<p>All ${order().cargo.length} items intact. ${receipt.record ? 'Best design saved!' : 'Your best design is on file.'}</p>
+				<p>All ${order().cargo.length} items intact. ${sessionOnly ? 'This delivery is unsaved. Keep this tab open.'
+					: receipt.record ? 'Best design saved!' : 'Your best design is on file.'}</p>
 				<div class="bill">
 					<div>Delivery profit <b>+${money(receipt.margin)}</b></div>
 					${receipt.extra ? html`<div>Auto lines <b>+${money(receipt.extra)}</b></div>` : nothing}
@@ -308,8 +337,8 @@ void mountGame('game', async function(root) {
 			` : first ? html`
 				<p>${broken.length} of ${order().cargo.length} damaged. No payout. Supplies refunded.</p>
 				<div class="cause"><b>${stages[stage(first.t)]} · ${first.t.toFixed(2)}s</b>
-				<p>${first.against === 'tipped pot' ? 'An orchid tipped over.' : first.what + ' hit ' + first.against.toLowerCase() + '.'}</p></div>
-				<p>${order().tip}</p>
+				<p>${cause(first)}.</p></div>
+				<p>${advice()}</p>
 			` : nothing}
 			<nav>
 				${receipt ? html`<button class="primary" @click=${next}>${base(id) === count - 1 ? 'Finish route' : 'Next order'} ${icon('Next')}</button>` : nothing}
@@ -418,7 +447,7 @@ void mountGame('game', async function(root) {
 		if (panel === 'guide') return action('↑ ↓ Scroll · Enter done', 'D-pad to scroll · A done');
 		if (screen === 'work' && !panel && trip) return action('Space changes speed · P or Esc pauses', 'A changes speed · Start or B pauses', 'Tap the speed to change it');
 		if (device === 'pad' && !sound.ready && (screen === 'title' || panel === 'settings')) return 'Tap, click or press a key to enable browser sound.';
-		if (sessionOnly) return 'Storage unavailable · This session only';
+		if (sessionOnly) return 'Progress not saved · This session only';
 		if (screen === 'work' && !panel && !trip) return action('Arrows move · Space use · 1–5 tools · Enter ship · Esc back · P menu',
 			'Stick move · A use · LB/RB tools · B cancel · RT ship · Start menu',
 			device === 'touch' ? 'Tap to pick and place or drag cargo' : 'Drag cargo or click twice · Right-click cancels · P menu');
@@ -581,8 +610,8 @@ void mountGame('game', async function(root) {
 		if (screen === 'work' && !panel) open('pause');
 	};
 	const pollPad = function(now: number) {
-		const pads = navigator.getGamepads?.();
-		const pad = padIndex === undefined ? pads?.find(p => p?.connected) : pads?.[padIndex];
+		const pads = readGamepads();
+		const pad = padIndex === undefined ? pads.find(p => p?.connected) : pads[padIndex];
 		if (!pad?.connected) {
 			if (padIndex !== undefined && device === 'pad') interrupt();
 			padIndex = undefined;
@@ -641,6 +670,7 @@ void mountGame('game', async function(root) {
 	};
 	const controller = new AbortController();
 	const { signal } = controller;
+	const readGamepads = createGamepadReader(signal);
 	const dispose = function() {
 		controller.abort();
 		cancelAnimationFrame(frame);

@@ -249,7 +249,7 @@ export const bind = function (game: Game, canvas: HTMLCanvasElement, root: HTMLE
 	};
 	let held = gamepads().some(p => p?.connected) ? -2 : -1,
 		repeat = 0,
-		suspended = false;
+		suspended = !document.hasFocus();
 	let device: number | undefined;
 	window.addEventListener('blur', () => {
 		clear();

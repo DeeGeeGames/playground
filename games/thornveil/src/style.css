@@ -198,6 +198,7 @@ em { font: italic .8em/1.4 Lora, Georgia, serif; color: #eadbbf; letter-spacing:
 .exit { right: auto; left: max(2.1vw, env(safe-area-inset-left)); color: #ebd6ad; font-size: max(.72em,13px); align-items: center; }
 .pause { bottom: auto; top: max(3vh,env(safe-area-inset-top)); }
 .select { width: 100%; }
+.select > p { font-size: .94em; margin-top: .55em; text-wrap: balance; }
 .cast { display: flex; justify-content: center; gap: 3vw; margin: 3.4vh auto 2vh; }
 .character {
 	position: relative;
@@ -296,7 +297,7 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: .62em 0; }
 .volume { flex: 1; flex-direction: column; font-size: .85em; }
 .volume span { height: 5px; width: 87%; background: linear-gradient(90deg,#fdd790 var(--volume),#fff2 var(--volume)); }
-.warning { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); padding: 4px 10px; background: #5c1c1c; font-size: 14px; z-index: 10; }
+.warning { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: max-content; max-width: 100%; text-align: center; padding: 4px 10px; background: #5c1c1c; font-size: 14px; z-index: 10; pointer-events: none; }
 .puzzle .shade {
 	backdrop-filter: none;
 	background: linear-gradient(90deg, #05151bcb, #081926be 35%, #07111e4d 80%), linear-gradient(0deg,#01141e8c,transparent 55%);
@@ -315,6 +316,7 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 .progress { margin: 1em auto 1.8em; max-width: 21em; }
 .progress p { font-size: .95em; line-height: 1.55; }
 .progress span { display: block; }
+.progress .bloom { margin: .35em 0 0; letter-spacing: .1em; }
 .progress h2 { animation: arrive .6s both; margin-bottom: .45em; }
 .flowers { display: flex; align-items: center; justify-content: center; gap: .6em; margin: 1em 0; }
 .flowers { mix-blend-mode: screen; }
@@ -470,9 +472,9 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.corners { right: 4vw; bottom: max(12px,env(safe-area-inset-bottom)); }
 	.exit { bottom: max(15px,env(safe-area-inset-bottom)); }
 	.cast { flex-direction: column; gap: 2.6vh; }
-	.character { width: 100%; height: clamp(200px,31dvh,335px); min-height: 0; justify-content: flex-start; }
-	.character img { width: 55%; object-position: center 20%; mask-image: linear-gradient(90deg,black 68%, transparent); }
-	.caption { left: auto; width: 54%; padding: 0 3% 0 0; bottom: auto; background: none; }
+	.character { width: 100%; height: auto; min-height: clamp(200px,31dvh,335px); justify-content: flex-end; }
+	.character img { position: absolute; left: 0; top: 0; width: 55%; object-position: center 20%; mask-image: linear-gradient(90deg,black 68%, transparent); }
+	.caption { position: relative; width: 54%; padding: .45rem 3% .45rem 0; background: none; }
 	.caption h2 { font-size: 1.35em; }
 	.caption p { font-size: clamp(12px,3.3vw,17px); }
 	.caption small { font-size: clamp(10px,2.5vw,14px); letter-spacing: .09em; }
@@ -522,6 +524,8 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.title-block { top: 7%; }
 	.main-menu button { padding-block: .36em; }
 	.cast { margin-block: 2vh; }
+	.select > p { font-size: 13px; margin-top: .3em; }
+	.character { height: 58dvh; }
 	.select .link { min-height: 30px; }
 	.caption p { font-size: 11.5px; }
 	.stage > .narrative { width: 51vw; margin-left: 0; }
@@ -582,8 +586,10 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 	.answers button { min-height: 2.7em; font-size: 14px; padding: .36em .65em; }
 	.select > small { display: none; }
 	.select h1 { font-size: 1.45em; }
-	.character { min-height: 0; height: 34dvh; }
-	.caption p { font-size: 11.5px; }
+	.select > p { font-size: 14px; margin-top: .3em; line-height: 1.3; }
+	.cast { margin-block: 2vh 1vh; }
+	.character { min-height: 31dvh; }
+	.caption p { font-size: 11.5px; line-height: 1.32; }
 	.caption em { font-size: 11px; margin-top: .3em; }
 }
 
@@ -600,7 +606,7 @@ blockquote { font-size: 1.19em; margin: 1em auto 1.35em; line-height: 1.45; }
 @media (max-height: 700px) and (orientation: portrait) {
 	.discovery .frame { width: min(75vw, 37dvh); }
 	.discovery .progress p { font-size: 14px; line-height: 1.42; }
-	.discovery .heading small { margin: 0 auto .35em; max-width: 65vw; }
+	.puzzle .heading small { margin: 0 auto .35em; max-width: 65vw; }
 }
 @media (max-height: 440px) and (orientation: landscape) {
 	.discovery .progress p { font-size: 14px; line-height: 1.35; }

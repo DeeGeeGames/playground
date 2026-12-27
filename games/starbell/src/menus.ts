@@ -15,7 +15,7 @@ export interface View {
 	combat: Combat;
 	time: number;
 	rush: number | null;
-	saved: boolean;
+	saveIssue: string;
 	fromPause: boolean;
 	track: number;
 }
@@ -45,8 +45,9 @@ export const menus = function (v: View, send: Dispatch) {
 	};
 	const back = button('Back', 'back', 0, 'small');
 	const frame = function (eyebrow: string, title: string, content: TemplateResult, style = '') {
+		const warning = v.saveIssue && ['episodes', 'brief', 'pause', 'options', 'won', 'wardrobe', 'record'].includes(screen);
 		return html`<section class=${'panel ' + style}>
-			<div class="kicker">${sparkle} ${eyebrow} ${sparkle}</div>
+			${warning ? html`<strong>${v.saveIssue}</strong>` : html`<div class="kicker">${sparkle} ${eyebrow} ${sparkle}</div>`}
 			<h1>${title}</h1>${content}
 		</section>`;
 	};
@@ -77,7 +78,7 @@ export const menus = function (v: View, send: Dispatch) {
 					${button('How to Play', 'guide')}
 					${button('Options', 'options')}`)}
 			</section>
-			${!v.saved ? html`<div class="notice">Storage unavailable · Progress is temporary</div>` : nothing}
+			${v.saveIssue ? html`<div class="notice">${v.saveIssue}</div>` : nothing}
 			${document.fullscreenEnabled ? html`<button class="round expand" aria-label="Toggle fullscreen" @click=${() => send('fullscreen')}>
 				<svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg></button>` : nothing}`;
 		}
@@ -211,7 +212,7 @@ export const mobileHud = function (c: Combat, rushTime: number | null) {
 			<span class="music-count">${rushTime === null ? '♫ ' + c.notes + '/3' : ''}</span>
 			<span>${rushTime === null ? c.score : rushTime.toFixed(1) + ' s'}</span></div>
 		<div class="gauges">
-			<label>Twirl<progress value=${1 - h.cooldown / h.recharge}></progress></label>
+			<label>Twirl ${c.reflections ? html`<span class="music-count">${h.mend}/3 ♥</span>` : nothing}<progress value=${1 - h.cooldown / h.recharge}></progress></label>
 			<label>Burst<progress value=${h.charge / 100}></progress></label>
 			<label>${c.boss ? ep.villain : ep.place}<progress value=${c.boss ? c.boss.hp / c.boss.maxHp : c.progress}></progress></label>
 		</div>`;

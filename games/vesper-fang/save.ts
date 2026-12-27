@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../shared/save-slot';
 import { trials } from './trials';
 import { feats } from './mastery';
 import { weapons, type Relic } from './contract';
@@ -68,12 +69,7 @@ const checkpoint = function(o: unknown): Run | null {
 	};
 };
 const key = 'deegee.vesper-fang.v1';
-export const parseProfile = function(snapshot: string | null): Profile {
-	let data: Record<string, unknown> = {};
-	try {
-		const parsed: unknown = JSON.parse(snapshot ?? '{}');
-		if (object(parsed)) data = parsed;
-	} catch { /* Storage may be unavailable or malformed. */ }
+const restore = function(data: Record<string, unknown>): Profile {
 	const perks = { vitality: 0, will: 0, medicine: 0, fortune: 0 };
 	const saved = data['perks'];
 	if (object(saved)) for (const b of blessings) perks[b] = integer(saved[b], 4);
@@ -108,24 +104,31 @@ export const parseProfile = function(snapshot: string | null): Profile {
 		shake: bool(data['shake']), rumble: bool(data['rumble']), numbers: bool(data['numbers']),
 	};
 };
-// Compare with what this tab actually loaded. An older tab can keep
-// playing locally, but must not erase newer progress from another tab.
+const readProfile = function(snapshot: string | null) {
+	const warning = 'Could not read save · Playing without saving';
+	let raw: unknown;
+	try { raw = JSON.parse(snapshot ?? '{}'); }
+	catch { return { data: restore({}), warning }; }
+	if (!object(raw)) return { data: restore({}), warning };
+	const data = restore(raw);
+	return { data, warning: raw['checkpoint'] != null && !data.checkpoint ? warning : '' };
+};
+export const parseProfile = function(snapshot: string | null): Profile {
+	return readProfile(snapshot).data;
+};
+const unavailable = 'Storage unavailable · Progress lasts for this session';
 export const openProfile = function() {
-	let snapshot: string | null = null;
-	try {
-		snapshot = localStorage.getItem(key);
-	} catch { /* Fall back to an in-memory session. */ }
-	const data = parseProfile(snapshot);
-	const save = function() {
-		try {
-			if (localStorage.getItem(key) !== snapshot) return 'Newer save in another tab · Reload to sync';
-			const serialized = JSON.stringify(data);
-			localStorage.setItem(key, serialized);
-			snapshot = serialized;
-			return '';
-		} catch {
-			return 'Storage unavailable · Progress lasts for this session';
-		}
+	const slot = createSaveSlot(key);
+	const load = function() {
+		try { return readProfile(slot.read()); }
+		catch { return { data: restore({}), warning: unavailable }; }
 	};
-	return { data, save };
+	const { data, warning } = load();
+	if (warning) slot.protect();
+	const save = function() {
+		if (warning) return warning;
+		if (slot.write(JSON.stringify(data))) return '';
+		return slot.changed ? 'Newer save in another tab · Reload to sync' : unavailable;
+	};
+	return { data, save, warning };
 };

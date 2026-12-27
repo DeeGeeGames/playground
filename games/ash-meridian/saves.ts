@@ -1,6 +1,7 @@
 import { activeConfig, validCareer, type Career } from './career';
 import { isBattle, type Battle } from './combat';
 import type { Mix } from './audio';
+import { createSaveSlot } from '../../shared/save-slot';
 
 export interface Profile { career: Career; sortie: Battle | null }
 export interface Preferences extends Mix { speed: number }
@@ -31,11 +32,11 @@ export const isPreferences = function (v: unknown): v is Preferences {
 };
 
 export const slot = function <T>(id: string, valid: (v: unknown) => v is T) {
-	const key = 'ash-meridian.v1.' + id;
+	const storage = createSaveSlot('ash-meridian.v1.' + id);
 	let error = '';
 	let data: T | null = null;
 	try {
-		const raw = localStorage.getItem(key);
+		const raw = storage.read();
 		if (raw !== null) {
 			const value: unknown = JSON.parse(raw);
 			if (valid(value)) data = value;
@@ -47,11 +48,9 @@ export const slot = function <T>(id: string, valid: (v: unknown) => v is T) {
 		get value() { return data; },
 		write(value: T | null) {
 			data = value;
-			try {
-				if (value === null) localStorage.removeItem(key);
-				else localStorage.setItem(key, JSON.stringify(value));
-				error = '';
-			} catch { error = 'Cannot save ' + id + ' on this device'; }
+			const saved = storage.write(value === null ? null : JSON.stringify(value));
+			error = saved ? '' : storage.changed ? 'Another tab changed ' + id + '. Reload to sync.'
+				: 'Cannot save ' + id + ' on this device';
 		},
 	};
 };

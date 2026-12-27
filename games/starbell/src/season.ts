@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../../shared/save-slot';
 import { pairs, type Difficulty, type Upgrade } from './combat';
 
 export const episodes = [
@@ -128,19 +129,27 @@ export const pendingCharm = function (season: Season) {
 const key = 'experiments:starbell:v1:season';
 export const loadSeason = function () {
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const slot = createSaveSlot(key);
+	let warning = '';
+	let season = fresh(reduced);
 	try {
-		return parseSeason(JSON.parse(localStorage.getItem(key) ?? 'null'), reduced);
+		const raw = slot.read();
+		if (raw !== null) {
+			const data: unknown = JSON.parse(raw);
+			season = parseSeason(data, reduced);
+			if (!object(data) || !Array.isArray(data['choices']) || season.choices.length !== data['choices'].length ||
+				(data['finished'] === true && !season.finished)) warning = 'Save unreadable · Session only';
+		}
 	} catch {
-		return fresh(reduced);
+		warning = 'Save unreadable · Session only';
 	}
-};
-export const saveSeason = function (save: Season) {
-	try {
-		localStorage.setItem(key, JSON.stringify(save));
-		return true;
-	} catch {
-		return false;
-	}
+	if (warning) slot.protect();
+	const save = function () {
+		if (warning) return warning;
+		if (slot.write(JSON.stringify(season))) return '';
+		return slot.changed ? 'Save changed · Reload to sync' : 'Save failed · Session only';
+	};
+	return { season, warning, save };
 };
 
 export const soundtrack = function (season: Season) {

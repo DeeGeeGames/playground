@@ -72,6 +72,9 @@ const spend = function (s: Run, amount: number) {
 	if (p.energy > 0 || !p.powered) return;
 	p.fall = true;
 	p.powered = p.flight = false;
+	// A break ends the previous full charge. Holding Charge through the
+	// landing must be enough to reignite, even with Beam still held.
+	p.lock = false;
 	delete p.dash;
 	p.swing = p.shield = p.beam = p.burn = p.charge = p.queue = 0;
 	p.vy = -405;

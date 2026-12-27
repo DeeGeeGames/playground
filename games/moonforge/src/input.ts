@@ -1,3 +1,4 @@
+import { readGamepads } from '../../../shared/input';
 import type { Controls } from './combat';
 
 export type Device = 'pad' | 'keys' | 'touch';
@@ -21,7 +22,7 @@ export class Input {
 	private taps = new Set<Command>();
 	private pad: number | undefined;
 	private axis = 0;
-	private neutralRequired = false;
+	private neutralRequired = !document.hasFocus();
 	private ignored = new Set<Command>();
 	private staleAxis = 0;
 	private repeat = 0;
@@ -103,7 +104,7 @@ export class Input {
 
 	private lost() {
 		this.clear();
-		this.neutralRequired = this.pad !== undefined || this.device === 'pad';
+		this.neutralRequired = true;
 		this.interrupt();
 	}
 
@@ -122,7 +123,8 @@ export class Input {
 	}
 
 	poll(now: number) {
-		const pads = navigator.getGamepads?.() ?? [];
+		if (document.hidden || !document.hasFocus()) return;
+		const pads = readGamepads();
 		if (this.pad !== undefined && !pads[this.pad]?.connected) {
 			this.pad = undefined;
 			this.held.clear();

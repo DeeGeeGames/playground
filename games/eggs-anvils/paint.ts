@@ -134,6 +134,13 @@ const workshop = function(c: Pen, b: Bench, hover: boolean, time: number) {
 		block(c, p.x + .04, p.y + h - .18, w - .08, .19, '#5b2b2638', '', 0, .1);
 		if (held) c.globalAlpha = valid ? .85 : .45;
 		draw(c, p, x, y - (held ? .11 + pulse * .07 : 0), p.turn * Math.PI / 2, false);
+		if (!held && b.damage?.has(p)) {
+			c.translate(p.x + w - .2, p.y + .2);
+			block(c, -.23, -.23, .46, .46, '#c5292a', ink, .04, .23);
+			c.rotate(Math.PI / 4);
+			block(c, -.15, -.04, .3, .08, '#fff3d3');
+			block(c, -.04, -.15, .08, .3, '#fff3d3');
+		}
 		c.restore();
 	});
 	if (hover || b.held || b.anchor) {

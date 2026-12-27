@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import type { Combat, Input } from './combat';
 
 export type Device = 'keys' | 'pad' | 'touch' | 'mouse';
@@ -26,17 +27,7 @@ export const controls = function (root: HTMLElement, canvas: HTMLCanvasElement, 
 	let finger: { id: number; x: number; y: number; tx: number; ty: number; mouse: boolean } | null = null;
 	let device: Device = navigator.maxTouchPoints > 0 ? 'touch' : 'keys';
 	let pad = empty();
-	let canPoll = true;
-	const gamepad = function () {
-		if (!canPoll) return;
-		try {
-			return navigator.getGamepads?.().find(g => g?.connected);
-		} catch {
-			// An embedding page can disallow the Gamepad API.
-			canPoll = false;
-			return undefined;
-		}
-	};
+	const readGamepads = createGamepadReader(signal);
 	const stick = function (x: number, y: number) {
 		const knob = root.querySelector<HTMLElement>('.stick i');
 		if (knob) knob.style.transform = 'translate(' + x * 73 + '%, ' + y * 73 + '%)';
@@ -118,7 +109,7 @@ export const controls = function (root: HTMLElement, canvas: HTMLCanvasElement, 
 	root.addEventListener('lostpointercapture', lift, { signal });
 	window.addEventListener('blur', clear, { signal });
 	const poll = function () {
-		const source = gamepad();
+		const source = readGamepads().find(g => g?.connected);
 		if (!source) {
 			if (lastButtons.length && actions.playing() && device === 'pad') actions.command('pause');
 			lastButtons = [];

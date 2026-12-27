@@ -1,5 +1,5 @@
 import { keycap, symbols } from './art';
-import { biteArc, dodgeCost, moveName, radius, warning } from './combat';
+import { biteArc, biteCost, dodgeCost, moveName, pounceCost, radius, warning } from './combat';
 import { closest, preyType, type Body, type Event, type Game } from './game';
 import type { Device } from './input';
 import { echoes, lands, packs, ranks } from './lore';
@@ -14,6 +14,9 @@ const touch = ['scent', 'sprint', 'lock', 'bite', 'leap', 'dodge', 'howl', 'use'
 const buttons = touch.map(function(name) {
 	return '<button data-act="' + name + '" class="touch ' + name + '">' + name + '</button>';
 }).join('');
+const countdown = function(seconds: number) {
+	return (seconds < 3 ? Math.ceil(seconds * 10) / 10 : Math.ceil(seconds)) + 's';
+};
 const meter = function(k: 'life' | 'breath' | 'food' | 'water', t: number) {
 	return '<div class="meter ' + k + (t < 0.2 ? ' low' : '') + '">' + symbols[k] + '<div><i style="width:' + Math.ceil(t * 100) + '%"></i></div></div>';
 };
@@ -44,8 +47,10 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 	const mark = function(point: Point, dy: number, label: string, color: string, u: number, fraction = -1, urgent = false) {
 		const { x, y, visible } = scene.project(point, dy);
 		if (!visible || x < 0 || y < 0 || y > innerHeight || x > innerWidth) return;
-		const top = innerWidth <= innerHeight ? innerHeight * 0.32 : Math.max(innerHeight * 0.19, 7.8 * u);
 		const danger = label.startsWith('!');
+		// The alpha bar sits lower on short screens. Leave the whole warning visible.
+		const bossBottom = danger ? container.querySelector('.boss')?.getBoundingClientRect().bottom ?? 0 : 0;
+		const top = Math.max(bossBottom + 1.6 * u, innerWidth <= innerHeight ? innerHeight * 0.32 : Math.max(innerHeight * 0.19, 7.8 * u));
 		if (y < top && !danger) return;
 		draw.save();
 		draw.font = font((urgent ? 1.2 : 1.06) * u);
@@ -320,21 +325,31 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 		const away = game.note ? 'Sprint to stone ' + (game.note + 1) : s.trail === 'fen' ? 'Seek stone 1' : '';
 		const prey = !land && settings.hints && h.move === 'idle' ? game.target : undefined;
 		const hunting = prey && preyType(prey.kind) && !prey.hostile && (game.scent || !s.hunts && point === prey);
-		const hunt = !hunting ? '' : distance(h, prey) <= 4 && game.breath >= 8 ? (touchMode ? 'Bite' : cap('X', 'J') + 'Bite') + ' · ' + prey.kind :
+		const hunt = !hunting ? '' : distance(h, prey) <= 4 && game.breath >= biteCost ? (touchMode ? 'Bite' : cap('X', 'J') + 'Bite') + ' · ' + prey.kind :
 			!s.hunts ? (touchMode ? '' : cap('LT', 'C')) + 'Hold Scent · Stalk within 4 m' : '';
+		const rest = settings.hints && land && game.breath < dodgeCost ? 'Release Bite & Sprint to recover breath' : '';
 		const cue = game.cut ? game.cut.name + ' sealed · See Map' :
 			nearStone ? stone === game.note ? call : away :
 			atIce ? level(s) < 3 ? 'Howl at level 3' : (touchMode ? 'Howl' : cap('RB', 'R')) + ' Break the ice' :
 			hunt && prompt?.action === 'Rest' && h.hp >= h.max ? hunt :
 			prompt ? (touchMode ? 'Use · ' : cap('A', 'E')) + prompt.action :
-			nearStag ? (touchMode ? '' : cap('LT', 'C')) + (game.stalking > 0 ? 'Hold Scent · ' + Math.floor(game.stalking * 50) + '%' : 'Hold Scent · Get within 7 m') : hunt;
+			nearStag ? (touchMode ? '' : cap('LT', 'C')) + (game.stalking > 0 ? 'Hold Scent · ' + Math.floor(game.stalking * 50) + '%' : 'Hold Scent · Get within 7 m') : rest || hunt;
 		const task = game.trial ? 'Night watch · ' + (game.streak + 1) + ' / 9' : land ? (alpha ? 'Kill the alpha' : 'Guards slain  ' + s.guards[game.site] + ' / ' + land.guards) : tip;
-		const hint = function(key: string, label: string, cooldown = 0) { return '<span>' + key + (cooldown > 0 ? Math.ceil(cooldown) + 's' : label) + '</span>'; };
+		const rank = level(s);
+		const wait = function(seconds: number, cost: number) {
+			return seconds > 0 ? countdown(seconds) : game.breath < cost ? 'Low ⚡' : '';
+		};
+		const status = {
+			bite: wait(0, biteCost), dodge: wait(game.evade, dodgeCost),
+			leap: rank < 2 ? 'Lv 2' : wait(game.pounce, pounceCost),
+			howl: rank < 3 ? 'Lv 3' : wait(nearStone ? 0 : game.howl, 0),
+		};
+		const hint = function(key: string, label: string, state = '') { return '<span>' + key + (state || label) + '</span>'; };
 		const guide = land ? hint(cap('LB', 'F'), 'Focus') : hint(cap('LT', 'C'), 'Scent') + hint(cap('RT', 'Shift'), 'Sprint');
 		// Timers and meters can change between pointer down and up. Keep the
 		// controls attached for the lifetime of the current layout.
 		const layout = `<div class="shade"></div>
-			<div class="vitals"><button data-ui="growth" class="badge">${symbols.wolf}<b>${level(s)}</b></button><div></div></div>
+			<div class="vitals"><button data-ui="growth" class="badge">${symbols.wolf}<b>${rank}</b></button><div></div></div>
 			<div class="shortcuts">${label('pause', touchMode ? 'Ⅱ' : cap('☰', 'Esc') + 'Pause')}${game.trial ? '' : label('map', touchMode ? 'Map' : cap('View', 'M') + 'Map')}
 			${points(s) && !game.trial ? label('growth', (touchMode ? '' : cap('↑', 'G')) + 'Grow +' + points(s)) : ''}</div>
 			${touchMode ? '<div class="touchpad">' + buttons + '</div>' : ''}
@@ -344,10 +359,16 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			container.innerHTML = layout;
 			prev = '';
 		}
+		if (touchMode) {
+			for (const [action, state] of Object.entries(status)) {
+				const button = container.querySelector<HTMLElement>('[data-act="' + action + '"]');
+				if (button && button.dataset['wait'] !== state) button.dataset['wait'] = state;
+			}
+		}
 		const shade = s.health < maxLife(s) * 0.24 || h.wound > 0 ? 'wounded' : game.scent ? 'smell' : '';
 		const stats = `<strong>${s.wolf.name} <small>· ${ranks[s.wins.length]}</small></strong>${meter('life', s.health / maxLife(s))}${meter('breath', game.breath / maxBreath(s))}
 			<div class="pair">${meter('food', s.hunger / 100)}${meter('water', s.thirst / 100)}</div>
-			${game.counter > 0 ? '<div class="riposte">✦ Riposte ×2</div>' : ''}`;
+			${game.counter > 0 ? '<div class="riposte">✦ Riposte ×2 · ' + countdown(game.counter) + '</div>' : ''}`;
 		const content = `
 			<div class="mission"><b>${land?.name ?? lands[terrain]}</b><span class="${destination || land ? '' : 'main-trail'}">${destination || land ? '' : '◇ '}${task}</span>
 			${!land && !game.note ? '<span class="promise">' + (destination ? 'Map · Mother’s song' : quest.prize) + '</span>' : ''}
@@ -356,8 +377,8 @@ export const createHud = function(container: HTMLElement, canvas: HTMLCanvasElem
 			${alpha ? '<div class="boss">' + land?.alpha + '<i style="width:' + alpha.hp / alpha.max * 100 + '%"></i></div>' : ''}
 			<div class="guidance"><div class="prompt">${cue ? '<strong>' + cue + '</strong>' : ''}
 			${remaining > 0 ? '<span>' + notice + '</span>' : ''}</div>
-			${!touchMode && settings.hints ? '<div class="moves">' + guide + hint(cap('X', 'J'), 'Bite') + hint(cap('B', 'Space'), 'Dodge', game.evade) +
-			(level(s) > 1 ? hint(cap('Y', 'Q'), 'Pounce', game.pounce) : '') + (level(s) > 2 ? hint(cap('RB', 'R'), 'Howl', nearStone ? 0 : game.howl) : '') + '</div>' : ''}</div>`;
+			${!touchMode && settings.hints ? '<div class="moves">' + guide + hint(cap('X', 'J'), 'Bite', status.bite) + hint(cap('B', 'Space'), 'Dodge', status.dodge) +
+			(rank > 1 ? hint(cap('Y', 'Q'), 'Pounce', status.leap) : '') + (rank > 2 ? hint(cap('RB', 'R'), 'Howl', status.howl) : '') + '</div>' : ''}</div>`;
 		const next = shade + stats + content;
 		if (prev === next) return;
 		prev = next;

@@ -1,3 +1,4 @@
+import { readGamepads } from '../../shared/input';
 import { mountGame, type StopGame } from '../../shared/lifecycle';
 import { controls, type Action } from './controls';
 import { createAudio } from './audio';
@@ -5,7 +6,7 @@ import { createView } from './view';
 import { boss, choose, deploy, newRun, reroll, step } from './combat';
 import { hud, menu, titleOrder, type Interface, type Page } from './ui';
 import { radar } from './radar';
-import { load, record, save } from './profile';
+import { openProfile, record } from './profile';
 
 const start = function (host: HTMLElement): Promise<StopGame> {
 	const layer = function <K extends keyof HTMLElementTagNameMap>(tag: K, name: string) {
@@ -19,11 +20,12 @@ const start = function (host: HTMLElement): Promise<StopGame> {
 	stick.hidden = true;
 	const view = createView(screen);
 	const audio = createAudio();
-	const profile = load();
+	const { profile, save, available } = openProfile();
 	audio.volume(profile.music / 10, profile.fx / 10);
 	const ui: Interface = {
 		page: 'title', cursor: 0, model: 'lancer', paused: false, hard: false, muted: true,
-		device: matchMedia('(pointer: coarse)').matches ? 'touch' : 'pad', message: '', stored: true,
+		device: matchMedia('(pointer: coarse)').matches ? 'touch' : readGamepads().some(p => p?.connected) ? 'pad' : 'keys',
+		message: '', stored: available,
 	};
 	let run = newRun();
 	let raf = 0, then = performance.now(), outro = 0, lock = 0, returnTo = 0;
@@ -74,7 +76,7 @@ const start = function (host: HTMLElement): Promise<StopGame> {
 		const field = (['music', 'fx', 'sensitivity'] as const)[ui.cursor];
 		if (field) {
 			profile[field] = Math.min(10, Math.max(0, profile[field] + dir));
-			ui.stored = save(profile);
+			ui.stored = save();
 			audio.volume(profile.music / 10, profile.fx / 10);
 			audio.play('move');
 		} else if (ui.cursor === 3) {
@@ -193,7 +195,8 @@ const start = function (host: HTMLElement): Promise<StopGame> {
 			for (const cue of run.sounds) audio.play(cue);
 			run.sounds.length = 0;
 			if (run.result !== 'live') {
-				ui.stored = record(run, profile);
+				record(run, profile);
+				ui.stored = save();
 				audio.mode(run.result);
 				go('outro');
 			} else if (run.offers.length) go('draft');

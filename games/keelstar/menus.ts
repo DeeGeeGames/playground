@@ -18,7 +18,8 @@ export const campaignMenu = function (s: Session) {
 		: nothing;
 	const turn = c.lastStand?.round ?? c.round;
 	const saved = s.saved ? 'Campaign autosaved' : 'This session only';
-	const retry = !s.saved && slot === 'campaign' ? button('save', 'Retry save') : nothing;
+	const retry = s.changedElsewhere ? html`<p>Another tab changed the save. Reload to open that campaign. This session will be lost.</p>`
+		: !s.saved && slot === 'campaign' ? button('save', 'Retry save') : nothing;
 	switch (s.modal) {
 		case 'title': {
 			const complete = c.winner !== null;
@@ -74,7 +75,7 @@ export const campaignMenu = function (s: Session) {
 				${button('cancel', 'Stay', 'back', 'primary')}${button('leave', 'Leave game')}`;
 		case 'new':
 			return html`<h2>New campaign</h2>
-				<p>Lead the Sol Accord. Capture every planet before the Ember Pact or Violet Crown does.</p>
+				<p>Unite every world under the Sol Accord. Set course from your homeworld with a ship to clear orbit and a mech to take the surface.</p>
 				<small>Galaxy size</small>
 				<div class="pair">
 					${[9, 12, 15].map(n => button('size' + n, n + ' worlds', undefined, s.size === n ? 'choice' : ''))}

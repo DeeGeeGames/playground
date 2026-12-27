@@ -28,10 +28,14 @@ export const hud = function (d: Duel, device: Device, pause: () => void) {
 	const clash = d.phase === 'clash';
 	const locked = clash || d.phase === 'impact';
 	const warn = d.phase === 'tell';
+	const sunfire = warn && d.attack === 'sun';
+	// Keep enough light for the clash after paying for the beam during the tell.
+	const refill = sunfire && d.clock > 0.75 && f.energy < 50 + d.clock * 10;
+	const dodge = device === 'touch' ? 'Dodge' : key('quick') + ' Dodge';
 	const threat = {
 		salvo: 'Salvo  ·  Strafe', tide: 'Tide  ·  ' + key('rise') + ' Jump',
-		rush: 'Rush  ·  ' + key('quick') + ' Dodge', lance: 'Lance  ·  ' + key('quick') + ' Dodge',
-		sun: d.firing ? 'Hold beam to clash' : 'Sunfire  ·  Hold ' + key('beam') + ' to clash',
+		rush: 'Rush  ·  ' + dodge, lance: 'Lance  ·  ' + dodge,
+		sun: refill ? 'Sunfire  ·  Charge with ' + key('focus') : 'Sunfire  ·  Hold ' + key('beam') + ' to clash',
 	};
 	const warning = warn ? threat[d.attack] : '';
 	const flight = f.quick ? 'Quick boost' : f.windup ? 'Ignition' : f.boosting ? 'Assault' : d.charging ? 'Focus' :
@@ -44,11 +48,21 @@ export const hud = function (d: Duel, device: Device, pause: () => void) {
 		d.resist ? 'Keep pushing' : 'Hold ' + key('focus') + ' to push';
 	const count = [d.rams + '/3 impacts', Math.floor(d.air) + '/12s aloft', d.dodges + '/2 dodges', d.finishers + '/2 finishers', 'Sacrifice to reverse'];
 	const trial = trialCompleted(d) ? '◆ Memory  ·  Win the duel' : count[d.stage];
-	const guidance = d.mode === 'training' ? lesson(d, key) :
-		d.phase === 'broken' ? 'Guard broken  ·  Attack now' :
-			d.firing && !push ? key('focus') + '  ·  Push with life' :
-				d.time < 6 && !d.stage ? key('beam') + ' Beam     ' + key('assault') + ' Assault     ' + key('strike') + ' Strike' :
-					atSeal ? 'Win a clash to break the chain' : d.mode === 'rematch' ? trial : '';
+	const guidance = function () {
+		if (clash) return d.burn ? 'Sacrifice recovering' : key('burn') + '  ·  Sacrifice 12 life';
+		if (locked) return '';
+		if (refill) return d.firing ? 'Release beam to refill light' : 'Save light for the clash';
+		if (sunfire) return 'Push with ' + key('focus') + ' once beams meet';
+		if (d.mode === 'training') return lesson(d, key);
+		if (d.excess >= 1) return 'Release ' + key('focus') + ' to ease the drain';
+		if (d.phase === 'broken') return 'Attack now';
+		if (f.energy < 25 && !d.charging) return (d.firing ? 'Release beam  ·  ' : '') + key('focus') + ' to refill';
+		if (d.firing && !push) return 'Save light for Sunfire';
+		if (d.time < 6 && !d.stage) return device === 'touch' ? 'Assault to close in  ·  Hold Strike' :
+			key('beam') + ' Beam     ' + key('assault') + ' Assault     ' + key('strike') + ' Strike';
+		if (atSeal) return 'Win a clash to break the chain';
+		return d.mode === 'rematch' ? trial : '';
+	};
 	return html`
 	<div class="hud ${locked ? 'locked' : ''} ${d.life < 25 ? 'critical' : ''}">
 		<div class="vitals">
@@ -71,7 +85,7 @@ export const hud = function (d: Duel, device: Device, pause: () => void) {
 		<div class="prompt">
 			<strong>${clash ? duelHint : status}</strong>
 			${push ? html`<b>Overburn  ·  −${drain(d).toFixed(1)} life/s</b>` : ''}
-			<span>${clash ? key('burn') + '  ·  Sacrifice 12 life' : locked ? '' : guidance}</span>
+			<span>${guidance()}</span>
 		</div>
 	</div>`;
 };
@@ -83,7 +97,7 @@ export const guide = function (device: Device) {
 		[key('quick'), 'Dodge through a hit to recover light.'],
 		[key('assault'), 'Rush into a target. Tap again to coast or pull back to brake.'],
 		[key('strike'), 'Hold in reach to chain blows and refill light.'],
-		[key('beam'), 'Fire. Meet Sunfire to start a clash.'],
+		[key('beam'), 'Fire. Save light to meet Sunfire in a clash.'],
 		[key('focus'), 'Charge light. While firing, push with life.'],
 		[key('burn'), 'Sacrifice 12 life for an instant surge.'],
 	];

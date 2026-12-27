@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import { direction, viewOffset, type Input, type Point, type Run } from './model';
 
 export type Device = 'pad' | 'keys' | 'touch';
@@ -197,15 +198,9 @@ export const controls = function (canvas: HTMLCanvasElement, host: Host, signal:
 		{ signal },
 	);
 
-	let gamepads = true;
+	const readGamepads = createGamepadReader(signal);
 	const poll = function () {
-		if (document.hidden || !gamepads || !navigator.getGamepads) return;
-		let pads: (Gamepad | null)[] = [];
-		try {
-			pads = Array.from(navigator.getGamepads());
-		} catch {
-			gamepads = false;
-		}
+		const pads = readGamepads();
 		const pad =
 			pads.find(function (v) {
 				return v?.index === owner;

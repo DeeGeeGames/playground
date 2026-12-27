@@ -19,6 +19,7 @@ export const contracts = function (c: Career, ui: Actions) {
 	};
 	return html`<div class="am-split am-board">
 		<section class="am-slab">
+			${!c.sorties ? html`<button @click=${ui.train}>Practice first · No time or crew cost</button>` : ''}
 			${rail('Contracts', `${name} · ${config.biome}`)}
 			${['Patrol', 'Strike', 'Siege'].map((level, i) => {
 				const job = offer(c, i);

@@ -1,5 +1,6 @@
 import { html, render } from 'lit-html';
 import { mountGame } from '../../../shared/lifecycle';
+import { createSaveSlot } from '../../../shared/save-slot';
 import { createAudio } from './audio';
 import { createAway, awayWidth, awayHeight, type Expedition } from './away';
 import { battle, boardable, brace, cycle, fire, power, tick, type Battle } from './combat';
@@ -37,13 +38,26 @@ const start = async function (root: HTMLElement) {
 	const audio = createAudio();
 	let volume = 8;
 	let saved: Run | undefined;
-	let storage = true;
+	const voyage = createSaveSlot(saveKey);
+	const soundLevel = createSaveSlot(saveKey + ':volume');
+	let saveWarning = '';
+	let volumeWarning = '';
+	let damaged = false;
+	let snapshot: string | null = null;
+	try { snapshot = voyage.read(); }
+	catch { saveWarning = 'Session only · Save unavailable'; }
+	if (snapshot !== null) {
+		try {
+			const raw: unknown = JSON.parse(snapshot);
+			if (validRun(raw)) saved = raw;
+		} catch { /* Ask before replacing an unreadable voyage. */ }
+		damaged = !saved;
+		if (damaged) saveWarning = 'Unreadable voyage kept';
+	}
 	try {
-		const raw: unknown = JSON.parse(localStorage.getItem(saveKey) ?? 'null');
-		if (validRun(raw)) saved = raw;
-		const vol = Number(localStorage.getItem(saveKey + ':volume') ?? 8);
+		const vol = Number(soundLevel.read() ?? 8);
 		if (Number.isInteger(vol) && vol >= 0 && vol <= 10) volume = vol;
-	} catch { storage = false; }
+	} catch { volumeWarning = 'Volume changes last this session'; }
 	audio.volume(volume / 10);
 	let r = newRun();
 	const sizes = [
@@ -56,7 +70,7 @@ const start = async function (root: HTMLElement) {
 	let returnTo: Screen = 'title';
 	let returnFocus = 0, pausedFocus = 0;
 	let pausedFrom: Screen = 'port';
-	let device: Device = navigator.maxTouchPoints ? 'touch' : 'pad';
+	let device: Device = navigator.maxTouchPoints ? 'touch' : 'keys';
 	let index = 0, tab: Tab = 'Chart', target = 0, guide = 0;
 	let items: Choice[] = [];
 	let report: Page = { label: '', title: '', info: '', items: [] };
@@ -76,8 +90,8 @@ const start = async function (root: HTMLElement) {
 	const save = function () {
 		if (quick) return;
 		saved = structuredClone(r);
-		try { localStorage.setItem(saveKey, JSON.stringify(r)); storage = true; }
-		catch { storage = false; }
+		saveWarning = voyage.write(JSON.stringify(r)) ? '' : voyage.changed
+			? 'Save changed · Reload to sync' : 'Session only · Save unavailable';
 	};
 	const go = function (to: Screen, position = 0) {
 		input.clear();
@@ -104,6 +118,7 @@ const start = async function (root: HTMLElement) {
 	const select = function (n: number) { target = n; index = 0; dirty = true; };
 	const newGame = function () {
 		const seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+		damaged = false;
 		r = newRun({ seed, size }); quick = false; target = 0; save(); go('intro');
 	};
 	const fight = function () {
@@ -282,7 +297,7 @@ const start = async function (root: HTMLElement) {
 	const sound = function (delta: number) {
 		volume = (volume + delta + 11) % 11;
 		audio.volume(volume / 10);
-		try { localStorage.setItem(saveKey + ':volume', String(volume)); } catch { storage = false; }
+		volumeWarning = soundLevel.write(String(volume)) ? '' : 'Volume changes last this session';
 		dirty = true;
 	};
 	const explain: Choice = { title: 'Field manual', icon: 'book', run: () => open('guide') };
@@ -307,12 +322,14 @@ const start = async function (root: HTMLElement) {
 					title: html`<span class="grow">${v.name}<small>${v.description}</small></span><b>${v.size * sectorSize} ports</b>`,
 					run() {
 						size = v.size;
-						if (saved) go('reset', 1);
+						if (saved || damaged) go('reset', 1);
 						else newGame();
 					},
 				})), close],
 			};
-			case 'reset': return { label: 'New voyage', title: 'Leave the old ship?', info: 'Starting a new ' + size * sectorSize + '-port frontier replaces your saved voyage.', items: [
+			case 'reset': return { label: 'New voyage', title: damaged ? 'Replace unreadable voyage?' : 'Leave the old ship?',
+				info: damaged ? 'The old voyage could not be loaded. Start over to replace it, or go back to keep it untouched.' :
+					'Starting a new ' + size * sectorSize + '-port frontier replaces your saved voyage.', items: [
 				{ title: 'Start over', run: newGame }, close,
 			] };
 			case 'intro': return { label: 'Mercy   /   Day 1', title: 'The last well', art: portrait(0),
@@ -339,7 +356,8 @@ const start = async function (root: HTMLElement) {
 			};
 			case 'port': return dockPage();
 			case 'menu': return { label: quick ? 'Practice duel' : 'Command deck', title: 'Paused',
-				info: pausedFrom === 'port' ? 'Progress saves automatically at port.' : 'Retreat keeps your wounds and forfeits intercepted cargo.',
+				info: quick ? 'Practice leaves your voyage untouched.' :
+					pausedFrom === 'port' ? saveWarning || 'Progress saves automatically at port.' : 'Retreat keeps your wounds and forfeits intercepted cargo.',
 				items: [{ title: 'Resume', icon: 'play', run: resume }, explain, settings,
 					pausedFrom === 'port' ? { title: 'Title screen', run: title } : { title: quick ? 'End duel' : 'Retreat', run: retreat }],
 			};
@@ -518,7 +536,7 @@ const start = async function (root: HTMLElement) {
 		const updated = previousScreen !== screen;
 		root.dataset['mode'] = device;
 		render(html`${userInterface()}
-			${!storage ? html`<small class="warning">Session only · Save unavailable</small>` :
+			${saveWarning || volumeWarning ? html`<small class="warning">${saveWarning || volumeWarning}</small>` :
 				audio.locked() ? html`<small class="warning">Press a key or tap for sound</small>` : ''}`, ui);
 		if (updated || (index !== focused && device !== 'touch')) {
 			const el = ui.querySelector('.active');

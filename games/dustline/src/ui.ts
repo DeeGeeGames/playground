@@ -1,5 +1,5 @@
 import { html, svg, type TemplateResult } from 'lit-html';
-import { boardable, current, salvoWarning, distance, face, nextAttack, reloadRate, weaponReady, type Battle, type Ship } from './combat';
+import { boardable, current, salvoWarning, distance, face, nextAttack, reloadRate, weaponReady, windup, type Battle, type Ship } from './combat';
 import { faces, frame, opponent, marks, person, level, type Crew } from './frontier';
 import type { Command, Device } from './input';
 
@@ -50,6 +50,26 @@ const integrity = function (s: Ship, t: Ship, name: string) {
 		<div class="split arc"><span>${faces[f]} shield</span><span>${hp} / ${s.cap}</span></div>
 		<div class="bar shield"><i style="width:${hp / s.cap * 100}%"></i></div></div>`;
 };
+const clock = function (seconds: number) { return (Math.ceil(seconds * 10) / 10).toFixed(1) + 's'; };
+const intercept = function (b: Battle, eta: number, pod: boolean) {
+	if (b.braceWait >= eta) return pod ? 'Prepare crew' : 'Brace spent';
+	if (!b.power[1]) return 'Power shields';
+	if (b.braceWait) return 'Brace in ' + clock(b.braceWait);
+	return eta < 1.8 ? 'Brace now' : 'Tracking';
+};
+
+// The bonus is consumed at discharge. A committed shot keeps its original
+// windup even if the captain moves power while it charges.
+const counterOrder = function (b: Battle, reload: number, lock: string) {
+	if (!b.power[0]) return 'Counterfire · Power guns';
+	if (b.charging >= b.counter) return 'Counterfire · Shot too late';
+	if (b.charging) return lock ? 'Counterfire · Recover aim' : 'Counterfire +50% · Hold aim';
+	const deadline = b.counter - windup(b);
+	if (deadline <= reload) return 'Counterfire · ' + (deadline <= 0 ? 'Windup too long' : 'Reload too long');
+	if (deadline < .1) return 'Counterfire +50% · Last chance';
+	return 'Counterfire +50% · Fire within ' + (Math.floor(deadline * 10) / 10).toFixed(1) + 's';
+};
+
 export const cockpit = function (b: Battle, device: Device, paused: boolean, send: (cmd: Command) => void) {
 	const k = function (pad: string, keys: string) { return key(device, pad, keys); };
 	const w = current(b);
@@ -59,6 +79,7 @@ export const cockpit = function (b: Battle, device: Device, paused: boolean, sen
 		};
 	};
 	const wait = b.reload[b.chosen] ?? 0;
+	const reload = wait / reloadRate(b);
 	const lock = weaponReady(b);
 	const enemy = b.enemy, p = b.player;
 	const incoming = b.shots.find(s => s.hostile && s.age < s.time);
@@ -67,31 +88,33 @@ export const cockpit = function (b: Battle, device: Device, paused: boolean, sen
 	const attack = incoming?.type ?? nextAttack(b);
 	const weapon = attack === 'pod' ? 'Boarding pod' : attack === 'torpedo' ? 'Torpedo' : 'Hostile salvo';
 	const eta = incoming ? incoming.time - incoming.age : b.countdown;
-	const warning = !b.brace && !safe && (incoming || b.countdown <= 3);
-	const clock = function (seconds: number) { return (Math.ceil(seconds * 10) / 10).toFixed(1) + 's'; };
+	const braced = b.brace > 0 && ((!salvo && !incoming) || b.brace > (salvo?.end ?? eta));
+	const warning = !braced && !safe && (incoming || b.countdown <= 3);
 	const threat = salvo ? (safe ? 'Clear' : salvo.gap < 0 ? 'Change course' : 'Evade ' + Math.ceil(salvo.gap) + ' m') + ' · ' + clock(salvo.end) :
-		incoming ? (attack === 'pod' ? 'Boarders' : 'Torpedo') + (eta < 1.8 ? ' · Brace now' : ' · Tracking') :
+		incoming ? (attack === 'pod' ? 'Boarders' : 'Torpedo') + ' · ' + intercept(b, eta, attack === 'pod') :
 		weapon + ' · ' + Math.ceil(b.countdown) + 's';
 	const live = b.status === 'live';
-	const status = b.charging ? 'Charging ' + b.charging.toFixed(1) : wait ? 'Reload ' + (wait / reloadRate(b)).toFixed(1) : lock || (!b.power[0] ? 'Offline' : 'Fire');
+	const status = !b.power[0] ? 'Power guns' : wait ? 'Reload ' + clock(reload) :
+		lock || (b.charging ? 'Charging ' + clock(b.charging) : 'Fire · ' + clock(windup(b)));
 	const firing = b.charging > 0;
 	const ratio = firing ? 1 - b.charging / b.duration : wait ? 1 - wait / w.reload : 1;
 	const near = enemy.hp <= enemy.max * .4;
 	const drift = Math.round(Math.hypot(p.drift.x, p.drift.y));
 	const orders = 'Orders live · ' + (device === 'pad' ? 'R stick' : device === 'keys' ? 'Drag / IJKL' : 'Drag') + ' to orbit';
-	const notice = b.counter > 0 ? 'Counterfire +50% · ' + clock(b.counter) :
+	const notice = salvo && !braced && !paused ? safe ? 'Stay clear until salvo ends' : salvo.gap < 0 ? 'On course for a hit · Turn or reverse' : 'Thrust or reverse out of red' :
+		b.counter > 0 ? counterOrder(b, reload, lock) :
 		paused ? orders :
-		salvo && !b.brace ? safe ? 'Stay clear until salvo ends' : salvo.gap < 0 ? 'On course for a hit · Turn or reverse' : 'Thrust or reverse out of red' :
 		b.time < b.until ? b.note : near && !boardable(b) ? 'Board within 440 m' :
 		drift > 4 ? 'Recoil drift · ' + drift + ' m/s' :
-		b.time < 5 ? 'Keep the target in your firing arc' : '';
+		b.time < 5 && b.power[0] && !wait ? lock || (firing ? 'Hold aim until the guns fire' :
+			(device === 'pad' ? 'RT' : device === 'keys' ? 'F' : 'Tap Fire') + ' · Target in arc') : '';
 	return html`<div class="topHud">
 		${integrity(p, enemy, frame(b.run).name)}
 		<div class="helmMenu ${live ? '' : 'spent'}"><button @pointerdown=${down('pause')}>${k('☰','Space')}${paused ? 'Resume' : 'Pause'}</button>
 			<button @pointerdown=${down('back')}>${k('B','Esc')}Menu</button></div>
 		${integrity(enemy, p, opponent(b.run))}
 	</div>
-	<div class="threat ${live && warning ? 'danger' : safe ? 'clear' : ''}">${!live ? b.status === 'won' ? 'Target down' : 'Hull breach' : b.brace ? 'Braced · ' + b.brace.toFixed(1) + 's' : threat}</div>
+	<div class="threat ${live && warning ? 'danger' : safe ? 'clear' : ''}">${!live ? b.status === 'won' ? 'Target down' : 'Hull breach' : braced ? 'Braced · ' + clock(b.brace) : threat}</div>
 
 	<div class="callout ${paused ? 'paused' : ''}">${live ? notice : ''}</div>
 	<div class="bottomHud ${live ? '' : 'spent'}">

@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../../shared/save-slot';
 import { countries, isCountry, type Country } from './europe';
 import { advance, counterattack, duration, fortify, held, minimumHeld, missions, move, start, type Game } from './game';
 
@@ -67,30 +68,35 @@ export const resume = function (data: unknown): Campaign | undefined {
 
 const key = 'experiments:continental-defense:v1';
 
-const read = function (): unknown {
-	try {
-		return JSON.parse(localStorage.getItem(key) ?? 'null');
-	} catch {
-		return undefined;
-	}
-};
-
-// A tab restored from the back/forward cache may predate a victory elsewhere.
-const bestResults = function (data: unknown, current: Records = {}): Records {
+const bestResults = function (data: unknown): Records {
 	if (!data || typeof data !== 'object' || !('records' in data)
-		|| !data.records || typeof data.records !== 'object') return current;
-	const records = { ...current };
+		|| !data.records || typeof data.records !== 'object') return {};
+	const records: Partial<Record<Country, number>> = {};
 	for (const [id, count] of Object.entries(data.records)) {
 		if (isCountry(id) && missions.some(m => m.reserve === id) && typeof count === 'number'
 			&& Number.isInteger(count) && count >= minimumHeld && count <= countries.length - 3) {
-			records[id] = Math.max(count, records[id] ?? 0);
+			records[id] = count;
 		}
 	}
 	return records;
 };
 
 export const load = function () {
-	const data = read();
+	const slot = createSaveSlot(key);
+	let data: unknown;
+	let campaign: Campaign | undefined;
+	let local = true;
+	try {
+		const raw = slot.read();
+		if (raw !== null) {
+			data = JSON.parse(raw);
+			campaign = resume(data);
+			if (!campaign) local = false;
+		}
+	} catch {
+		local = false;
+	}
+	if (!local) slot.protect();
 	let music = true;
 	let sound: Sound = 'full';
 	let volume = 100;
@@ -99,17 +105,15 @@ export const load = function () {
 		if ('sound' in data && (data.sound === 'effects' || data.sound === 'muted')) sound = data.sound;
 		if ('music' in data && data.music === false) music = false;
 	}
-	return { campaign: resume(data) ?? begin(), records: bestResults(data), sound, music, volume };
+	return { campaign: campaign ?? begin(), records: bestResults(data), sound, music, volume, slot, local };
 };
 
-export const save = function ({ game, orders }: Campaign, best: Records, sound: Sound, music: boolean, volume: number) {
-	const records = recordWin(bestResults(read(), best), game);
-	try {
-		localStorage.setItem(key, JSON.stringify({
-			operation: game.mission.reserve, seed: game.seed, orders, records, sound, music, volume,
-		}));
-		return { records, local: true };
-	} catch {
-		return { records, local: false };
-	}
+export const save = function (
+	slot: ReturnType<typeof createSaveSlot>, { game, orders }: Campaign, best: Records, sound: Sound, music: boolean, volume: number,
+) {
+	const records = recordWin(best, game);
+	const local = slot.write(JSON.stringify({
+		operation: game.mission.reserve, seed: game.seed, orders, records, sound, music, volume,
+	}));
+	return { records, local };
 };

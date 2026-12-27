@@ -105,10 +105,18 @@ export const launch = function(f: Flight, angle: number): boolean {
 	return true;
 };
 
+const inBurst = function(peg: Peg, center: Point, radius: number) {
+	return peg.kind !== 'bumper' && (peg.x - center.x) ** 2 + (peg.y - center.y) ** 2 <= (radius + peg.r) ** 2;
+};
+
+export const inRing = function(f: Flight, peg: Peg) {
+	return f.canRing && f.balls.some(ball => inBurst(peg, ball, f.radius));
+};
+
 const burst = function(f: Flight, p: Point, radius: number) {
 	// Snapshot the wave. Each special may remove more targets recursively.
 	for (const peg of [...f.pegs]) {
-		if ((peg.x - p.x) ** 2 + (peg.y - p.y) ** 2 <= (radius + peg.r) ** 2) hit(f, peg);
+		if (inBurst(peg, p, radius)) hit(f, peg);
 	}
 };
 

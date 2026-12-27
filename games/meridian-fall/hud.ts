@@ -72,8 +72,9 @@ const advice = function (g: Game, s: Sortie, p: Vessel) {
 	}
 	if (asset?.destination && !s.wave && b.time >= 7 && g.canOrder) {
 		if (b.order === 'guard') return b.time < 15 ? 'Wing guarding ' + asset.name + ' · Keep firing on pursuers' : '';
-		const command = touch ? 'Tap Focus fire' : pad ? 'RB' : 'R';
-		return 'When the ambush hits · ' + (b.order === 'focus' ? command : 'Cycle wing orders') + ' to Guard ' + asset.name;
+		if (touch && b.order === 'focus') return 'At ambush · Tap the wing order to Guard ' + asset.name;
+		const guard = b.order === 'focus' ? (pad ? 'RB' : 'R') : 'Cycle wing orders';
+		return 'When the ambush hits · ' + guard + ' to Guard ' + asset.name;
 	}
 	if (asset && b.time < 7 && b.system === 'hull') return aim + ' · Target weapons to protect ' + asset.name;
 	if (g.isStory && b.time < 8 && p.cooldown === 0 && p.faction === 'choir') return special + ' · Veil breaks incoming locks for 4s';
@@ -111,9 +112,11 @@ export const hud = function (g: Game, view: View) {
 	const solution = t ? canFire(p, t) : null;
 	const fleet = b.ships.filter(ship => ship.side === 'fleet');
 	const system = b.system;
-	const message = advice(g, s, p);
 	const volley = incoming(b, p);
 	const locks = asset ? b.ships.filter(ship => ship.side === 'enemy' && ship.hp > 0 && ship.target === asset.id).length : 0;
+	const message = advice(g, s, p);
+	// Keep the ambush radio and repair warnings visible while calling out the order.
+	const guardNow = asset && locks > 0 && (s.wave > 0 || !asset.destination) && b.order === 'focus' && g.canOrder;
 	const pressure = function () {
 		if (locks) return ' · ' + locks + (locks === 1 ? ' lock' : ' locks');
 		if (!asset?.destination) return '';
@@ -143,7 +146,7 @@ export const hud = function (g: Game, view: View) {
 				${bar(asset.hp / asset.maxHp, locks ? 'danger' : '')}` : nothing}
 		</div>
 		<div class="wing">
-			${g.canOrder ? html`<button data-cmd="order">${key('RB', 'R')} ${formations[b.order]}</button>` : nothing}
+			${g.canOrder ? html`<button data-cmd="order" class=${guardNow ? 'guard-now' : ''}>${key('RB', 'R')} ${guardNow ? 'Send Guard' : formations[b.order]}</button>` : nothing}
 			${fleet.map(ship => html`<button data-ship=${ship.id} class=${ship === p ? 'lead' : ''} @pointerdown=${() => g.select(ship)}>
 				${ship === p ? '◆ ' : ''}${ship.name} ${ship.hp > 0 ? bar(ship.hp / ship.maxHp) : ' ×'}
 			</button>`)}
@@ -198,8 +201,8 @@ export const hud = function (g: Game, view: View) {
 			<div><button data-cmd="faster">+</button><button data-cmd="slower">−</button></div>
 			<button data-cmd="boost">Boost</button>
 		</div><button class="switch" data-cmd="target">Target</button>
-			${fleet.length > 1 ? html`<button class="wing-order" data-cmd="order" ?disabled=${!g.canOrder}>
-				${g.canOrder ? formations[b.order] : 'Wing lost'}
+			${fleet.length > 1 ? html`<button class="wing-order ${guardNow ? 'guard-now' : ''}" data-cmd="order" ?disabled=${!g.canOrder}>
+				${guardNow ? 'Send Guard' : g.canOrder ? formations[b.order] : 'Wing lost'}
 				<div>${fleet.filter(v => v !== p).map(v => bar(v.hp / v.maxHp, v.hp < v.maxHp * .4 ? 'danger' : ''))}</div>
 			</button>` : nothing}` : nothing}
 	</div>`;

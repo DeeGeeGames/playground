@@ -2,6 +2,7 @@ import { createAudio } from './audio';
 import { Battle, names, type Outfit, type Stage } from './combat';
 import { Art } from './art';
 import { Input, type Command } from './input';
+import { createSaveSlot } from '../../../shared/save-slot';
 
 export type Page = 'title' | 'guide' | 'settings' | 'forge' | 'cloth' | 'armor' | 'ready' | 'battle' | 'pause' | 'cleared' | 'win';
 export type Icon = 'sword' | 'book' | 'gear' | 'back' | 'play' | 'sound' | 'mute' | 'full' | 'music' | 'shield' | 'heart' | 'coat' | 'crown' | 'pause' | 'moon' | 'left' | 'right';
@@ -17,19 +18,28 @@ const defaults = { music: 7, effects: 8, muted: false, trained: false, wins: 0, 
 const validNumber = function(n: unknown, fallback: number, max = 99999) {
 	return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max ? n : fallback;
 };
-const load = function() {
+const load = function(storage: ReturnType<typeof createSaveSlot>) {
+	const record = { ...defaults };
+	let snapshot: string | null;
+	try { snapshot = storage.read(); }
+	catch { return { record, warning: 'Save unavailable · Session only' }; }
+	if (snapshot === null) return { record, warning: '' };
 	try {
-		const data: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-		if (data && typeof data === 'object') return {
-			music: validNumber('music' in data && data.music, defaults.music, 10),
-			effects: validNumber('effects' in data && data.effects, defaults.effects, 10),
-			muted: 'muted' in data && data.muted === true,
-			trained: 'trained' in data && data.trained === true,
-			wins: validNumber('wins' in data && data.wins, 0),
-			eclipseWins: validNumber('eclipseWins' in data && data.eclipseWins, 0),
-		};
-	} catch { /* The run can continue in memory. */ }
-	return { ...defaults };
+		const data: unknown = JSON.parse(snapshot);
+		if (data && typeof data === 'object') {
+			record.music = validNumber('music' in data && data.music, defaults.music, 10);
+			record.effects = validNumber('effects' in data && data.effects, defaults.effects, 10);
+			record.muted = 'muted' in data && data.muted === true;
+			record.trained = 'trained' in data && data.trained === true;
+			record.wins = validNumber('wins' in data && data.wins, 0);
+			record.eclipseWins = validNumber('eclipseWins' in data && data.eclipseWins, 0);
+			if ('wins' in data && data.wins === record.wins &&
+				(!('trained' in data) || data.trained === record.trained) &&
+				(!('eclipseWins' in data) || data.eclipseWins === record.eclipseWins)) return { record, warning: '' };
+		}
+	} catch { /* Keep the original record untouched. */ }
+	storage.protect();
+	return { record, warning: 'Damaged save kept · Session only' };
 };
 
 export class Game {
@@ -43,7 +53,10 @@ export class Game {
 	lives = 0;
 	parries = 0;
 	kills = 0;
-	record = load();
+	private readonly storage = createSaveSlot(storageKey);
+	private readonly profile = load(this.storage);
+	readonly record = this.profile.record;
+	saveWarning = this.profile.warning;
 	message = '';
 	readonly audio = createAudio();
 	readonly input: Input;
@@ -62,8 +75,9 @@ export class Game {
 	}
 
 	private save() {
-		try { localStorage.setItem(storageKey, JSON.stringify(this.record)); }
-		catch { this.tell('Progress lasts for this session'); }
+		if (this.profile.warning) return;
+		this.saveWarning = this.storage.write(JSON.stringify(this.record)) ? '' :
+			this.storage.changed ? 'Save changed · Reload to sync' : 'Save unavailable · Session only';
 	}
 
 	private tell(message: string) {

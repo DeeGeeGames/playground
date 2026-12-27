@@ -77,6 +77,7 @@ export class Game {
 	input: Helm = { turn: 0, pitch: 0, throttle: 0, fire: false, torpedo: false, boost: false, ability: false };
 	prefs = { ...defaults };
 	saved = true;
+	readonly loaded: boolean;
 	get player() { return this.sortie?.battle.ships.find(s => s.id === this.sortie?.battle.player); }
 	get target() { return this.sortie?.battle.ships.find(s => s.id === this.player?.target); }
 	get mission() {
@@ -89,16 +90,18 @@ export class Game {
 	get rank() { return difficulties.findIndex(d => damageScale[d] === this.sortie?.battle.difficulty) + 1; }
 	constructor() {
 		try { this.prefs = { ...load() }; } catch { this.saved = false; }
+		this.loaded = this.saved;
 		this.choice = Math.min(this.prefs.completed, chapters.length - 1);
 	}
 	save() {
-		if (!this.saved) return;
+		if (!this.loaded) return;
 		try {
 			const current = load();
 			this.prefs.completed = Math.max(current.completed, this.prefs.completed);
 			this.prefs.honors = chapters.map((_, i) => Math.max(current.honors[i] ?? 0, this.prefs.honors[i] ?? 0));
 			this.prefs.record = Math.max(current.record, this.prefs.record);
 			localStorage.setItem(slot, JSON.stringify(this.prefs));
+			this.saved = true;
 		} catch { this.saved = false; }
 	}
 	recordVictory() {

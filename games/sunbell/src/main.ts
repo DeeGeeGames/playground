@@ -140,7 +140,8 @@ const mount = async function(stage: HTMLElement) {
 	const intro = function() {
 		menu.open('panel', plate('First day on the job', 'A note for Pip',
 			`<p>The sunbells have fallen silent. Without them, morning can’t find its way home. Take my mailbag, Pip. Ring every gold bell on the way to Dawn Spire.</p>
-			<p class="signature">With love, Gran</p><hr><p><b>Aim and launch.</b> Press again near a bell to burst. You get one Ring per shot.</p>${btn('Take flight', 'play', 'gold')}${backButton}`, 'letter'),
+			<p class="signature">With love, Gran</p><hr><p><b>Aim and launch.</b> Press again near a bell to burst. You get one Ring per shot.</p>
+			<p>The basket moves on its own. Time a catch to get your shot back.</p>${btn('Take flight', 'play', 'gold')}${backButton}`, 'letter'),
 		[() => { book.intro = true; save(); begin({ mode: 'story', index: 0 }); }, () => route(0)], { back: () => route(0) });
 	};
 
@@ -259,7 +260,7 @@ const mount = async function(stage: HTMLElement) {
 		const pages: [string, string][] = [
 			['Ring the bells', `<p>Aim along the dots and launch. Clear every gold bell before your shots run out.</p>
 				<p>Press launch again in flight to <b>Ring</b>. Every ball bursts through the mail in its circle. You get one Ring per shot.</p>
-				<p>Catch a ball in the basket to get your shot back. In Postal rally it earns 550 instead. Hold Focus to slow time. Once you Ring, hold Launch to speed up.</p>`],
+				<p>The basket moves on its own. Catch a ball to get your shot back or earn 550 in Postal rally. Hold Focus to slow time. Once you Ring, hold Launch to speed up.</p>`],
 			['Controls', `<p><b>Controller</b><br>Left stick or D-pad to aim. A or RT to launch and Ring. LT for fine aim and slow flight. Menu to pause. B to go back.</p>
 				<p><b>Keyboard & mouse</b><br>Point or use ← →. Click or Space to launch and Ring. Shift for focus. Esc to pause.</p>
 				<p><b>Touch</b><br>Drag to aim, release to fire. Tap to Ring. Hold Focus with another finger.</p>`],
@@ -477,6 +478,7 @@ const mount = async function(stage: HTMLElement) {
 		startWind();
 		volume();
 		home();
+		if (!journal.readable) notify('Journal unavailable. Playing without saving.');
 		frameId = requestAnimationFrame(frame);
 		return dispose;
 	} catch (error) {

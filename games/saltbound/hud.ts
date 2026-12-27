@@ -435,19 +435,21 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 				});
 			}
 		}
+		const vent = touch ? 'TAP VENT' : pad ? 'X   VENT' : 'V   VENT';
 		const warning =
 			s.shutdown ? 'SHUTDOWN   ' + s.vent.toFixed(1) + ' s' :
-			small && Math.abs(a) > drives[s.loadout.frame].twist * .96 ? 'TWIST LIMIT   /   ALIGN' :
 			s.vent > 0
 				? 'COOLING   ' + s.vent.toFixed(1) + ' s'
 				: s.heat > 80
-					? 'HIGH HEAT'
+					? 'HIGH HEAT   /   ' + vent
+					: small && Math.abs(a) > drives[s.loadout.frame].twist * .96 ? 'TWIST LIMIT   /   ALIGN'
 					: Math.max(Math.abs(player.x), Math.abs(player.z)) > s.mission.size - 24
 						? 'SECTOR EDGE'
 						: '';
-		if (warning) label(warning, X, 229, 22, red);
+		if (warning) label(warning, X, 229, 22, red, 'center', W * .85);
 		const hint =
-			s.mission.training && !s.mission.crossing && s.index === 0 && Math.abs(a) < 0.33 && distance(player, stage) > 68 && s.throttle === 0
+			s.shutdown ? 'VENT BEFORE 100 HEAT TO KEEP MOVING'
+			: s.mission.training && !s.mission.crossing && s.index === 0 && Math.abs(a) < 0.33 && distance(player, stage) > 68 && s.throttle === 0
 				? touch
 					? 'DRAG TO AIM   /   ALIGN'
 					: pad
@@ -459,8 +461,8 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 						: touch
 							? 'DRAG TO AIM    •    HOLD GUNS TO FIRE'
 							: 'LMB / RMB   FIRE     Q   RACK     SHIFT   ZOOM'
-					: stage.kind !== 'clear' && !s.tower && distance(player, stage) < 32
-						? 'BRAKE   ' + (touch ? '' : pad ? 'B' : 'SPACE') + '   /   ' + percent(s.progress)
+					: stage.kind !== 'clear' && !s.tower && distance(player, stage) <= (stage.radius ?? 30)
+						? (touch ? 'STOP' : pad ? 'B   BRAKE' : 'SPACE   BRAKE') + '   /   ' + percent(s.progress)
 						: Math.abs(a) > 0.34 && stage.kind !== 'clear'
 							? 'ALIGN LEGS   ' + (touch ? '' : pad ? 'A' : 'F')
 							: first && stage.kind !== 'clear'
@@ -470,7 +472,7 @@ export const hud = function (canvas: HTMLCanvasElement, job?: Posting) {
 										? 'LEFT PAD   THROTTLE / TURN'
 										: 'W S   THROTTLE     A D   TURN     SPACE   BRAKE'
 								: '';
-		if (hint) label(hint, X, portrait ? 425 : 512, portrait ? 15 : 20, gold, 'center', W * 0.63);
+		if (hint) label(hint, X, portrait ? 446 : 512, portrait ? 16 : 20, gold, 'center', W * (portrait && touch ? .62 : .73));
 		const voice = time < until ? message : s.elapsed < 5.8 ? stage.radio : '';
 		if (voice) {
 			const [speaker = '', body = ''] = voice.split('   /   ');

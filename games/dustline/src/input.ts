@@ -1,3 +1,5 @@
+import { createGamepadReader } from '../../../shared/input';
+
 export type Device = 'pad' | 'keys' | 'touch';
 export type Command = 'up' | 'down' | 'left' | 'right' | 'next' | 'prev' | 'ok' | 'back' | 'pause' | 'fire' | 'brace' | 'board' | 'guard' | 'balance';
 const keys = new Map<string, Command>([
@@ -14,6 +16,7 @@ const buttons = new Map<number, Command>([
 export const bind = function (signal: AbortSignal, send: (cmd: Command) => void, change: (d: Device) => void,
 	unlock: () => void, interrupt: () => void, atHelm: () => boolean,
 	canOrbit: () => boolean, orbit: (x: number, y: number, reset: boolean) => void) {
+	const readGamepads = createGamepadReader(signal);
 	let drag: { id: number; x: number; y: number } | undefined;
 	const held = new Set<string>();
 	const pointers = new Map<number, string>();
@@ -85,7 +88,7 @@ export const bind = function (signal: AbortSignal, send: (cmd: Command) => void,
 			const dy = Number(held.has('KeyI')) - Number(held.has('KeyK'));
 			if (dx || dy) orbit(dx*dt*1.7,dy*dt,false);
 		}
-		const pads = navigator.getGamepads?.() ?? [];
+		const pads = readGamepads();
 		if (active !== -1 && !pads[active]) {
 			active = -1; last.clear(); blur();
 		}

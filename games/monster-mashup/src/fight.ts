@@ -65,6 +65,7 @@ export interface FightEvent {
 	id: number;
 }
 interface Shot {
+	readonly airborne: boolean;
 	x: number;
 	y: number;
 	z: number;
@@ -115,6 +116,9 @@ const facing = function(a: Fighter, b: Fighter) {
 export const windup = function(a: Fighter) {
 	return a.attack ? Math.max(0, strikes[a.attack].start - a.frame) : 0;
 };
+export const canFollowJab = function(a: Fighter) {
+	return a.connected && a.last === 'jab' && a.combo === 1 && a.timer > strikes.hook.start;
+};
 export const cost = function(a: Fighter) { return a.genes.includes(9) ? 18 : 25; };
 export const projectile = function(id: number) { return [0, 2, 3, 6, 7].includes(id); };
 
@@ -136,17 +140,18 @@ const interrupt = function(a: Fighter, frames: number) {
 	a.chain = 0;
 };
 
-const impact = function(fight: Fight, a: Fighter, b: Fighter, key: Move, missile = false) {
+const impact = function(fight: Fight, a: Fighter, b: Fighter, key: Move, shot?: Shot) {
 	if (b.invincible > 0 || b.hp <= 0 || a.hp <= 0) return;
 	const spec = strikes[key];
 	const special = key === 'special';
 	const grapple = key === 'grab' || (special && a.id === 1);
 	const crush = key === 'slam' || (special && (a.id === 3 || a.id === 5));
 	const superHit = key === 'ultimate';
-	const airborne = a.y > .7 || (a.attack === 'slam' && a.diving);
+	// A long-range signature can arrive after its owner lands or takes off.
+	const airborne = shot?.airborne ?? (a.y > .7 || (a.attack === 'slam' && a.diving));
 	const angle = facing(a, b);
 	if (b.guard && !grapple && b.parry > 0) {
-		if (!missile) interrupt(a, 38);
+		if (!shot) interrupt(a, 38);
 		b.stats.parries++;
 		b.hp = Math.min(b.max, b.hp + (b.id === 8 ? 4 : 0) + (b.genes.includes(10) ? 9 : 0));
 		b.stamina = Math.min(100, b.stamina + 18);
@@ -234,7 +239,7 @@ const shoot = function(fight: Fight, a: Fighter, b: Fighter) {
 	const speed = a.id === 0 ? .59 : a.id === 3 ? .32 : .45;
 	for (const offset of a.id === 6 ? [-.34, 0, .34] : [0]) {
 		const yaw = a.yaw + offset;
-		fight.shots.push({ x: a.x, y: a.y + 2, z: a.z, size, color: monster(a.id).color,
+		fight.shots.push({ x: a.x, y: a.y + 2, z: a.z, airborne: a.y > .7, size, color: monster(a.id).color,
 			dx: Math.sin(yaw) * speed * Math.cos(pitch), dy: Math.sin(pitch) * speed,
 			dz: Math.cos(yaw) * speed * Math.cos(pitch), life: 100, owner: a });
 	}
@@ -402,7 +407,7 @@ export const step = function(fight: Fight, a: Command, b: Command) {
 		shot.z += shot.dz;
 		const target = shot.owner === left ? right : left;
 		if (Math.hypot(target.x - shot.x, target.y + 2 - shot.y, target.z - shot.z) < 1.45 + shot.size) {
-			impact(fight, shot.owner, target, 'special', true);
+			impact(fight, shot.owner, target, 'special', shot);
 			return false;
 		}
 		return --shot.life > 0 && Math.hypot(shot.x, shot.z) < 20;

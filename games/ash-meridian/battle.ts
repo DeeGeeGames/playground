@@ -4,7 +4,7 @@ import {
 	pass, salvo, shots, sinks, strike, type Battle, type BattleEvent, type Hex, type Impact,
 	type Mode, type Move, type Section, type Unit,
 } from './combat';
-import { arc, availableClub } from './combat-attacks';
+import { arc, availableClub, heatPenalty } from './combat-attacks';
 import { heading, hex, same, tileAt } from './combat-map';
 import { drawField, pickHex } from './field';
 import { fieldCamera, maxZoom } from './framing';
@@ -280,6 +280,9 @@ export const command = function (battle: Battle, api: Bridge) {
 			return sum + (mount ? weapons[mount.weapon].heat : 0);
 		}, u.heat + u.heatGain);
 		const after = Math.max(0, heat - sinks(b, u));
+		const walk = mp({...u, heat: after}, 'walk');
+		const aimCost = heatPenalty(after);
+		const ammo = u.mounts.some((mount, i) => mount.ammo > Number(count.includes(i)));
 		const split = function () {
 			if (primary) {
 				const old = find(primary.target);
@@ -320,7 +323,8 @@ export const command = function (battle: Battle, api: Bridge) {
 				${hostiles().length > 1 ? html`<button ?disabled=${!primary && (!selected.length || selected.length === row.length)}
 					@click=${split}>${primary ? 'Reset' : 'Split'}</button>` : ''}
 			</div>
-			${after >= 14 ? html`<small class="danger">${after >= 30 ? 'Shutdown certain' : 'Shutdown risk'}${after >= 19 ? ' · Magazine risk' : ''}</small>` : ''}
+			${after < 30 ? html`<small>Next round · Walk ${walk} MP · ${aimCost ? 'Aim penalty +' + aimCost : 'No heat penalty to aim'}</small>` : ''}
+			${after >= 14 ? html`<small class="danger">${after >= 30 ? 'Shutdown certain' : 'Shutdown risk'}${after >= 19 && ammo ? ' · Magazine risk' : ''}</small>` : ''}
 			<div class="choices commit"><button ?data-default=${!count.length} @click=${() => act(() => salvo(b, [], twist))}>Hold fire</button>
 				<button data-order data-default class="primary" ?disabled=${!count.length} @click=${() => act(() => salvo(b, volley, twist))}>
 					Commit ${count.length}</button></div>
@@ -345,7 +349,7 @@ export const command = function (battle: Battle, api: Bridge) {
 					choose(u, nextUnit);
 				}}>Swap</button>` : ''}
 			</div>
-			${api.training ? html`<div class="lesson"><b>Live drill</b> · ${lesson(b, u, mode, route)}</div>` : ''}
+			${api.training ? html`<div class="lesson"><b>Live drill</b> · ${lesson(b, u, mode, route, selected)}</div>` : ''}
 			${b.phase === 'move' ? movement(u) : !target ? '' : b.phase === 'fire' ? gunnery(u, target) : physical(u, target)}
 			${route && !('target' in route) ? html`<div class="sight">
 				<div class="eyebrow">Fire lanes · Before torso twist</div>

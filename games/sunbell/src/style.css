@@ -69,6 +69,7 @@ kbd{font:1000 .89em/1 Nunito;min-width:1.6em;padding:.23em .5em;color:var(--navy
 [data-input=pad]{cursor:none}
 [data-input=pad] button,[data-input=pad] canvas{cursor:none}
 #notice{right:50%;transform:translateX(50%);bottom:9%;color:var(--ivory);background:var(--navy);text-align:center;max-width:90vw;width:max-content}
+[data-view=title] #notice{bottom:auto;top:var(--top)}
 
 /* Airmail wordmark and ticket stack */
 .title{position:absolute;left:3.6%;width:35%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3.15rem;padding-bottom:1.7rem;animation:enter .5s both}

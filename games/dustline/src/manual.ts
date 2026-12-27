@@ -15,7 +15,8 @@ export const manual = function (device: Device) {
 			<p>${k('RT','F','Fire')} starts the windup. Cycle batteries with ${k('LB RB','Q E','the arrows by the gun')}. Guns reload independently. Strip shields with Bluejay, then swing a side toward the target and fire Long Tom.</p>
 			${k('Menu','Space','Pause')} freezes time. You can order a shot, raise a brace and shift power while paused.
 			<p>Orbit with ${k('R Stick','IJKL or drag','a drag')}. ${device === 'touch' ? '' : html`Reset with ${k('R3','Home','')}.`}</p>`],
-		['Dodge & counter', html`Enemy gunners aim ahead of your course. When the red circle appears, change speed or turn and keep your ship’s center clear through the last shell. A full dodge boosts the next volley by 50% if it fires within 4.5 seconds.
+		['Dodge & counter', html`Enemy gunners lead your course. Turn or change speed to keep your center out of red through the last shell. Dodge the whole salvo for +50% on a volley launched within 4.5 seconds.
+			<p>The counter timer allows for windup. If your gun is too slow, switch batteries or route more power to guns before firing.</p>
 			<p>Recoil carries your ship away from its guns. Heavy hulls drift less. Drive power steadies you sooner.</p>
 			Torpedoes and boarding pods track you. Brace at impact. Beyond 720 m, expect guided fire.`],
 		['Power & shields', html`${k('D-pad ← ↑ →','1 2 3','Tap Guns, Shield or Drive')} transfers one pip from the strongest other system. ${k('D-pad ↓','4','Balance')} resets power.

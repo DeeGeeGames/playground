@@ -117,6 +117,27 @@ test('all ten fighters can fly, evade a low attack, dive, and land their own sig
 	}
 });
 
+test('Solara earns aerial credit and bonus damage from takeoff before firing, even if she lands before impact', function() {
+	const shoot = function(fromAir: boolean) {
+		const f = createFight({ id: 6, skin: 0 }, { id: 5, skin: 0 });
+		const [hero, rival] = f.pair;
+		hero.x = -13;
+		rival.x = 13;
+		hero.charge = 25;
+		if (fromAir) press(f, 'flight');
+		wait(f, 24);
+		press(f, 'special');
+		wait(f, 47);
+		expect(hero.stats.hits).toBe(0);
+		press(f, 'flight');
+		wait(f, 40);
+		expect(hero.stats.hits).toBe(1);
+		expect(hero.stats.aerial).toBe(fromAir ? 1 : 0);
+		return rival.max - rival.hp;
+	};
+	expect(shoot(true)).toBeGreaterThan(shoot(false));
+});
+
 test('altitude, stamina and ring limits hold, and winged Vesper outlasts Rexvolt', function() {
 	const f = createFight({ id: 2, skin: 0 }, { id: 0, skin: 0 });
 	step(f, { ...idle, action: 'flight' }, { ...idle, action: 'flight' });

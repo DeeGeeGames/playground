@@ -6,7 +6,7 @@ import { loadFoes } from './foes';
 import { loadHero } from './hero';
 import { compactHud, hud } from './hud';
 import { controls, type Nav } from './input';
-import { menuItems, readProfile, record, save, show, type Screen, type View } from './menu';
+import { menuItems, openProfile, record, show, type Screen, type View } from './menu';
 import { advance, createRun, dt, output, selectSkill } from './model';
 import { embers, imageSet } from './paint';
 import { loadPlasma } from './plasma';
@@ -32,10 +32,11 @@ const start = async function (root: HTMLElement) {
 	const audio = createAudio();
 	const life = new AbortController();
 	const { signal } = life;
-	const profile = readProfile();
+	const { profile, save, available } = openProfile();
+	let stored = available;
 	const v: View = {
 		screen: 'home',
-		device: navigator.maxTouchPoints ? 'touch' : 'pad',
+		device: navigator.maxTouchPoints ? 'touch' : 'keys',
 		focus: 0,
 		profile,
 		run: createRun(1),
@@ -99,7 +100,7 @@ const start = async function (root: HTMLElement) {
 				fullscreenHintUntil = performance.now() + 4000;
 			});
 		}
-		save(profile);
+		stored = save();
 		v.focus = index;
 		present();
 	};
@@ -199,7 +200,7 @@ const start = async function (root: HTMLElement) {
 					v.high = s.score > record(profile, s.hard);
 					if (v.high) profile[s.hard ? 'bestHard' : 'best'] = s.score;
 					if (s.state === 'won') profile.clears++;
-					save(profile);
+					stored = save();
 				}
 				if (s.state === 'choose') go('choose');
 				else {
@@ -244,9 +245,10 @@ const start = async function (root: HTMLElement) {
 		if (!home) s.cues.forEach(audio.play);
 		s.cues.length = 0;
 		const blocked = v.screen === 'settings' && now < fullscreenHintUntil;
-		hint.hidden = playing() || (!blocked && !audio.locked());
+		hint.hidden = playing() || (!blocked && stored && !audio.locked());
 		if (!hint.hidden)
-			hint.textContent = blocked ? 'Click Fullscreen or press Enter to try again' : 'Press a key or tap for sound';
+			hint.textContent = blocked ? 'Click Fullscreen or press Enter to try again'
+				: !stored ? 'Progress not saved · This session only' : 'Press a key or tap for sound';
 		portrait.hidden = !playing() || v.device !== 'touch' || !narrow.matches;
 		c.setTransform(canvas.width / 1280, 0, 0, canvas.height / 720, 0, 0);
 		if (home) {

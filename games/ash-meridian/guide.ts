@@ -4,7 +4,7 @@ import { weapons } from './model';
 
 const pages = [
 	['First drop', [
-		['A border without a treaty', 'The last carrier left Axle with nine worlds still fighting over the gates. Your company can sell protection to the locals or take another flag through their lines. Start with Instant Action to practice without risking a crew.'],
+		['A border without a treaty', 'The last carrier left Axle with nine worlds still fighting over the gates. Your company can sell protection to the locals or take another flag through their lines. Try the training drill before your first contract to learn movement and fire without risking a crew.'],
 		['1   Move', 'Your white squad deploys on the left. The amber marker shows whose turn it is. Pick a dotted hex, check the facing arrow and confirm the move. Hold position to aim more accurately. A fast flanker can turn the enemy’s thin rear armor against them.'],
 		['2   Declare fire', 'Select a red mech. Lit weapons will fire when you commit. Uncheck a weapon to save ammo or reduce heat. The firing phase resolves after everyone has declared, so an enemy you kill can still hit you.'],
 		['3   Close and cool', 'Adjacent units can strike after shooting. End the round in cover or on the mission beacon. Open the combat log to review rolls and damage. Check the objective and round limit before chasing a retreating target.'],

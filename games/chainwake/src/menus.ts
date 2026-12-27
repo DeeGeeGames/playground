@@ -40,7 +40,7 @@ const medals = function (flags: number, par: number) {
 const tutorial = [
 	['LS', 'WASD', 'Steer', 'Drive in any direction. Let go to coast to a stop.'],
 	['RS', 'Mouse / ↑↓←→', 'Aim', 'Choose a direction or let the winch track nearby ships.'],
-	['RT', 'Click / Space', 'Cast', 'Tap to strike twice. Hold to tow. Release a gold chain to strike along its full length.'],
+	['RT', 'Click / Space', 'Cast', 'Tap to strike twice. Hold to tow. Steer the gold chain across ships, then release to hit every marked hull.'],
 	['LT', 'Shift / RMB', 'Boost', 'Ram through a ship or dodge incoming fire. Recharges in three seconds.'],
 	['LB', 'F', 'Burst', 'Land hits and cut shells with your chain to charge a blast around the tug.'],
 	['☰', 'Esc', 'Pause', 'Review orders, change options or return to port.'],

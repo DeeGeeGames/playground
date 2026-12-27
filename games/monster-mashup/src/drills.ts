@@ -3,7 +3,7 @@ import { distance, idle, type Command, type Fight } from './fight';
 export const lessons: readonly [string, string, (f: Fight) => boolean][] = [
 	['Move', 'Walk toward the rival until you’re in reach.', f => distance(...f.pair) < 4.6],
 	['Jab', 'Use your left arm to land a quick punch.', f => f.pair[0].stats.jabs > 0],
-	['Combo', 'Land two quick hits. Try jab into hook.', f => f.pair[0].stats.maxCombo >= 2],
+	['Combo', 'Tap Hook as your Jab lands.', f => f.pair[0].stats.maxCombo >= 2],
 	['Lift kick', 'Launch the rival with your left leg.', f => f.pair[0].stats.launches > 0],
 	['Fly & slam', 'Toggle flight, rise, then slam from above.', f => f.pair[0].stats.dives > 0],
 	['Throw', 'Step close and throw through the block.', f => f.pair[0].stats.throws > 0],

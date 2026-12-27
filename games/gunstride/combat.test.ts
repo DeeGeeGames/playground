@@ -1,9 +1,27 @@
 import {expect, test} from 'bun:test';
-import {choose, newRun, step} from './combat';
+import {choose, deploy, newRun, step} from './combat';
 import {stats} from './loadout';
 import {score} from './profile';
 
 const forward = {x: 0, z: -1, yaw: 0, focus: false, boost: false};
+
+test('automatic mounts switch to the swarm when the first shot raises the Monarch shield', function () {
+	const s = newRun(false, () => .5);
+	s.time = 179.999;
+	s.wave = 2;
+	step(s, forward, 1 / 60);
+	const monarch = s.foes.find(e => e.kind === 'monarch');
+	if (!monarch) throw new Error('Missing Monarch');
+	monarch.z = -10;
+	monarch.health = monarch.max * 2 / 3 + 1;
+	deploy(s);
+	s.rig.guns = [{id: 'vulcan', rank: 1, wait: 0}, {id: 'rocket', rank: 1, wait: 0}];
+	step(s, forward, 1 / 60);
+	expect(monarch.shielded).toBe(true);
+	expect(s.rounds[0]?.target?.kind).toBe('skimmer');
+	step(s, forward, 1 / 60);
+	expect(s.aim?.kind).toBe('skimmer');
+});
 
 test('frame parts limit the draft even when enough salvage for multiple refits arrives at once', function () {
 	for (const [frame, mounts] of [['kite', 2], ['lancer', 4], ['bastion', 6]] as const) {

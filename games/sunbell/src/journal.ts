@@ -94,16 +94,21 @@ export const openJournal = function() {
 	const read = function() {
 		try {
 			snapshot = localStorage.getItem(journalKey);
-			return parseJournal(JSON.parse(snapshot ?? '{}'));
-		} catch { return parseJournal({}); }
+			if (snapshot === null) return parseJournal({});
+			const data: unknown = JSON.parse(snapshot);
+			return object(data) && Array.isArray(data['levels']) ? parseJournal(data) : undefined;
+		} catch { return undefined; }
 	};
-	const book = read();
+	const loaded = read();
+	const book = loaded ?? parseJournal({});
 	const stale = function() {
+		if (!loaded) return;
 		try { return localStorage.getItem(journalKey) !== snapshot; }
-		catch { return false; }
+		catch { return undefined; }
 	};
 	const write = function() {
-		if (stale()) return false;
+		// Only an explicit match is safe. A failed read cannot establish one.
+		if (stale() !== false) return false;
 		try {
 			const next = JSON.stringify(book);
 			localStorage.setItem(journalKey, next);
@@ -111,7 +116,7 @@ export const openJournal = function() {
 			return true;
 		} catch { return false; }
 	};
-	return { book, stale, write };
+	return { book, stale, write, readable: !!loaded };
 };
 
 // Remember the board before launch and replay only the current shot. The
