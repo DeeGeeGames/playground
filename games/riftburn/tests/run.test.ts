@@ -113,6 +113,16 @@ describe('movement and power', function () {
 			expect(s.p.powered).toBe(true);
 		}
 	});
+	test('holding Charge through a full tank and a beam crash reignites without a second press', function () {
+		const s = empty();
+		const held = { charge: true, beam: true };
+		for (let i = 0; i < 6 / dt && s.p.powered; i++) frames(s, 1, held);
+		expect(s.p.fall).toBe(true);
+		frames(s, 3 / dt, held);
+		expect(s.p.life).toBe(88);
+		expect(s.p.powered).toBe(true);
+		expect(s.p.energy).toBeGreaterThanOrEqual(20);
+	});
 	test('charge resists both ranks, but the two-level gap governs pulse damage', function () {
 		for (const level of [2, 3]) {
 			const s = empty();

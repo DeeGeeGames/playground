@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import type { Action, Command, Side } from './fight';
 
 export type Device = 'keyboard' | 'pad' | 'touch';
@@ -154,10 +155,9 @@ export const inputs = function(signal: AbortSignal, unlock: () => void, navigate
 	}, { signal });
 	document.addEventListener('visibilitychange', function() { if (document.hidden) focusLost(); }, { signal });
 
+	const readGamepads = createGamepadReader(signal);
 	const poll = function(now: number) {
-		let connections: (Gamepad | null)[];
-		try { connections = Array.from(navigator.getGamepads?.() ?? []); }
-		catch { return; }
+		const connections = readGamepads();
 		count = connections.filter(pad => pad?.connected).length;
 		let slot = 0;
 		let repeatDirection: Route | undefined;

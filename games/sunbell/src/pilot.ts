@@ -1,5 +1,5 @@
 import { BoardArt } from './board-art';
-import { launch, ring, step, MAX_ANGLE, aimAt, type Flight, type FlightEvent } from './flight';
+import { launch, ring, inRing, step, MAX_ANGLE, aimAt, type Flight, type FlightEvent } from './flight';
 import type { Controls } from './input';
 import type { Soundtrack } from './audio';
 import type { Journal } from './journal';
@@ -182,7 +182,8 @@ export class Pilot {
 	private updateHud(fast = false) {
 		const f = this.flight;
 		const focus = this.slow || this.controls.focus;
-		const id = [f.score, f.shots, f.remaining, f.phase, f.canRing, f.refunded, focus, fast, this.controls.device].join();
+		const lit = f.canRing && this.ringLock <= 0 && f.pegs.some(peg => inRing(f, peg));
+		const id = [f.score, f.shots, f.remaining, f.phase, f.canRing, lit, f.refunded, focus, fast, this.controls.device].join();
 		if (id === this.lastHud) return;
 		this.lastHud = id;
 		const [silver, gold] = f.board.thresholds;
@@ -201,14 +202,14 @@ export class Pilot {
 			<div class="stat">${icon('shot')}<b>${f.shots}</b><small>Shots</small></div>`;
 		const ready = f.phase === 'aim';
 		const ended = !ready && f.phase !== 'flying';
-		const label = ready ? 'Launch' : f.canRing ? 'Ring!' : fast ? '3× Speed' : 'Hold 3×';
+		const label = ready ? 'Launch' : lit ? 'Ring!' : f.canRing ? 'Ring' : fast ? '3× Speed' : 'Hold 3×';
 		const key = ready || f.canRing || !['touch', 'pointer'].includes(this.controls.device) ? `<kbd>${buttonHint(this.controls)}</kbd>` : '';
 		this.fire.disabled = ended;
 		this.fire.innerHTML = ended ? f.phase === 'won' ? 'Delivered!' : 'Landed' : `${key} ${label}`;
-		this.fire.classList.toggle('ring', f.canRing);
+		this.fire.classList.toggle('ring', lit);
 		this.focus.classList.toggle('pressed', focus);
-		const basket = f.board.rally ? 'Basket bonus · 550 points' : 'Catch to earn a shot back';
-		this.prompt.textContent = ready ? inputTip(this.controls) : f.canRing ? 'Ring to burst every lit target!' :
+		const basket = f.board.rally ? 'Basket bonus · 550 points' : 'Moving basket · Catch for +1 shot';
+		this.prompt.textContent = ready ? inputTip(this.controls) : f.canRing ? 'Ring when targets light up!' :
 			f.refunded ? f.board.rally ? 'Basket caught · +550!' : 'Basket caught · +1 shot!' : basket;
 	}
 	private draw(dt: number) {

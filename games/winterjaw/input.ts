@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../shared/input';
 import { clamp } from './world';
 import type { Input } from './game';
 
@@ -151,15 +152,7 @@ export const controls = function(surface: HTMLElement, signal: AbortSignal, hand
 	window.addEventListener('pointerup', function(e) { release(e); handlers.gesture(); }, { signal });
 	window.addEventListener('pointercancel', release, { signal });
 	const key = function(code: string) { return held.has(code) ? 1 : 0; };
-	let denied = false;
-	const readPads = function() {
-		if (denied) return [];
-		try { return navigator.getGamepads?.() ?? []; }
-		catch {
-			denied = true;
-			return [];
-		}
-	};
+	const readPads = createGamepadReader(signal);
 	const poll = function(dt: number) {
 		const pads = readPads();
 		const active = pads.find(p => p?.connected && (p.buttons.some(b => b.pressed) || p.axes.some(v => Math.abs(v) > 0.28)));

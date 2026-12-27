@@ -57,6 +57,7 @@ canvas {
 	box-shadow: 0 0 1.2em #170c385c;
 }
 #error, .notice { position: absolute; left: 50%; bottom: 2%; transform: translateX(-50%); }
+#menu .notice { left: auto; right: 2%; max-width: 48%; transform: none; }
 button {
 	font: inherit;
 	color: inherit;
@@ -250,6 +251,7 @@ img { pointer-events: none; max-width: 100%; }
 @media (max-aspect-ratio: 1/1) {
 	#game { background-position: 78% top; background-size: auto 64%; }
 	#game[data-screen=title] { background-image: linear-gradient(transparent 36%, #271039 64%, #140b2b), url('../public/cover.webp'); background-size: 100% 100%, auto 64%; }
+	#menu .notice { inset: max(.75em, env(safe-area-inset-top)) auto auto .75em; max-width: calc(100% - 5em); }
 	.title { width: min(75vw, 40dvh); top: auto; bottom: 5%; left: 50%; transform: translateX(-50%); gap: 1.5dvh; }
 	.title .choice { font-size: min(4.7vw, 2.8dvh); width: 90%; padding: .46em; }
 	#menu { font-size: clamp(13px, min(3.85vw, 2.45dvh), 22px); }

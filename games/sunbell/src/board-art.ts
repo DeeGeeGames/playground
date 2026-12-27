@@ -1,4 +1,4 @@
-import { BALL_RADIUS, LAUNCH, guide, type Flight, type FlightEvent, type Point } from './flight';
+import { BALL_RADIUS, LAUNCH, guide, inRing, type Flight, type FlightEvent, type Point } from './flight';
 import type { Kind } from './routes';
 
 type Ctx = CanvasRenderingContext2D;
@@ -725,7 +725,11 @@ export class BoardArt {
 				c.restore();
 				continue;
 			}
-			if (f.canRing && p.kind !== 'bumper' && f.balls.some((b) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2 <= (f.radius + p.r) ** 2)) {
+			if (inRing(f, p)) {
+				if (p.kind === 'bell') {
+					halo(c, p.x, p.y, p.r + 25, '#fff69b');
+					ring(c, p.x, p.y, p.r + 11, '#ffdf48', 4);
+				}
 				ring(c, p.x, p.y, p.r + 4, '#ffeb72', 4.5);
 				ring(c, p.x, p.y, p.r + 4, '#fffdef', 2.5);
 			}

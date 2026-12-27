@@ -356,7 +356,9 @@ const shoot = function (s: Run, input: Input, dt: number, spec: ReturnType<typeo
 		const d = distance(player, e);
 		return d + (input.focus ? 60 * (1 - Math.cos(facing(player, e) - input.yaw)) : 0);
 	};
-	const targets = s.foes.filter(e => e.health > 0).sort((a, b) => score(a) - score(b));
+	// A volley can raise the Monarch's shield before the next mount fires.
+	const vulnerable = function (e: Foe) { return e.health > 0 && !e.shielded; };
+	const targets = s.foes.filter(vulnerable).sort((a, b) => score(a) - score(b));
 	s.aim = targets[0] ?? null;
 	const damage = spec.damage * (rig.frame === 'kite' && s.moving ? 2 : 1);
 	for (const [slot, gun] of rig.guns.entries()) {
@@ -365,7 +367,7 @@ const shoot = function (s: Run, input: Input, dt: number, spec: ReturnType<typeo
 		const id = gun.id;
 		const w = weapons[id];
 		const power = damage * w.power * (1 + (gun.rank - 1) * .55) * (s.random() < rig.parts.crit * .15 ? 3 : 1);
-		const near = targets.filter(e => e.health > 0 && distance(player, e) <= w.range + e.r);
+		const near = targets.filter(e => vulnerable(e) && distance(player, e) <= w.range + e.r);
 		const target = near[0];
 		if (!target) continue;
 		const yaw = facing(player, target);
@@ -399,7 +401,7 @@ const shoot = function (s: Run, input: Input, dt: number, spec: ReturnType<typeo
 			const chained = new Set<Foe>();
 			for (let i = 0; i < 4; i++) {
 				const prev: Foe | undefined = last;
-				const next: Foe | undefined = prev ? targets.find(e => !chained.has(e) && e.health > 0 && distance(e, prev) < 11) : target;
+				const next: Foe | undefined = prev ? targets.find(e => !chained.has(e) && vulnerable(e) && distance(e, prev) < 11) : target;
 				if (!next) break;
 				chained.add(next);
 				beam(next, height(next), last);

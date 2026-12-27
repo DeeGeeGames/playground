@@ -143,3 +143,18 @@ test('the title and nested pause menus hold a restored rival turn until explicit
 	expect(game.s.saved).toBe(true);
 	expect(store.getItem(campaignKey)).toBe(JSON.stringify(game.s.c));
 });
+
+test('a stale turn and manual save cannot replace a battle started in another tab', function () {
+	const initial = JSON.stringify(newCampaign(25));
+	const store = storage(initial);
+	const first = new Game(new Session(() => store));
+	const other = new Game(new Session(() => store));
+	other.command('continue');
+	for (const id of ['continue', 'route', 'deploy', 'send']) first.command(id);
+	const battle = store.getItem(campaignKey);
+	expect(battle).not.toBe(initial);
+	for (const id of ['end', 'pass', 'menu', 'save']) other.command(id);
+	expect(other.s.saved).toBe(false);
+	expect(other.s.changedElsewhere).toBe(true);
+	expect(store.getItem(campaignKey)).toBe(battle);
+});

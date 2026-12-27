@@ -6,7 +6,7 @@ import { launch, step, type Flight } from './flight';
 import { bindInputs, type Action } from './input';
 import { loadArt, painter } from './paint';
 import { createPortrait } from './portraits';
-import { cleared, fit, loadProfile, record, storeProfile } from './profile';
+import { cleared, fit, loadProfile, parse, record, storeProfile } from './profile';
 import { actionBar, endLines, menu, type Command, type Screen, type View } from './ui';
 
 const tick = 1 / 60;
@@ -37,10 +37,11 @@ const mount = async function (root: HTMLElement) {
 	const backdrop = element('backdrop');
 	const message = element('notice');
 	const audio = createAudio();
-	const profile = loadProfile();
+	const loaded = loadProfile();
+	const profile = loaded ?? parse(null);
 	const view: View = {
 		page: 'title', device: matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys',
-		level: 0, beat: 0, profile, flight: undefined, unlocks: [], rush: false, total: 0, writable: true,
+		level: 0, beat: 0, profile, flight: undefined, unlocks: [], rush: false, total: 0, writable: !!loaded,
 	};
 	const events = new AbortController();
 	const { signal } = events;
@@ -61,7 +62,7 @@ const mount = async function (root: HTMLElement) {
 		timeout = window.setTimeout(function () { message.textContent = ''; }, 2700);
 	};
 	const persist = function () {
-		view.writable = storeProfile(profile);
+		view.writable = !!loaded && storeProfile(profile);
 		if (!view.writable) notify('Storage unavailable · Progress lasts for this session');
 	};
 	const levels = function () {

@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import type { Orders, Point } from './rules';
 import type { View } from './view';
 
@@ -25,11 +26,6 @@ const active = function (pad: Gamepad | null): pad is Gamepad {
 	return !!pad && pad.connected && (pad.buttons.some(b => b.pressed) || down(pad, 6) || down(pad, 7) || pad.axes.slice(0, 4).some(a => Math.abs(a) > .32));
 };
 
-const controllers = function (): readonly (Gamepad | null)[] {
-	try { return navigator.getGamepads?.() ?? []; }
-	catch { return []; } // An embedding page can disable Gamepad API access.
-};
-
 export class Helm {
 	device: Device = navigator.maxTouchPoints > 0 ? 'touch' : 'keys';
 	private readonly held = new Set<string>();
@@ -44,6 +40,7 @@ export class Helm {
 	private readonly fingers = new Map<number, string>();
 	private readonly blocked = new Set<string>();
 	private readonly signal = new AbortController();
+	private readonly controllers = createGamepadReader(this.signal.signal);
 	constructor(private readonly command: (c: Command) => void, private readonly switchTo: () => void,
 		private readonly playing: () => boolean, private readonly disconnect: () => void, touch: HTMLElement, gesture: () => void) {
 		const options = { signal: this.signal.signal };
@@ -153,7 +150,7 @@ export class Helm {
 	}
 
 	poll(now: number) {
-		const pads = controllers();
+		const pads = this.controllers();
 		const prior = this.owner === null ? null : pads[this.owner];
 		if (this.owner !== null && !prior?.connected) {
 			this.owner = null;
@@ -238,7 +235,7 @@ export class Helm {
 	rumble(intensity: number, ms: number) {
 		if (this.device !== 'pad' || this.owner === null) return;
 		try {
-			const actuator = controllers()[this.owner]?.vibrationActuator;
+			const actuator = this.controllers()[this.owner]?.vibrationActuator;
 			void actuator?.playEffect?.('dual-rumble', {
 				duration: ms, strongMagnitude: intensity, weakMagnitude: intensity * .65,
 			}).catch(() => {});

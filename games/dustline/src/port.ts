@@ -78,6 +78,13 @@ const board = function (d: Dock): Page {
 	const { run: r } = d;
 	const active = r.job;
 	const postings = jobs(r);
+	const route = function (job: Job) {
+		const days = jumpDays(r, job.target);
+		const duration = job.target === r.port ? 'Local' : days === 1 ? '1 day' : days + ' days';
+		const risk = job.kind !== 'freight' ? 'Threat ' + location(r, job.target).threat :
+			job.tons === 3 ? 'Safe mail' : tollDue(r) ? 'Toll patrol' : 'Clear route';
+		return risk + ' · ' + duration;
+	};
 	const j = active ?? postings[d.index];
 	const desc = !j ? '' : j.kind === 'freight' ?
 		'Deliver ' + j.tons + ' tons of ' + (j.tons === 3 ? 'mail' : 'machine parts') + ' to ' + location(r,j.target).name + '. ' +
@@ -92,7 +99,7 @@ const board = function (d: Dock): Page {
 		items: active ? [
 			{ title: 'Plot contract', run: () => { d.select(active.target); d.tab('Chart'); } },
 			{ title: 'Drop contract', run: () => d.sign(null) },
-		] : postings.map(a => ({ title: summary(contract(r,a), a.kind === 'freight' ? 'Delivery' : 'Threat ' + location(r,a.target).threat, credits(a.pay)), run: () => d.sign(a) })),
+		] : postings.map(a => ({ title: summary(contract(r,a), route(a), credits(a.pay)), run: () => d.sign(a) })),
 	};
 };
 

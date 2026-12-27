@@ -92,6 +92,7 @@ small{display:block;font:600 .88rem/1.25 Barlow,sans-serif;letter-spacing:0;marg
 .hearts .lit{color:#ff395b}
 .shields{margin-top:.25rem;font-size:1.2rem}
 .shields .lit{color:#72e9ff}
+.shields .parry{align-self:center;margin-left:.32em;font-size:.74em;color:#e2e7ff;font-variant-numeric:tabular-nums}
 .objective{position:absolute;left:50%;translate:-50% 0;text-align:center;color:white;line-height:1.7;text-shadow:0 2px 2px #08071d,0 0 6px #08071d}
 .objective h3{letter-spacing:.035em;text-transform:none}
 .boss{width:16rem;margin:.4rem auto .08rem}

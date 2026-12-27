@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../shared/input';
 import type { Camera } from './view';
 
 export type Device = 'pad' | 'keys' | 'touch';
@@ -15,6 +16,7 @@ const padKeys: [number, Action][] = [
 export const controls = function (host: HTMLElement, stick: HTMLElement, cam: Camera, playing: () => boolean,
 	act: (a: Action) => void, device: (mode: Device) => void, unlock: () => void, sensitivity: () => number) {
 	const events = new AbortController();
+	const readGamepads = createGamepadReader(events.signal);
 	const options = {signal: events.signal};
 	const keys = new Set<string>();
 	let boost = false, focus = false, waitForCenter = false, reconnect = false;
@@ -107,7 +109,7 @@ export const controls = function (host: HTMLElement, stick: HTMLElement, cam: Ca
 		if (e.gamepad.index === index) disconnected();
 	}, options);
 	const poll = function (dt: number) {
-		const pads = navigator.getGamepads?.() ?? [];
+		const pads = readGamepads();
 		if (index >= 0 && !pads[index]) disconnected();
 		if (reconnect) {
 			// A different idle pad cannot release a button held across reconnection.

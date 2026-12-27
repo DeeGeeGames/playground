@@ -6,7 +6,7 @@ import { bindings, controls, type Device } from './controls';
 import { createEffects } from './effects';
 import { menus, mobileHud, type Dispatch, type Screen, type View } from './menus';
 import { loadArt } from './paint';
-import { episodeAt, levels, loadSeason, pendingCharm, record, saveSeason, soundtrack } from './season';
+import { episodeAt, levels, loadSeason, pendingCharm, record, soundtrack } from './season';
 import { ending, endingLines, opening, openingLines, sceneLength } from './show';
 import { drawGame } from './stage';
 import { createMotion } from './motion';
@@ -25,12 +25,13 @@ const start = async function (root: HTMLElement) {
 	root.append(soundHint);
 	const lifetime = new AbortController();
 	const { signal } = lifetime;
-	const season = loadSeason();
+	const storage = loadSeason();
+	const { season } = storage;
 	const audio = createAudio();
 	const v: View = {
 		season, screen: 'title', episode: 0, time: 0, combat: createCombat(0, season.difficulty),
 		device: navigator.maxTouchPoints ? 'touch' : 'keys', guide: 'keys', rush: null,
-		saved: true, fromPause: false, track: 0,
+		saveIssue: storage.warning, fromPause: false, track: 0,
 	};
 	let fx = createEffects();
 	let motion = createMotion();
@@ -38,6 +39,7 @@ const start = async function (root: HTMLElement) {
 	let last = performance.now();
 	let accumulator = 0;
 	let finish = 0;
+	let firstVolley = 0, firstReflection = 0, burstTipUntil = 0;
 	let selection = 0;
 	let returnTo: Screen = 'title';
 	let input: ReturnType<typeof controls>;
@@ -50,10 +52,13 @@ const start = async function (root: HTMLElement) {
 			if (i === selection && focus) el.focus({ preventScroll: true });
 		});
 	};
-	const save = function () {
+	const applySettings = function () {
 		audio.levels(season.music, season.sound);
 		root.classList.toggle('reduced', season.reduced);
-		v.saved = saveSeason(season);
+	};
+	const save = function () {
+		applySettings();
+		v.saveIssue = storage.save();
 	};
 	const present = function () {
 		root.dataset['screen'] = v.screen;
@@ -89,6 +94,7 @@ const start = async function (root: HTMLElement) {
 		fx = createEffects();
 		motion = createMotion();
 		finish = 0;
+		firstVolley = firstReflection = burstTipUntil = 0;
 		accumulator = 0;
 		go('flight');
 	};
@@ -226,6 +232,32 @@ const start = async function (root: HTMLElement) {
 		else if ((v.screen === 'opening' ? openingLines : endingLines).some(([cue]) => passed(cue))) present();
 	};
 	const portrait = matchMedia('(max-aspect-ratio: 1/1)');
+	const flightTip = function () {
+		const c = v.combat;
+		if (c.status !== 'playing') return '';
+		const t = c.time;
+		if (portrait.matches && c.boss && c.boss.age < 2.2) return episodeAt(v.episode).warning;
+		const keys = bindings[v.device];
+		if (v.episode === 0 && v.rush === null) {
+			if (t < 4.5) {
+				if (v.device === 'touch') return 'Slide to fly & cast';
+				if (v.device === 'mouse') return 'Drag to fly & cast';
+				return season.cast ? 'Fly level with foes' : 'Fly level with foes · Hold ' + keys[1];
+			}
+			// A player who shoots down the first bees may see no red shots until a later wave.
+			if (!firstVolley && c.bullets.some(b => !b.friendly)) firstVolley = t;
+			if (!firstReflection && c.reflections) firstReflection = t;
+			if (firstReflection && t - firstReflection < 3) return 'Reflected! Three reflections mend a heart';
+			if (!firstReflection && firstVolley && t - firstVolley < 4.5) {
+				return (v.device === 'touch' ? 'Twirl' : keys[2]) + ' · Reflect red shots as they reach you';
+			}
+			if (t > 13 && t < 18 && !c.notes) return 'Catch Pip’s blue notes for the Music Box';
+			if (t > 28 && t < 32 && c.hero.charge < 100 && !c.bursts) return 'Collect stars to charge Burst';
+		}
+		if (c.hero.charge < 100 || c.bursts) return '';
+		if (!burstTipUntil) burstTipUntil = t + 5;
+		return t < burstTipUntil ? 'Burst ready · ' + keys[3] : '';
+	};
 	const flight = function (dt: number) {
 		const c = v.combat;
 		accumulator += dt;
@@ -258,12 +290,7 @@ const start = async function (root: HTMLElement) {
 		root.classList.toggle('tired', c.hero.cooldown > 0.001);
 		const hint = menu.querySelector('.flight-tip');
 		if (hint) {
-			const t = c.time;
-			const text = c.status !== 'playing' ? '' : portrait.matches && c.boss && c.boss.age < 2.2 ? episodeAt(v.episode).warning
-				: c.hero.charge >= 100 && !c.bursts ? 'Burst ready · ' + bindings[v.device][3]
-				: v.episode !== 0 || v.rush !== null ? '' : t < 4.5 ? (v.device === 'touch' ? 'Slide to fly & cast' : 'Fly level with foes and cast!')
-				: t > 8 && t < 13 ? 'Twirl through red shots to reflect them'
-					: t > 13 && t < 18 ? 'Catch Pip’s blue notes for the Music Box' : t > 28 && t < 32 ? 'Collect stars to charge Burst' : '';
+			const text = flightTip();
 			if (hint.textContent !== text) hint.textContent = text;
 		}
 	};
@@ -279,7 +306,7 @@ const start = async function (root: HTMLElement) {
 		last = now;
 		if (!document.hidden) {
 			input.poll();
-			soundHint.hidden = !audio.blocked() || v.device !== 'pad' || v.screen === 'flight';
+			soundHint.hidden = !audio.blocked() || v.device !== 'pad' || v.screen === 'flight' || (v.screen === 'title' && !!v.saveIssue);
 			if (v.screen === 'flight') flight(dt);
 			else if (v.screen === 'opening' || v.screen === 'ending') film(dt);
 		}
@@ -331,7 +358,7 @@ const start = async function (root: HTMLElement) {
 		window.addEventListener('blur', pause, { signal });
 		document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); }, { signal });
 		window.addEventListener('resize', resize, { signal });
-		save();
+		applySettings();
 		resize();
 		go('title');
 		raf = requestAnimationFrame(frame);

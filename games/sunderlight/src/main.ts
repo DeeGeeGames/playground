@@ -10,7 +10,7 @@ import { openProfile } from './save';
 import { createScene, type Shot } from './scene';
 
 type Page = 'title' | 'story' | 'battle' | 'pause' | 'options' | 'guide' | 'victory' | 'defeat' | 'fall' |
-	'archive' | 'gifts' | 'choice' | 'ending' | 'credits' | 'reset';
+	'archive' | 'gifts' | 'choice' | 'ending' | 'credits' | 'reset' | 'recover';
 interface Row {
 	label: string;
 	act: () => void;
@@ -33,14 +33,16 @@ const start = async function (app: HTMLElement) {
 	const status = element('status');
 	const controller = new AbortController();
 	const { signal } = controller;
-	const { data: p, save } = openProfile();
+	const storage = openProfile();
+	const { profile, save } = storage;
+	const p = profile.data;
 	const scene = createScene(screen, canvas('sparks'));
 	const audio = createAudio();
 	let page: Page = 'title', parent: Page = 'title';
 	let d = duel(p.stage, 'story', p.path, p.difficulty);
 	let selected = 0, ending = 0, total = 0, clock = 0, accumulator = 0, fall = 0;
 	let items: Row[] = [];
-	let lost = false, notice = '';
+	let lost = false, notice = storage.notice;
 	render(touchPanel, element('touch'));
 	const input = controls(app, { active: () => page === 'battle', command, unlock: audio.unlock }, signal);
 	const persist = function () { notice = save(); };
@@ -184,6 +186,8 @@ const start = async function (app: HTMLElement) {
 		];
 		if (p.unlocked) rows.push({ label: 'Challenges', act: () => open('archive') });
 		rows.push({ label: 'How to play', act: () => open('guide') }, { label: 'Options', act: () => open('options') });
+		if (profile.damaged) rows.push({ label: 'Restore saving', act: () => open('recover') });
+		rows.push({ label: 'Credits', act() { ending = -1; open('credits'); } });
 		return rows;
 	};
 	function drawMenu() {
@@ -280,6 +284,15 @@ const start = async function (app: HTMLElement) {
 				heading = 'Challenges';
 				info = html`<p>Win rematches without gifts. Meet each guardian’s extra goal to unlock a memory. ${p.endings.some(Boolean) ? 'In Ascent, recover 25 life between duels.' : 'Finish the journey to unlock Ascent.'}</p>`;
 				items = archive();
+				break;
+			case 'recover':
+				heading = 'Restore saving?';
+				info = html`<p>Replace the damaged save with this session’s progress and records? Unreadable progress will be lost.</p>`;
+				items = [{ label: 'Keep original', act: title }, { label: 'Replace save', act() {
+					profile.damaged = false;
+					persist();
+					title();
+				} }];
 				break;
 			case 'reset':
 				heading = 'Begin again?';
@@ -387,7 +400,8 @@ const start = async function (app: HTMLElement) {
 		const info = lost ? 'Graphics interrupted. Waiting for recovery…' : notice ||
 			(input.device === 'pad' && audio.locked() ? 'Click or press a key to enable browser audio' : '');
 		if (status.textContent !== info) status.textContent = info;
-		const background = page === 'ending' || page === 'credits' ? 'ending' + ending : shot === 'title' ? 'dawn' : '';
+		const epilogue = page === 'ending' || (page === 'credits' && ending >= 0);
+		const background = epilogue ? 'ending' + ending : shot === 'title' ? 'dawn' : '';
 		if (shown !== background) {
 			shown = background;
 			element('art').style.backgroundImage = shown ? 'url(./' + shown + '.webp)' : 'none';

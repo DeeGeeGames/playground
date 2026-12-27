@@ -82,6 +82,7 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 				button('Skirmish', 'fight', function () { g.isStory = false; g.show('skirmish'); }),
 				button('Fleet archive', 'fleet', go('hangar')),
 				controls, settings,
+				button('Playground', 'exit', function () { window.location.href = '../../'; }),
 			];
 			case 'squadron': {
 				const used = tonnage(g.draft), max = tonnage(g.budget);
@@ -147,7 +148,11 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 					range('Music', 'music'), range('Effects', 'sound'), range('Look speed', 'sensitivity'),
 					cycle('Pitch', prefs.invert ? 'Inverted' : 'Standard', () => { prefs.invert = !prefs.invert; g.save(); }),
 					...(document.fullscreenEnabled ? [button(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', 'fleet', () => { void fullscreen(g); })] : []),
-					button('Credits', 'info', function () { creditsRow = g.row; g.show('credits'); }), ret,
+					button('Credits', 'info', function () { creditsRow = g.row; g.show('credits'); }),
+					...(!g.saved && g.loaded ? [button('Retry save', 'start', function () {
+						g.save();
+						g.notice = g.saved ? 'Flight log saved.' : 'Save failed. Keep this tab open.';
+					})] : []), ret,
 				];
 			}
 			case 'credits': return [ret];
@@ -215,7 +220,9 @@ export const createMenu = function (g: Game, audio: ReturnType<typeof createAudi
 				${audio.blocked && (title || g.page === 'briefing' || g.page === 'pause' || g.page === 'skirmish')
 					? html`<button class="audio-prompt" @click=${audio.unlock}>Browser muted · Click or tap here for sound</button>` : nothing}
 				${g.notice ? html`<p class="warning">${g.notice}</p>` : nothing}
-				${!g.saved ? html`<p class="warning">Storage unavailable. Progress is temporary.</p>` : nothing}
+				${!g.saved ? html`<p class="warning">${g.loaded
+					? 'Progress is temporary. Retry saving in Settings.'
+					: 'Could not read the flight log. Progress is temporary. Existing saves are untouched.'}</p>` : nothing}
 				<nav>${rows.map((row, i) => html`
 					${g.page === 'controls' && i === 1 ? html`<div class="guide">${guide(g.help)}</div>` : nothing}
 					<button class="option ${i === g.row ? 'selected' : ''} ${row.value ? 'adjust' : ''}"

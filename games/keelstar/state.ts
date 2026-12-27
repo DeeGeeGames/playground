@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../shared/save-slot';
 import { newCampaign, routeError, type Campaign, type Difficulty, type Planet, type Size } from './campaign';
 import { act, stats, type Action, type Battle, type Hex, type Kind, type Shot, type Theater, type Unit } from './combat';
 import { parseCampaign } from './save';
@@ -53,6 +54,8 @@ type StorageAccess = () => Pick<Storage, 'getItem' | 'setItem'>;
 type Slot = 'empty' | 'failed' | 'campaign' | 'temporary';
 
 export class Session {
+	private readonly checkpoint: ReturnType<typeof createSaveSlot>;
+	get changedElsewhere() { return this.checkpoint.changed; }
 	// Only used for the title artwork until a save loads or the player chooses Start.
 	c: Campaign = newCampaign(25);
 	slot: Slot = 'empty';
@@ -144,7 +147,7 @@ export class Session {
 	// Never turn a read error into permission to write a new campaign.
 	readSlot() {
 		try {
-			const raw = this.storage().getItem(file);
+			const raw = this.checkpoint.read();
 			if (raw === null) {
 				this.slot = 'empty';
 				return;
@@ -166,12 +169,7 @@ export class Session {
 	save() {
 		this.dirty = true;
 		if (this.slot !== 'campaign') return;
-		try {
-			this.storage().setItem(file, JSON.stringify(this.c));
-			this.saved = true;
-		} catch {
-			this.saved = false;
-		}
+		this.saved = this.checkpoint.write(JSON.stringify(this.c));
 	}
 	savePreferences() {
 		try {
@@ -181,6 +179,7 @@ export class Session {
 		}
 	}
 	constructor(private readonly storage: StorageAccess = () => localStorage) {
+		this.checkpoint = createSaveSlot(file, storage);
 		this.readSlot();
 		try {
 			const values: unknown = JSON.parse(this.storage().getItem(file + '.prefs') ?? 'null');

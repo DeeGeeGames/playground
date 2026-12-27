@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../shared/input';
 import { actions, type Action, type Controls, type Point } from './contract';
 export type Device = 'pad' | 'keys' | 'touch';
 export type Button = Action | 'flask' | 'pause' | 'ok' | 'back' | 'left' | 'up' | 'right' | 'down' | 'full';
@@ -19,10 +20,11 @@ export const prompts = {
 } as const;
 export class Input {
 	device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
-	private sources = new Map<string, Button>();
+	private sources = new Map<string, Button | null>();
 	private stick = { x: 0, y: 0, id: -1 };
 	private pressed = new Set<Action>();
 	private directions = new Map<Action, Point>();
+	private readonly readGamepads: ReturnType<typeof createGamepadReader>;
 	private pad: Gamepad | undefined;
 	private axis = { x: 0, y: 0 };
 	private repeat = 0;
@@ -31,6 +33,7 @@ export class Input {
 	private readonly wake: () => void;
 
 	constructor(signal: AbortSignal, playing: () => boolean, handle: (key: Button) => boolean, wake: () => void, pause: () => void) {
+		this.readGamepads = createGamepadReader(signal);
 		this.handle = handle;
 		this.playing = playing;
 		this.wake = wake;
@@ -113,10 +116,7 @@ export class Input {
 
 	poll(dt: number) {
 		if (document.hidden || !document.hasFocus()) return;
-		let pads: readonly (Gamepad | null)[] = [];
-		try {
-			pads = navigator.getGamepads?.() ?? [];
-		} catch { /* The host may disable gamepad access in an iframe. */ }
+		const pads = this.readGamepads();
 		let active = this.pad && pads[this.pad.index];
 		for (const pad of pads) {
 			if (pad && (pad.buttons.some(b => b.pressed) || pad.axes.some(a => Math.abs(a) > .55))) {
@@ -178,6 +178,11 @@ export class Input {
 	}
 
 	reset() {
+		// A held confirm (X / J) must not start a cut in the next room.
+		// Keep the source occupied until release, just like a consumed press.
+		for (const [source, button] of this.sources) {
+			if (actions.some(action => action === button)) this.sources.set(source, null);
+		}
 		this.pressed.clear();
 		this.directions.clear();
 		this.center();

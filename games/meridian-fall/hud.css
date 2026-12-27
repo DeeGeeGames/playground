@@ -184,6 +184,12 @@
 .wing-order .bar {flex:1;background:#bc77716b;height:.36em;margin-bottom:0}
 .touch .readout .minor {display:block;letter-spacing:-.02em;font-size:.88em}
 .hud .radio {pointer-events:none}
+.hud:not(.touch):is(.escort,.defend) .radio {top:max(13%,calc(3vh + 7.3em))}
+@media(max-width:540px) and (orientation:portrait) {
+	.hud:not(.touch):is(.escort,.defend) .radio {top:17%}
+}
 .radio.warning::first-letter,.contact-log div::first-letter {text-transform:uppercase}
 .contact.edge {pointer-events:none}
 .contact.edge.enemy:not(.locked) {pointer-events:auto}
+
+.hud button.guard-now {box-shadow:inset 0 0 0 1px var(--gold);background:#593116ee}

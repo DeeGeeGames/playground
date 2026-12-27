@@ -1,4 +1,5 @@
 import { chapters, type Gift } from './chronicle';
+import { createSaveSlot } from '../../../shared/save-slot';
 
 const key = 'deegee.sunderlight.v1';
 const defaults = function () {
@@ -22,12 +23,12 @@ const seconds = function (data: unknown) {
 		return typeof t === 'number' && t > 0 && Number.isFinite(t) ? t : 0;
 	});
 };
-export const parse = function (snapshot: string | null) {
+const restore = function (snapshot: string | null) {
 	const p = defaults();
-	if (!snapshot) return p;
+	if (snapshot === null) return { data: p, damaged: false };
 	let data: unknown;
-	try { data = JSON.parse(snapshot); } catch { return p; }
-	if (!valid(data)) return p;
+	try { data = JSON.parse(snapshot); } catch { return { data: p, damaged: true }; }
+	if (!valid(data)) return { data: p, damaged: true };
 	for (const k of ['music', 'sfx', 'difficulty'] as const) {
 		const v = data[k];
 		if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= (k === 'difficulty' ? 2 : 10)) p[k] = v;
@@ -49,20 +50,24 @@ export const parse = function (snapshot: string | null) {
 	p.reward = data['reward'] === true && !p.cleared && p.started;
 	const unlocked = data['unlocked'];
 	p.unlocked = typeof unlocked === 'number' && Number.isInteger(unlocked) && unlocked >= 0 && unlocked <= chapters.length ? unlocked : 0;
-	return p;
+	const damaged = !Array.isArray(data['path']) || data['path'].length !== p.stage;
+	return { data: p, damaged };
 };
+export const parse = function (snapshot: string | null) { return restore(snapshot).data; };
+
 export const openProfile = function () {
+	const storage = createSaveSlot(key);
+	const unavailable = 'Storage unavailable. Progress lasts for this session.';
+	const damagedNotice = 'Damaged save kept. Restore saving from the title screen.';
 	let snapshot: string | null = null;
-	try { snapshot = localStorage.getItem(key); } catch { /* Use a session profile. */ }
-	const data = parse(snapshot);
+	let notice = '';
+	try { snapshot = storage.read(); } catch { notice = unavailable; }
+	const profile = restore(snapshot);
+	if (profile.damaged) notice = damagedNotice;
 	const save = function () {
-		try {
-			if (localStorage.getItem(key) !== snapshot) return 'Another tab has newer progress. Reload to sync.';
-			const value = JSON.stringify(data);
-			localStorage.setItem(key, value);
-			snapshot = value;
-			return '';
-		} catch { return 'Storage unavailable. Progress lasts for this session.'; }
+		if (profile.damaged) return damagedNotice;
+		if (storage.write(JSON.stringify(profile.data))) return '';
+		return storage.changed ? 'Another tab has newer progress. Reload to sync.' : unavailable;
 	};
-	return { data, save };
+	return { profile, save, notice };
 };

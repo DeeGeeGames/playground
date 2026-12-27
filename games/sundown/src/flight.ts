@@ -64,8 +64,9 @@ const steer = function (w: World, dt: number, control: Helm, cue: Sound) {
 		climb = clamp((level - p.lift * 0.94) / 80, -1, 1);
 		w.throttle = clamp((r - finish) / 255, 0.21, 1) * clamp(Math.cos(delta) * 1.3, 0, 1);
 		w.boost = r > finish + 770 && Math.abs(delta) < 0.26;
-		// Build a vertical corridor across all overlapping rocks. Commit to one
-		// side of the field until the entire hull is clear, even while braking.
+		// Keep a clear flight path between high and low rocks. The outer
+		// bounds alone would treat the open gap between them as solid.
+		let obstructed = false;
 		let above = -Infinity,
 			below = Infinity,
 			nearest = Infinity;
@@ -78,9 +79,10 @@ const steer = function (w: World, dt: number, control: Helm, cue: Sound) {
 				continue;
 			above = Math.max(above, rock.y + safe);
 			below = Math.min(below, rock.y - safe);
+			if (rock.y + safe > Math.min(nav.y, p.y - 40) && rock.y - safe < Math.max(nav.y, p.y + 40)) obstructed = true;
 			if (p.y < rock.y + safe && p.y > rock.y - safe) nearest = Math.min(nearest, along);
 		}
-		if (above > Math.min(nav.y, p.y - 40) && below < Math.max(nav.y, p.y + 40)) {
+		if (obstructed) {
 			const height = above - p.y < p.y - below ? above : below;
 			climb = clamp((height - p.y - p.lift * 0.8) / 42, -1, 1);
 			if (nearest < 1220) w.boost = false;

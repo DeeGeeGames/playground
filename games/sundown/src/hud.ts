@@ -1,8 +1,8 @@
 import { bands } from './sectors';
 import { html, svg } from 'lit-html';
-import { objective } from './story';
+import { lead, objective } from './story';
 import { systemNames } from './systems';
-import { braceRemaining, braceCooldown, canBoard, enemy, enemies, fault, incoming, rate, wind } from './combat';
+import { boardingStatus, braceRemaining, braceCooldown, canBoard, enemy, enemies, fault, incoming, rate, wind } from './combat';
 import { caption, grades, person, range } from './dock';
 import { dollars, hail, heading, near } from './frontier';
 import type { Command, Device } from './input';
@@ -99,6 +99,17 @@ const lesson = function (w: World, d: Device) {
 		return name + ' · ' + (d === 'pad' ? pad : d === 'touch' ? touch : keys);
 	};
 	if (a === 255) return '';
+	if (w.pilot) {
+		if (w.quiet < 5) return '';
+		if (w.time > 12) return w.time < 20 && w.nav === 5 && lead(w) === 5
+			? 'June · We have time to stop for salvage on the way to Red Bluff.'
+			: '';
+		return binding(
+			'Auto helm · RS looks around · LS takes over',
+			'Auto helm · Drag to look · WASD takes over',
+			'Auto helm · Drag space to look · Steer to take over',
+		);
+	}
 	if (w.quiet < 5 && !(a & 16))
 		return binding('Y track · X guns · Hold RT', 'T track · C guns · Hold F', 'Track · Tap gun to switch · Hold Fire');
 	if (w.time > 100 || w.captain.jobs || w.captain.kills || w.quiet < 5) return '';
@@ -168,6 +179,7 @@ export const helmHud = function (
 	const faceId = s ? face(p, s) : 0;
 	const side = s ? face(s, p) : 0;
 	const teach = lesson(w, d);
+	const boarding = s && boardingStatus(w, s);
 	const local = localSite(w);
 	const aim = p.systems.aim;
 	const offer = !localSite(w) && hail(w);
@@ -177,8 +189,8 @@ export const helmHud = function (
 			? 'Braced · ' + braceRemaining(w).toFixed(1) + 's'
 			: w.until > w.time
 				? w.notice
-				: s && s.hp <= s.max * (s.systems.hp[0] ? 0.38 : 0.7) && !canBoard(w, s)
-					? 'Close under 470 m to board'
+				: boarding === 'distant' || boarding === 'blocked'
+					? boarding === 'blocked' ? 'Clear the path to board' : 'Close under 470 m to board'
 					: offer
 						? offer.ship.name + ' → ' + offer.dest.name + ' · ' + offer.job.tons + 't mail'
 						: w.order.time
@@ -189,7 +201,7 @@ export const helmHud = function (
 								: w.order.yaw > 0
 									? 'Turning right'
 									: 'Turning left'
-							: !w.pilot && !local
+							: !local
 								? teach
 								: '');
 	return html`<div class="hud">

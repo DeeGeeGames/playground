@@ -22,7 +22,8 @@ const initialise = function(root: HTMLElement) {
 	const life = new AbortController();
 	const { signal } = life;
 	const audio = createAudio();
-	const s = session(load());
+	const storage = load();
+	const s = session(storage.profile, 'story', storage);
 	const p = s.profile;
 	let page: Page = 'home';
 	let history: Page[] = [];
@@ -60,7 +61,8 @@ const initialise = function(root: HTMLElement) {
 	};
 	const refresh = function() {
 		warning.hidden = s.saved || page === 'match';
-		warning.textContent = s.saved ? '' : 'Storage unavailable. Progress will last for this visit only.';
+		warning.textContent = s.saved ? '' : storage.slot.changed ? 'Save changed in another tab. Reload to sync.'
+			: storage.readable ? 'Save failed. Progress lasts for this visit only.' : 'Save unreadable. Playing without saving.';
 		render(menu({
 			page, data: s, device: input.device(), fight: battle?.fight, paused, go, back, play, refresh, next, start, resume: continueGame,
 			retry: start, pick, mutate,
@@ -251,7 +253,13 @@ const initialise = function(root: HTMLElement) {
 		const all = [...menus.querySelectorAll('button')];
 		const current = all.find(btn => btn === document.activeElement) ?? all[0];
 		if (!current) return;
-		if (route === 'confirm') return current.click();
+		if (route === 'confirm') {
+			if ((page === 'pick' || page === 'rival') && current.matches('.tiles button')) {
+				if (!current.classList.contains('chosen')) current.click();
+				return focus(menus.querySelector<HTMLElement>('.select .bar .primary') ?? undefined);
+			}
+			return current.click();
+		}
 		const rect = current.getBoundingClientRect();
 		const vertical = route === 'up' || route === 'down';
 		const sign = route === 'up' || route === 'left' ? -1 : 1;

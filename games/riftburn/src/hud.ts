@@ -31,15 +31,20 @@ export const status = function (s: Run, device: Device) {
 	};
 	if (p.fall || p.down) return 'POWER BREAK';
 	if (!p.powered) return key('charge') + '   HOLD TO REIGNITE';
+	if (!p.burn && p.energy < 21 && b && b.tell && bossBeam(b)) return 'LOW POWER   /   EVADE THE BEAM';
 	if (s.clash && p.life <= cost(s) && !p.burn) return 'HOLD OR DODGE';
-	if (s.clash) return p.burn ? 'OVERBURN   /   HOLD THE BEAM' : key('burn') + '   BURN TO PUSH BACK';
+	if (s.clash && p.burn) return 'OVERBURN   /   HOLD THE BEAM';
+	if (s.clash) return (device === 'touch' ? '' : key('burn') + '   ') + 'BURN ' + cost(s) + ' LIFE TO PUSH BACK';
 	if (b && b.tell && bossBeam(b)) return key('beam') + '   MEET THE BEAM';
-	if (p.energy < 21 && !p.charge) return key('charge') + '   LOW POWER';
+	if (p.energy < 21 && !p.charge)
+		return p.lock ? 'RELEASE ' + key('charge') + ' THEN HOLD AGAIN' : 'LOW POWER   /   HOLD ' + key('charge');
 	if (p.charge) return 'CHARGING   /   RELEASE TO BURST';
 	if (p.burn) return 'OVERBURN   ' + p.burn.toFixed(1);
 	if (s.time < 2.2) return '0' + (s.stage + 1) + '   /   ' + district(s).name.toUpperCase();
 	if (s.stage === 0 && s.time < 7) return 'HOLD ' + key('melee') + ' TO COMBO   /   ' + key('beam') + ' TO FIRE';
-	if (s.stage === 0 && s.time < 12) return 'HOLD ' + key('charge') + ' TO RESTORE POWER';
+	if (s.stage === 0 && s.time < 12 && p.energy < 75 && !p.lock) return 'HOLD ' + key('charge') + ' TO RESTORE POWER';
+	if (s.stage === 0 && s.time < 12)
+		return p.flight ? key('melee') + '   AERIAL COMBOS REFILL POWER' : key('fly') + '   TAKE FLIGHT   /   COMBOS REFILL POWER';
 	return '';
 };
 export const clock = function (s: Run) {

@@ -342,6 +342,17 @@ p { margin-top: .28em; color: #f7fbff; text-wrap: pretty; }
 	:root { --left: max(env(safe-area-inset-left), 5vw); --button: 35px; --size: 14px; --label: 17px; --small: 12px; }
 	#menu { padding-block: 3vh; }
 	#menu .panel { width: min(73vw, 590px); }
+	[data-screen=paused] #menu .panel {
+		width: min(90vw, 720px);
+		display: grid;
+		grid-template-columns: 44% 50%;
+		grid-template-rows: 1fr auto auto 1fr;
+		column-gap: 6%;
+	}
+	[data-screen=paused] .eyebrow { align-self: end; }
+	[data-screen=paused] .challenge { text-wrap: balance; }
+	[data-screen=paused] nav { grid-column: 2; grid-row: 1 / span 4; width: 100%; }
+	[data-screen=paused] .spec { flex-wrap: wrap; gap: .4em; }
 	.cinema .action { flex-basis: 48%; gap: .35em; padding-inline: .65em 1em; }
 	.title { padding-bottom: 5vh; }
 	.title nav { width: min(39vw, 265px); gap: 0; }

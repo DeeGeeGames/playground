@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../shared/input';
 import { MathUtils } from 'three';
 import type { Game } from './state';
 
@@ -25,10 +26,6 @@ const accept = 1 << 0, back = 1 << 1, view = 1 << 8, start = 1 << 9;
 const axis = function (v = 0) {
 	return Math.sign(v) * MathUtils.clamp((Math.abs(v) - .18) / .82, 0, 1);
 };
-const getPads = function () {
-	try { return navigator.getGamepads?.() ?? []; }
-	catch { return []; } // Gamepad API can be disabled in an embedding page.
-};
 const pressed = function (pad: Gamepad, i: number) {
 	const button = pad.buttons[i];
 	return button?.pressed || ((i === 6 || i === 7) && (button?.value ?? 0) > .22);
@@ -55,6 +52,7 @@ interface Contact {
 export const bind = function (
 	game: Game, root: HTMLElement, signal: AbortSignal, action: (command: string) => void, unlock: () => void,
 ) {
+	const getPads = createGamepadReader(signal);
 	const keys = new Map<string, string>();
 	const pointers = new Map<number, string>();
 	const taps = new Set<string>();
@@ -67,7 +65,7 @@ export const bind = function (
 	let muteHelm = false, muteCamera = false, activePad = false;
 	let direction = '', repeat = 0;
 	let reconnect = false;
-	let inactive = false;
+	let inactive = !document.hasFocus();
 	const clearStick = function () {
 		stick?.element.style.removeProperty('--x');
 		stick?.element.style.removeProperty('--y');

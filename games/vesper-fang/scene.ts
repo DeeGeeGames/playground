@@ -103,6 +103,26 @@ const coaching = function(c: Pen, b: Fight, r: Run, device: Device, profile: Pro
 	return choices.length > 0;
 };
 
+const lesson = function(b: Fight, r: Run, device: Device) {
+	if (b.result !== 'active' || r.trial || r.mode === 'dojo' || r.room === 4) return '';
+	const p = prompts[device];
+	if (b.riposte > 0) return p.light + '   Riposte now';
+	if (r.stage !== 0) return '';
+	if (r.room === 0) {
+		if (!b.kills) {
+			const parry = device === 'touch' ? p.parry : p.parry + ' to parry';
+			return 'Hold ' + p.light + ' for a combo   ·   ' + parry + ' as ! turns white';
+		}
+		if (b.kills === 1) return 'Defeat all foes to advance   ·   Bells grant focus';
+		if (b.kills >= 3) return p.jump + ' twice to climb   ·   ' + p.parry + ' to reflect arrows';
+		const move = device === 'keys' ? 'A / D' : 'Left stick';
+		return move + ' to move   ·   ' + p.dash + ' to dodge through foes';
+	}
+	if (r.room === 1 && !b.skyfalls) return 'Skyfall    ↑ + ' + p.heavy + '  ›  ' + p.jump + '  ›  ' + p.light + '  ›  ' + p.heavy;
+	if (r.room === 2) return 'Ring all three bells for +8 life';
+	return '';
+};
+
 const hud = function(c: Pen, b: Fight, r: Run, device: Device, icons: HTMLImageElement, profile: Profile, dojo: Dojo) {
 	const h = b.hero;
 	const p = prompts[device];
@@ -146,7 +166,8 @@ const hud = function(c: Pen, b: Fight, r: Run, device: Device, icons: HTMLImageE
 			c.restore();
 		}
 	}
-	text(c, boss ? Math.ceil(100 * boss.hp / boss.maxHp) + '%  LIFE' : r.mode === 'dojo' ? 'BEST  ' + b.best : b.enemies.length + '  REMAIN', 1164, 57, 28, gold, 'right');
+	const remaining = b.enemies.length + (b.enemies.length === 1 ? '  FOE LEFT' : '  FOES LEFT');
+	text(c, boss ? Math.ceil(100 * boss.hp / boss.maxHp) + '%  LIFE' : r.mode === 'dojo' ? 'BEST  ' + b.best : remaining, 1164, 57, 28, gold, 'right');
 	if (b.combo > 1) {
 		const grade = b.combo >= 30 ? 'S+' : b.combo >= 20 ? 'S' : b.combo >= 12 ? 'A' : b.combo >= 7 ? 'B' : 'C';
 		const tone = b.combo >= 12 ? gold : ice;
@@ -159,12 +180,6 @@ const hud = function(c: Pen, b: Fight, r: Run, device: Device, icons: HTMLImageE
 		const y = device === 'touch' ? 645 : 656;
 		text(c, area.boss.toUpperCase(), 640, y, 31);
 		meter(c, 409, y + 13, 462, 13, boss.hp / boss.maxHp, red);
-	} else if (!showing && b.result === 'active' && !r.trial && device !== 'touch') {
-		const hints = r.stage === 0 && r.room === 0 && r.mode !== 'dojo';
-		const help = hints ? p.light + '  Cut      ' + p.heavy + '  Lift      ' + p.jump + '  Jump      ' + p.dash + '  Dash      ' + p.parry + '  Parry      ' + p.burst + '  Burst'
-			: r.stage === 0 && r.room === 1 ? 'Lift   ›   Jump   ›   Air cuts   ›   Heavy to slam'
-			: r.stage === 0 && r.room === 2 ? 'Ring all three bells for +8 life' : '';
-		if (help) text(c, help, 640, 672, 25);
 	}
 	if (b.time < 1.6 && b.result === 'active' && r.mode !== 'dojo') {
 		c.save();
@@ -172,9 +187,11 @@ const hud = function(c: Pen, b: Fight, r: Run, device: Device, icons: HTMLImageE
 		text(c, (r.trial?.name ?? (boss ? area.boss : chamber(r)) ?? '').toUpperCase(), 640, 178, 47, ivory);
 		c.restore();
 	}
+	return showing ? '' : lesson(b, r, device);
 };
 
 export class Scene {
+	constructor(private readonly hint: HTMLElement) {}
 	fx = new Effects();
 	bells?: Bells;
 	dojo = new Dojo();
@@ -192,14 +209,18 @@ export class Scene {
 		field(c, b, time, this.bells);
 		this.fx.draw(c, b.camera, profile.numbers);
 		c.restore();
-		hud(c, b, r, device, this.icons, profile, this.dojo);
+		const message = hud(c, b, r, device, this.icons, profile, this.dojo);
+		if (this.hint.textContent !== message) this.hint.textContent = message;
 		if (r.trial) {
 			const task = r.trial;
 			const score = progress(b, task, this.bells?.count ?? 0);
 			const count = task.goal === 'clear' || task.goal === 'survive' ? '' : '   ' + score + '/' + task.target;
 			text(c, task.objective + count + '   ·   ' + Math.max(0, Math.ceil(task.limit - b.time)) + 's', 640, 121, 25, gold);
 		}
-		if (this.bells?.total) text(c, this.bells.count + ' / ' + this.bells.total + '  BELLS', 1164, 87, 22, ivory, 'right');
+		if (this.bells?.total) {
+			const name = r.trial?.goal === 'bells' ? 'BELLS' : 'BONUS BELLS';
+			text(c, this.bells.count + ' / ' + this.bells.total + '  ' + name, 1164, 87, 22, ivory, 'right');
+		}
 		if (b.focus >= 25) {
 			text(c, '↓ + ' + prompts[device].heavy + '   ' + specialNames[r.art].toUpperCase(), 1164, 120, 22, ice, 'right');
 		}

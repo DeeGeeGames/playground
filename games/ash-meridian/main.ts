@@ -27,6 +27,7 @@ const start = async function (root: HTMLElement) {
 	let tactical: ReturnType<typeof command> | undefined;
 	let contracted = false;
 	let exercise: Battle | undefined;
+	let returnToCompany = false;
 	let device = navigator.maxTouchPoints ? 'touch' : 'mouse';
 	let fullscreenError = '';
 	const dialogs: Dialog[] = [];
@@ -61,13 +62,18 @@ const start = async function (root: HTMLElement) {
 	};
 	const home = function () { exercise = undefined; show('title'); };
 	const train = function () {
+		returnToCompany = screen === 'career';
 		exercise = drill();
 		deploy(exercise, false);
+	};
+	const finishDrill = function () {
+		exercise = undefined;
+		show(returnToCompany ? 'career' : 'title');
 	};
 	const help = function () {
 		let chapter = 0;
 		open({ title: 'Field guide', wide: true, view() {
-			return html`${screen === 'title' && !chapter ? html`<button class="primary training" data-default @click=${train}>Play training drill · Take the beacon</button>` : ''}
+			return html`${(screen === 'title' || screen === 'career') && !chapter ? html`<button class="primary training" data-default @click=${train}>Play training drill · Take the beacon</button>` : ''}
 				${guide(chapter, i => { chapter = i; refresh(); })}`;
 		}});
 	};
@@ -115,7 +121,7 @@ const start = async function (root: HTMLElement) {
 		show(b.result ? 'report' : 'battle');
 	};
 	const settle = function (b: Battle, retreat: boolean) {
-		if (exercise) return home();
+		if (exercise) return finishDrill();
 		if (contracted && profile.value) {
 			const career = finishContract(profile.value.career, {
 				rounds: b.round, won: b.result === 'win', units: outcomes(b), retreat,
@@ -136,15 +142,17 @@ const start = async function (root: HTMLElement) {
 	const pause = function () {
 		const b = battle();
 		open({title:'Paused', view() {
+			const saveError = (screen === 'career' || contracted) ? profile.error : skirmish.error;
 			return html`<div class="action-list">
 				<button data-default class="primary" @click=${close}>Resume</button>
 				<button @click=${help}>Field guide</button><button @click=${options}>Options</button>
+				${exercise && returnToCompany ? html`<button @click=${finishDrill}>Return to company</button>` : ''}
 				<button @click=${home}>Return to title</button>
 				${!exercise && b && !b.result && screen === 'battle' ? html`<button class="destructive"
 					@click=${() => confirm('Withdraw?', contracted ?
 						'Concede the contract and the field. Current damage and injuries will carry over.' :
 						'End this skirmish and remove its save.', 'Withdraw', () => settle(b, true))}>Withdraw</button>` : ''}
-			</div><p>${exercise ? 'Training leaves both save slots untouched.' : 'Orders save automatically on this device.'}</p>`;
+			</div><p>${exercise ? 'Training leaves both save slots untouched.' : saveError || 'Orders save automatically on this device.'}</p>`;
 		}});
 	};
 	const setup = instant(refresh, config => {
@@ -202,7 +210,7 @@ const start = async function (root: HTMLElement) {
 				const profileData = profile.value;
 				if (!profileData) return title();
 				return careerView(profileData.career, {
-					menu: home, help, options,
+					menu: home, help, options, train,
 					update(c) {
 						const last = profileData.career;
 						const changed = c.panel !== last.panel || c.status !== last.status || !!c.report !== !!last.report || c.dispatch !== last.dispatch;
@@ -239,6 +247,7 @@ const start = async function (root: HTMLElement) {
 		if (dialogs.length) close();
 		else if (screen === 'battle' && document.activeElement instanceof HTMLCanvasElement) focusControl(root, '.orders button');
 		else if (screen === 'battle') pause();
+		else if (screen === 'report' && exercise) finishDrill();
 		else if (screen !== 'title') home();
 	};
 	const poll = input(root, {

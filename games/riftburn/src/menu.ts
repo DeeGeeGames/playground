@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../../shared/save-slot';
 import { html, render, type TemplateResult } from 'lit-html';
 import { label, type Action, type Device } from './input';
 import { cost, district, upgrades, type Run, type Skill } from './model';
@@ -26,7 +27,8 @@ export interface Profile {
 export const record = function (p: Profile, hard: boolean) {
 	return hard ? p.bestHard : p.best;
 };
-export const readProfile = function (): Profile {
+export const openProfile = function () {
+	const slot = createSaveSlot('riftburn.profile');
 	const p = {
 		music: 70,
 		effects: 80,
@@ -36,9 +38,17 @@ export const readProfile = function (): Profile {
 		bestHard: 0,
 		clears: 0,
 	};
+	const session = { profile: p, available: true, save: () => slot.write(JSON.stringify(p)) };
+	const protect = function () {
+		slot.protect();
+		session.available = false;
+		return session;
+	};
 	try {
-		const value: unknown = JSON.parse(localStorage.getItem('riftburn.profile') ?? 'null');
-		if (!value || typeof value !== 'object') return p;
+		const raw = slot.read();
+		if (raw === null) return session;
+		const value: unknown = JSON.parse(raw);
+		if (!value || typeof value !== 'object' || Array.isArray(value)) return protect();
 		for (const key of ['music', 'effects', 'best', 'bestHard', 'clears'] as const) {
 			const n: unknown = Reflect.get(value, key);
 			if (
@@ -48,22 +58,17 @@ export const readProfile = function (): Profile {
 				(n <= 100 || (key !== 'music' && key !== 'effects'))
 			)
 				p[key] = n;
+			else if (n !== undefined) protect();
 		}
 		for (const key of ['hard', 'reduced'] as const) {
 			const b: unknown = Reflect.get(value, key);
 			if (typeof b === 'boolean') p[key] = b;
+			else if (b !== undefined) protect();
 		}
 	} catch {
-		/* Scores are optional in private browsing. */
+		return protect();
 	}
-	return p;
-};
-export const save = function (p: Profile) {
-	try {
-		localStorage.setItem('riftburn.profile', JSON.stringify(p));
-	} catch {
-		/* Session only. */
-	}
+	return session;
 };
 
 export interface View {

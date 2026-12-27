@@ -1,6 +1,6 @@
 import { html, render } from 'lit-html';
 import { digits, missionAt, points, names, type Line } from './campaign';
-import { multiplier, wingAt, type Flight, type Effect, type Point, type Shot } from './flight';
+import { multiplier, salvoSize, wingAt, type Flight, type Effect, type Point, type Shot } from './flight';
 import { craft } from './waves';
 import { drawSky } from './sky';
 import { createPortrait } from './portraits';
@@ -423,7 +423,7 @@ const instruments = function (f: Flight, { notice, line, kit, speaker }: Panel) 
 			<div class="meters">
 				<div>Armor &nbsp; ${f.armor} / ${f.maxArmor}</div>
 				<meter min="0" max="1" value=${f.armor / f.maxArmor}></meter>
-				<div>${f.exhausted ? 'Release' : 'Field'}</div>
+				<div>${f.exhausted ? 'Release' : 'Field'} · ${f.caught} caught</div>
 				<meter class="energy" min="0" max="1" value=${f.cell}></meter>
 			</div>
 			<div class="stats">
@@ -465,7 +465,8 @@ const hud = function (c: Brush, f: Flight, art: Art, { notice, line, kit, speake
 		bar(c, 381, 32, 198, 6, '#fff', f.time / f.duration);
 	}
 	caption(c, points(f.score), 890, 30, 27, '#fff', 'right');
-	if (f.chain >= 5) caption(c, f.chain + ' CHAIN   ×' + multiplier(f), 890, 50, 17, '#ffe477', 'right');
+	const streak = f.chain >= 5 ? '   /   ' + f.chain + ' CHAIN ×' + multiplier(f) : '';
+	caption(c, f.caught + ' CAUGHT' + streak, 890, 50, 17, '#ffe477', 'right');
 	if (!f.rush) for (let i = 0; i < 3; i++) {
 		const x = 708 + i * 22;
 		circle(c, x, 24, 9, '#0c2347');
@@ -574,7 +575,9 @@ export const painter = function (canvas: HTMLCanvasElement, consolePanel: HTMLEl
 		kit.advance(dt);
 		speaker.cue(line);
 		if (line) speaker.advance(dt);
-		const panel = { line, notice: milestone ?? salvo, kit: kit.face, speaker: speaker.face };
+		const ready = salvoSize(f);
+		const notice = ready ? 'RELEASE · ' + ready + (ready === 1 ? ' MISSILE' : ' MISSILES') : milestone ?? salvo;
+		const panel = { line, notice, kit: kit.face, speaker: speaker.face };
 		if (tall.matches) render(instruments(f, panel), consolePanel);
 		else if (f.state === 'flying') hud(c, f, art, panel);
 		if (f.immunity > 1.3 && !elapsed) {

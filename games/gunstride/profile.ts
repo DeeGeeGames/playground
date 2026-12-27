@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../shared/save-slot';
 import type { Run } from './combat';
 import type { Frame } from './types';
 
@@ -6,31 +7,36 @@ const blank = function () {
 	return {music: 7, fx: 8, sensitivity: 5, runs: 0, best: 0, wins: 0, veteran: 0,
 		medals: {lancer: 0, bastion: 0, kite: 0, pup: 0}};
 };
-type Profile = ReturnType<typeof blank>;
-export const load = function () {
+export type Profile = ReturnType<typeof blank>;
+export const openProfile = function () {
+	const slot = createSaveSlot(key);
 	const profile = blank();
+	const session = { profile, available: true, save: () => slot.write(JSON.stringify(profile)) };
+	const protect = function () {
+		slot.protect();
+		session.available = false;
+		return session;
+	};
 	const valid = function (n: unknown, fallback = 0, max = 1e7) {
-		return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max ? n : fallback;
+		if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max) return n;
+		if (n !== undefined) protect();
+		return fallback;
 	};
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-		if (saved && typeof saved === 'object') {
-			for (const field of ['music', 'fx', 'sensitivity', 'runs', 'best', 'wins', 'veteran'] as const) {
-				profile[field] = valid(Reflect.get(saved, field), profile[field], ['music', 'fx', 'sensitivity'].includes(field) ? 10 : 1e7);
-			}
-			if ('medals' in saved && saved.medals && typeof saved.medals === 'object') {
-				const frames: Frame[] = ['lancer', 'bastion', 'kite'];
-				for (const f of frames) profile.medals[f] = valid(Reflect.get(saved.medals, f));
-			}
+		const raw = slot.read();
+		if (raw === null) return session;
+		const saved: unknown = JSON.parse(raw);
+		if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return protect();
+		for (const field of ['music', 'fx', 'sensitivity', 'runs', 'best', 'wins', 'veteran'] as const) {
+			profile[field] = valid(Reflect.get(saved, field), profile[field], ['music', 'fx', 'sensitivity'].includes(field) ? 10 : 1e7);
 		}
-	} catch { /* Private browsing can disallow persistent storage. */ }
-	return profile;
-};
-export const save = function (profile: Profile) {
-	try {
-		localStorage.setItem(key, JSON.stringify(profile));
-		return true;
-	} catch { return false; }
+		if ('medals' in saved) {
+			if (!saved.medals || typeof saved.medals !== 'object' || Array.isArray(saved.medals)) return protect();
+			const frames: Frame[] = ['lancer', 'bastion', 'kite', 'pup'];
+			for (const f of frames) profile.medals[f] = valid(Reflect.get(saved.medals, f));
+		}
+	} catch { return protect(); }
+	return session;
 };
 export const score = function (s: Run) {
 	const points = s.wave === 3 ? s.bank : s.kills * 10 + s.level * 100;
@@ -45,5 +51,4 @@ export const record = function (s: Run, profile: Profile) {
 		profile.wins++;
 		if (s.hard) profile.veteran++;
 	}
-	return save(profile);
 };

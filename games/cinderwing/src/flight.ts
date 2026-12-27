@@ -64,6 +64,7 @@ export interface Flight extends Checkpoint {
 	best: number;
 	chainTimer: number;
 	state: 'flying' | 'clear' | 'down';
+	lastHit?: 'collision' | 'plasma' | 'beam';
 	effects: Effect[];
 	sounds: Cue[];
 }
@@ -283,8 +284,9 @@ const moveEnemy = function (f: Flight, e: Enemy, dt: number) {
 	}
 };
 
-const hurt = function (f: Flight) {
+const hurt = function (f: Flight, cause: NonNullable<Flight['lastHit']>) {
 	if (f.immunity > 0 || f.state !== 'flying') return;
+	f.lastHit = cause;
 	f.hits++;
 	f.armor--;
 	f.immunity = 1.65;
@@ -373,7 +375,7 @@ const moveShot = function (f: Flight, shot: Shot, dt: number) {
 		return false;
 	}
 	if (d > 15) return true;
-	hurt(f);
+	hurt(f, 'plasma');
 	return false;
 };
 
@@ -403,6 +405,10 @@ const guns = function (f: Flight, dt: number) {
 	f.gun = fan ? 0.125 : 0.095;
 };
 
+export const salvoSize = function (f: Flight) {
+	return f.stored * (f.loadout.kit === 2 ? 2 : 1);
+};
+
 const field = function (f: Flight, held: boolean, dt: number) {
 	f.reload -= dt;
 	if (!held) f.exhausted = false;
@@ -416,9 +422,9 @@ const field = function (f: Flight, held: boolean, dt: number) {
 		f.shield = false;
 		f.reload = 0.34;
 		if (f.stored) {
-			const count = f.stored * (f.loadout.kit === 2 ? 2 : 1);
+			const count = salvoSize(f);
 			f.sounds.push('salvo');
-			f.effects.push({ ...f.pilot, kind: 'release', label: count + (count === 1 ? ' MISSILE' : ' MISSILES') });
+			f.effects.push({ ...f.pilot, kind: 'release', label: count + (count === 1 ? ' MISSILE FIRED' : ' MISSILES FIRED') });
 			for (let i = 0; i < count; i++) {
 				const a = count === 1 ? 0 : (i / (count - 1) - 0.5) * 2.65;
 				f.shots.push({ ...f.pilot, vx: 530 * Math.cos(a), vy: 530 * Math.sin(a), damage: 11, kind: 'missile', age: 0 });
@@ -469,7 +475,7 @@ export const step = function (f: Flight, control: Control, dt: number) {
 	advancePilot(f, control, dt);
 	for (const e of f.enemies) {
 		moveEnemy(f, e, dt);
-		if (Math.abs(e.x - f.pilot.x) < e.width * 0.37 + 6 && Math.abs(e.y - f.pilot.y) < e.width * 0.17 + 8) hurt(f);
+		if (Math.abs(e.x - f.pilot.x) < e.width * 0.37 + 6 && Math.abs(e.y - f.pilot.y) < e.width * 0.17 + 8) hurt(f, 'collision');
 	}
 	if (f.state !== 'flying') return;
 	f.beams = f.beams.filter(function (b) {
@@ -477,7 +483,7 @@ export const step = function (f: Flight, control: Control, dt: number) {
 		if (b.source) b.x = b.source.x - 34;
 		if (b.delay > 0 && b.delay <= dt) f.sounds.push('laser');
 		b.delay -= dt;
-		if (b.delay <= 0 && (b.vertical ? Math.abs(f.pilot.x - b.x) < 23 : f.pilot.x <= b.x && Math.abs(f.pilot.y - b.y) < 21)) hurt(f);
+		if (b.delay <= 0 && (b.vertical ? Math.abs(f.pilot.x - b.x) < 23 : f.pilot.x <= b.x && Math.abs(f.pilot.y - b.y) < 21)) hurt(f, 'beam');
 		return b.delay > -0.42;
 	});
 	// A destroyed mine can add a volley while these shots are being resolved.

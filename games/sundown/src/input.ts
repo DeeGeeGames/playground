@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import { clamp } from './model';
 
 export type Device = 'pad' | 'keys' | 'touch';
@@ -99,6 +100,7 @@ export const bind = function (
 	const pointers = new Map<number, Command>();
 	let drag: { id: number; x: number; y: number } | undefined;
 	let stick: { id: number; x: number; y: number; u: number; v: number } | undefined;
+	const readGamepads = createGamepadReader(signal);
 	let owner = -1,
 		reconnecting = false,
 		revision = 0;
@@ -124,7 +126,7 @@ export const bind = function (
 		nav = '';
 		revision++;
 		// Only the controls held through a transition need to return to neutral.
-		if (owner >= 0) latch(navigator.getGamepads?.()[owner]);
+		if (owner >= 0) latch(readGamepads()[owner]);
 	};
 	const blur = function () {
 		clear();
@@ -208,7 +210,7 @@ export const bind = function (
 	for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
 		window.addEventListener(name, release, { signal });
 	const poll = function (dt: number, now: number): Axes {
-		const pads = navigator.getGamepads?.() ?? [];
+		const pads = readGamepads();
 		if (owner >= 0 && !pads[owner]) {
 			owner = -1;
 			reconnecting = true;

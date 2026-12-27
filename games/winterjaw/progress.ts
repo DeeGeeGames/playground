@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../shared/save-slot';
 import { details, echoes, firstWolf, modes, options, packs, traits, type Identity } from './lore';
 import { crossings, echoWindow, forestWon, milestones, reached, type Trail } from './song';
 import { breadth, caches, edge, home, neck, rim, throat, type Point } from './world';
@@ -100,11 +101,15 @@ export const parseJourney = function(data: unknown): Journey | undefined {
 };
 export const load = function() {
 	const config = { ...settings };
+	const slot = createSaveSlot(key);
+	const empty = { slot, settings: config, journey: undefined, unreadable: false, unavailable: false };
+	let entry: string | null;
+	try { entry = slot.read(); }
+	catch { return { ...empty, unavailable: true }; }
+	if (entry === null) return empty;
 	try {
-		const entry = localStorage.getItem(key);
-		if (entry === null) return { settings: config, journey: undefined, unreadable: false };
 		const raw: unknown = JSON.parse(entry);
-		if (record(raw)) {
+		if (record(raw) && (record(raw['settings']) || raw['journey'] != null)) {
 			const prefs = raw['settings'];
 			if (record(prefs)) {
 				for (const k of ['music', 'effects', 'sensitivity'] as const) {
@@ -117,16 +122,8 @@ export const load = function() {
 				}
 			}
 			const journey = parseJourney(raw['journey']);
-			return { settings: config, journey, unreadable: raw['journey'] != null && !journey };
+			return { ...empty, journey, unreadable: raw['journey'] != null && !journey };
 		}
-	} catch { /* Leave inaccessible or damaged data intact until a new journey begins. */ }
-	return { settings: config, journey: undefined, unreadable: true };
-};
-export const save = function(settings: Settings, journey: Journey | undefined): boolean {
-	try {
-		localStorage.setItem(key, JSON.stringify({ settings, journey }));
-		return true;
-	} catch {
-		return false;
-	}
+	} catch { /* Only an explicitly confirmed new wolf may replace a damaged entry. */ }
+	return { ...empty, unreadable: true };
 };

@@ -100,7 +100,7 @@ const mount: StartGame = async function(root) {
 	}, { signal });
 	window.addEventListener('blur', function() { game.pause(); sync(); }, { signal });
 	document.addEventListener('visibilitychange', function() {
-		if (document.hidden) { game.pause(); input.clear(); }
+		if (document.hidden) game.pause();
 		game.audio.pause(document.hidden || game.paused);
 		last = performance.now();
 	}, { signal });
@@ -109,7 +109,7 @@ const mount: StartGame = async function(root) {
 	}, { signal });
 	const loop = function(now: number) {
 		const action = input.poll(now);
-		if (action && !document.hidden) game.navigate(action);
+		if (action) game.navigate(action);
 		sync();
 		carry += Math.max(0, Math.min(100, now - last));
 		last = now;

@@ -9,6 +9,7 @@ export interface CareerApi {
 	menu(): void;
 	help(): void;
 	options(): void;
+	train(): void;
 }
 
 export const commands = function (career: Career, api: CareerApi) {

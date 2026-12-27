@@ -1,3 +1,4 @@
+import { createSaveSlot } from '../../../shared/save-slot';
 import { type Fight } from './fight';
 import { genes, roster } from './roster';
 import { random } from './rival';
@@ -80,14 +81,19 @@ export const parse = function(raw: unknown) {
 export type Profile = ReturnType<typeof parse>;
 const key = 'experiments:monster-mashup:v1';
 export const load = function() {
-	try { return parse(JSON.parse(localStorage.getItem(key) ?? 'null')); }
-	catch { return parse(null); }
-};
-export const save = function(profile: Profile) {
+	const slot = createSaveSlot(key);
+	let profile = parse(null);
+	let readable = true;
 	try {
-		localStorage.setItem(key, JSON.stringify(profile));
-		return true;
-	} catch { return false; }
+		const raw = slot.read();
+		if (raw !== null) {
+			const data = record(JSON.parse(raw));
+			profile = parse(data);
+			readable = Array.isArray(data['wins']) && (data['run'] == null || profile.run !== null);
+		}
+	} catch { readable = false; }
+	if (!readable) slot.protect();
+	return { profile, slot, readable };
 };
 
 export const dayNumber = function() { return Math.floor(Date.now() / 86400000); };

@@ -548,6 +548,19 @@ strong {
 	height: 65px;
 	text-shadow: 1px 1px 4px black;
 }
+#lesson {
+	position: absolute;
+	bottom: 32px;
+	left: 50%;
+	translate: -50%;
+	width: 660px;
+	text-align: center;
+	text-wrap: balance;
+	color: var(--gold);
+	font: 28px/1.1 Fang, sans-serif;
+	text-shadow: 0 2px 4px #05040a;
+	pointer-events: none;
+}
 #pad button {
 	position: absolute;
 	width: 104px;
@@ -614,9 +627,14 @@ strong {
 	width: 720px;
 	height: 1280px;
 }
-.portrait > canvas {
+#game.portrait > canvas {
 	width: 720px;
 	top: 200px;
+}
+.portrait #lesson {
+	top: 641px;
+	bottom: auto;
+	font-size: 34px;
 }
 .portrait .title-area {
 	left: 0;

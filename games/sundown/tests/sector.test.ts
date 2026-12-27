@@ -1,11 +1,23 @@
 import { expect, test } from 'bun:test';
 import { brace, fire, shunt } from '../src/combat';
-import { boot, simulate } from '../src/flight';
-import { buildWorld, flagship } from '../src/frontier';
+import { boot, course, simulate } from '../src/flight';
+import { buildWorld, flagship, near } from '../src/frontier';
 import { distance, relative } from '../src/model';
 
 const silent = function () {};
 const dt = 1 / 60;
+
+test('the first plotted flight stays in the open gap between high and low rocks and reaches Red Bluff intact', function () {
+	const w = buildWorld(20);
+	const destination = w.sites[5];
+	if (!destination) throw new Error('Red Bluff missing');
+	course(w, destination.id);
+	const helm = { yaw: 0, thrust: 0, lift: 0, fire: false };
+	for (let i = 0; i < 60 * 60 && w.pilot; i++) simulate(w, helm, dt, silent);
+	expect(w.pilot).toBe(false);
+	expect(near(w, destination)).toBe(true);
+	expect(w.player.hp).toBe(w.player.max);
+});
 
 test('tactical orders commit without advancing the patrol, salvo or shield clock until resume', async function () {
 	const w = buildWorld();

@@ -12,6 +12,7 @@ export class Bench {
 	turn = 0;
 	offset = { x: 0, y: 0 };
 	history: Layout[] = [];
+	lastTrip: { plan: Layout; damage: ReadonlyMap<Parcel, string> } | undefined;
 	message = '';
 	plan: Layout;
 	press: boolean;
@@ -25,6 +26,10 @@ export class Bench {
 
 	get selected() {
 		return this.plan.cargo.find(p => cells(p).some(c => same(this.cursor, c)));
+	}
+
+	get damage() {
+		return this.lastTrip?.plan === this.plan ? this.lastTrip.damage : undefined;
 	}
 
 	get support() {
@@ -56,6 +61,12 @@ export class Bench {
 	hint(rotate: string) {
 		if (this.message) return this.message;
 		if (this.tool === 'Move' && this.selected?.wrap && !goods[this.selected.kind].limit && !this.held) return 'Strapped to the floor · Use Strip to release';
+		if (this.tool === 'Move' && this.damage?.size) {
+			const p = this.held ?? this.selected;
+			const reason = p && this.damage.get(p);
+			if (reason) return reason + (this.held ? ' · Place in a clear spot' : ' · Pick up to move');
+			if (!this.held) return 'Red marks show damage from the last trip. Pick one up to see why.';
+		}
 		if (this.held) return `Place ${goods[this.held.kind].name.toLowerCase()} in a clear spot · ${rotate} to turn`;
 		switch (this.tool) {
 			case 'Move': {

@@ -8,7 +8,7 @@ import {
 import { objective, turnNumber, type Device } from './panel';
 import { icon, insignia } from './symbols';
 
-export type Menu = 'orders' | 'help' | 'history' | 'result' | 'commit' | 'operations' | 'restart' | 'settings';
+export type Menu = 'title' | 'orders' | 'help' | 'history' | 'result' | 'commit' | 'operations' | 'restart' | 'settings';
 
 const consequences = function (hit: Report, final: boolean) {
 	const stopped = hit.power <= hit.defense;
@@ -55,7 +55,9 @@ const manual = function (game: Game, device: Device) {
 		<h3>Controls</h3>
 		<p>${device === 'pad' ? 'D-pad or left stick selects · LB/RB cycle targets · A fortifies or confirms · X moves reserve · B undoes · Y ends turn · triggers zoom · L3 fits map · R3 help · View log · Start menu · Up/down select · Left/right scroll text' :
 			device === 'touch' ? 'Tap a country or attack to select it. Drag to pan and pinch to zoom. Tap the curved arrow to undo an order.' :
-			'Arrows or WASD select · Q/E cycle targets · F fortifies · M moves reserve · U undoes · Space ends turn · Enter confirms · Drag to pan · Scroll or +/− to zoom · 0 fits map · H help · L log · Esc menu · Left/right scroll text'}</p>`;
+			'Arrows or WASD select · Q/E cycle targets · F fortifies · M moves reserve · U undoes · Space ends turn · Enter confirms · Drag to pan · Scroll or +/− to zoom · 0 fits map · H help · L log · Esc menu · Left/right scroll text'}</p>
+		<h3>Credits</h3>
+		<p>Continental Defense by DeeGee Games. Map data and relief by Natural Earth. Barlow type by Jeremy Tribby.</p>`;
 };
 
 const stars = function (count: number) {
@@ -141,14 +143,42 @@ interface Options {
 	blocked: boolean;
 	pending: Mission | undefined;
 	local: boolean;
+	inProgress: boolean;
 }
+
+const storageWarning = html`<p class="risk">Progress is temporary. Your last save is untouched.</p>`;
 
 const contents = function (menu: Menu, game: Game, options: Options) {
 	const { device, sound, fullscreen, records, pending, local } = options;
+	if (menu === 'title') {
+		const { mission, turn, result } = game;
+		const [first, second] = mission.opening;
+		const resume = options.inProgress;
+		return html`<div class="dialog-copy">
+			<img class="cover" src="./cover.webp">
+			<h2>Continental Defense</h2>
+			<div class="operation-name">${mission.name} · Turn ${turn} / ${duration}</div>
+			${!local ? storageWarning : ''}
+			${result !== 'playing' ? html`<p>${outcome(game)} · ${result === 'won' ? 'Victory' : 'Defeat'}</p>`
+				: html`<p>Hold at least ${minimumHeld} countries for ${duration} turns, including ${mission.protect.map(id => names[id]).join(' and ')}.</p>
+					${resume ? html`<p>${held(game)} countries held · ${game.supplies} ${game.supplies === 1 ? 'supply' : 'supplies'} left</p>
+						<p>${game.reserve ? 'Reserve in ' + names[game.reserve] : 'Reserve lost'} · ${game.attacks.length} incoming attacks</p>`
+						: html`<p>Aliens are attacking ${names[first.to]} and ${names[second.to]}. Match their strength to stop them.</p>
+							<p class="secure">Send the reserve from ${names[mission.reserve]} to add ${reservePower} defense on one front. Fortify the other with supplies.</p>`}`}
+		</div>
+		<div class="menu-actions">
+			<button class="end" data-action="start">${result !== 'playing' ? 'View result' : resume ? 'Continue mission' : 'Begin defense'}</button>
+			<button data-action="new">Choose operation</button>
+			<button data-action="help">How to play</button>
+			<button data-action="settings">Sound &amp; display</button>
+			<a href="../../">Back to Playground</a>
+		</div>`;
+	}
 	if (menu === 'commit') return commitment(game);
 	if (menu === 'operations') return operations(records);
 	if (menu === 'settings') return html`<div class="dialog-copy">
 		<h2>Sound &amp; display</h2>
+		${!local ? storageWarning : ''}
 		${options.blocked ? html`<p>Tap or press a key to enable browser audio.</p>` : ''}
 	</div><div class="menu-actions">
 		<button data-action="mix">${icon(sound === 'muted' ? 'muted' : 'sound', 18)}
@@ -171,7 +201,7 @@ const contents = function (menu: Menu, game: Game, options: Options) {
 			${menu === 'help' ? manual(game, device) : menu === 'history' ? history(game) : end ? debrief(game, records)
 				: html`<img class="cover" src="./cover.webp"><h2>${game.mission.name}</h2><p>Turn ${game.turn} of ${duration} · ${objective(game)}</p>
 					<p>${missions.filter(m => records[m.reserve]).length} of ${missions.length} operations won</p>`}
-			${!local ? html`<p class="risk">Storage unavailable. Progress lasts until you leave.</p>` : ''}
+			${!local ? storageWarning : ''}
 		</div>
 		<div class="menu-actions">
 			${end ? '' : html`<button class="end" data-action="close">${menu === 'orders' ? 'Resume' : 'Back'}</button>`}
@@ -181,7 +211,7 @@ const contents = function (menu: Menu, game: Game, options: Options) {
 				<button data-action="new">New mission</button>
 				<button data-action="history">Battle log</button>
 				<button data-action="settings">Sound &amp; display</button>
-				<a href="../../">Back to Playground</a>` : ''}
+				<button data-action="title">Title screen</button>` : ''}
 		</div>`;
 };
 

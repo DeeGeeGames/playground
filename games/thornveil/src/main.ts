@@ -1,6 +1,7 @@
 import { html, render } from 'lit-html';
 import { keyed } from 'lit-html/directives/keyed.js';
 import { mountGame } from '../../../shared/lifecycle';
+import { createSaveSlot } from '../../../shared/save-slot';
 import { createAudio } from './audio';
 import { listen, type Command, type Device } from './input';
 import { at, begin, chapter, empty, key, outcome, perGrove, readBook, score, type Journey } from './journey';
@@ -9,7 +10,7 @@ import { companions, groves } from './tales';
 import { Weave } from './weave';
 
 type Page = 'title' | 'rangers' | 'companions' | 'story' | 'journal' | 'practice' | 'memory' | 'gallery' | 'epilogue';
-type Overlay = 'settings' | 'help' | 'pause' | 'restart' | 'credits' | 'slot' | 'note' | 'trail';
+type Overlay = 'settings' | 'help' | 'pause' | 'restart' | 'credits' | 'slot' | 'note' | 'trail' | 'recover';
 const roman = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 const endings = ['Kindred spirits', 'First blush', 'True love'];
 const heroes = [
@@ -38,15 +39,27 @@ class Thornveil {
 	leaf = 0;
 	ending = 0;
 	board?: Weave;
-	storageFailed = false;
+	readonly storage = createSaveSlot(key);
+	damaged = false;
+	storageWarning = '';
 	flash = '';
 
 	constructor(root: HTMLElement) {
 		this.root = root;
+		let raw: string | null = null;
 		let stored: unknown;
-		try { stored = JSON.parse(localStorage.getItem(key) ?? 'null'); }
-		catch { this.storageFailed = true; }
+		try { raw = this.storage.read(); }
+		catch { this.storageWarning = 'Local saves unavailable'; }
+		if (raw !== null) {
+			try { stored = JSON.parse(raw); }
+			catch { this.damaged = true; }
+		}
 		this.book = readBook(stored);
+		if (stored && typeof stored === 'object' && 'journeys' in stored && Array.isArray(stored.journeys)) {
+			const journeys: readonly unknown[] = stored.journeys;
+			this.damaged = journeys.some((entry, i) => entry !== null && !this.book.journeys[i]);
+		} else if (raw !== null) this.damaged = true;
+		if (this.damaged) this.storageWarning = 'Damaged save kept. Open Settings to restore saving.';
 		this.route = this.book.last;
 		this.volumes();
 		this.paint(true);
@@ -81,10 +94,9 @@ class Thornveil {
 	get weaving() { return this.page === 'practice' || (this.page === 'story' && (this.run.stage === 'puzzle' || this.run.stage === 'cleared')); }
 
 	save() {
-		try {
-			localStorage.setItem(key, JSON.stringify(this.book));
-			this.storageFailed = false;
-		} catch { this.storageFailed = true; }
+		if (this.damaged) return;
+		this.storageWarning = this.storage.write(JSON.stringify(this.book)) ? '' : this.storage.changed
+			? 'Another tab changed this journey. Reload to sync.' : 'Local saves unavailable';
 	}
 
 	volumes() {
@@ -181,7 +193,8 @@ class Thornveil {
 			if (board.count > before && !board.solved) this.spray(board.cursor);
 			return;
 		}
-		if (this.overlay === 'trail' && (cmd === 'up' || cmd === 'down')) {
+		if ((this.overlay === 'trail' || this.overlay === 'help' || this.overlay === 'credits' || this.overlay === 'note')
+			&& (cmd === 'up' || cmd === 'down')) {
 			this.root.querySelector('.veil')?.scrollBy(0, cmd === 'up' ? -100 : 100);
 			return;
 		}
@@ -297,6 +310,7 @@ class Thornveil {
 		const ranger = this.page === 'rangers';
 		return html`<div class="select">
 			${title(ranger ? 'Choose your ranger' : 'Choose your companion', ranger ? 'A tale of Thornveil' : `A journey with ${at(heroes, this.hero).name}`)}
+			<p>${ranger ? 'Each ranger meets two different companions.' : 'Each pair has its own story and three endings.'}</p>
 			<div class="cast">${[0, 1].map(n => {
 				const index = ranger ? n : this.hero * 2 + n;
 				const person = ranger ? at(heroes, n) : at(companions, index);
@@ -442,7 +456,8 @@ class Thornveil {
 						</div>
 						<p>${board.count === board.board.pairs.length
 							? `${board.vacant} empty ${board.vacant > 1 ? 'tiles' : 'tile'} left. Redraw a path to fill the gaps.`
-							: html`${guide}. <span>Cover every open tile without crossing.${board.board.thorns.length ? ' Avoid thorns.' : ''}</span>`}</p>`}
+							: html`${guide}. <span>Cover every open tile without crossing.${board.board.thorns.length ? ' Avoid thorns.' : ''}</span>`}</p>
+						<small class="bloom">${assisted ? 'Silver · Hint used' : 'Gold without hints'}</small>`}
 				</div>
 				<div class="tools">
 					${solved ? action(practice ? 'Journal' : lead, () => {
@@ -529,6 +544,7 @@ class Thornveil {
 
 	options() {
 		return html`<h1>Settings</h1>${flourish}
+			${this.damaged ? html`<button class="link" @click=${() => this.open('recover')}>Restore saving…</button>` : null}
 			${(['music', 'effects'] as const).map(channel => html`<div class="row">
 				${round('back', `Lower ${channel}`, () => this.adjust(channel, -1))}
 				<button class="volume" data-volume=${channel} @click=${() => this.adjust(channel, this.book[channel] === 10 ? -10 : 1)}>
@@ -567,8 +583,16 @@ class Thornveil {
 				<p>Join each pair of matching flowers. Travel up, down, left or right. Cover every open tile exactly once. Thorns block the way.</p>
 				<p>Drag from a bloom or tap one tile at a time. Retrace to shorten a path, or start again at either flower.</p>
 				<p>Use arrows or the left stick to move. Enter or A picks up and releases a thread. Esc or Start opens the menu.</p>
-				<p>A hint weaves one path for you. Earn gold on every path in a grove for a note from your companion. On dates, your answers shape the ending.</p>
+				<p>A hint weaves one thread for a silver bloom. Solve without hints for gold. Replay paths in the Journal to earn four gold blooms in a grove and a note from your companion. On dates, your answers shape the ending.</p>
 				${action('Back', () => this.back())}`;
+			case 'recover': return html`<h1>Restore saving?</h1>${flourish}
+				<p>Replace the damaged book with the journeys and endings available in this session? Unreadable progress will be lost.</p>
+				${action('Keep original', () => this.back())}
+				<button class="link" @click=${() => {
+					this.damaged = false;
+					this.save();
+					this.back();
+				}}>Replace damaged book</button>`;
 			case 'slot': return html`${title(this.partner.name, `Journey with ${this.partner.hero}`)}${flourish}
 				<p>${at(groves, this.grove).name}</p>
 				${action(this.run.stage === 'ending' ? 'Epilogue' : 'Continue', () => this.travel(this.run))}
@@ -586,7 +610,7 @@ class Thornveil {
 				<button class="link" @click=${() => this.open('settings')}>Settings</button>
 				<button class="link" @click=${() => this.show(this.page === 'practice' ? 'journal' : 'title')}>
 					${this.page === 'practice' ? 'Journal' : 'Return to title'}</button>
-				<em>${this.storageFailed ? 'Local saves unavailable' : 'Progress saved on this device'}</em>`;
+				<em>${this.storageWarning || 'Progress saved on this device'}</em>`;
 		}
 	}
 
@@ -626,7 +650,7 @@ class Thornveil {
 			<div class="motes">${sparks}</div>
 			${keyed(view, html`<section class="stage" ?inert=${!!overlay}>${this.screen()}</section>`)}
 			${overlay ? keyed(overlay, html`<div class="veil"><section class="dialog">${this.panel(overlay)}</section></div>`) : null}
-			${this.storageFailed || this.flash ? html`<div class="warning">${this.flash || 'Local saves unavailable'}</div>` : null}
+			${this.storageWarning || this.flash ? html`<div class="warning">${this.flash || this.storageWarning}</div>` : null}
 		`, this.root);
 		if (focus && (!weaving || this.board?.solved || overlay)) {
 			this.preferred(this.buttons())?.focus({ preventScroll: true });

@@ -61,8 +61,12 @@ export const parse = function (data: unknown): Profile {
 };
 
 export const loadProfile = function () {
-	try { return parse(JSON.parse(localStorage.getItem(key) ?? 'null')); }
-	catch { return parse(null); }
+	try {
+		const raw = localStorage.getItem(key);
+		if (raw === null) return parse(null);
+		const data: unknown = JSON.parse(raw);
+		return Array.isArray(readField(data, 'book')) ? parse(data) : undefined;
+	} catch { return undefined; }
 };
 const keepBest = function (r: RecordBook, result: RecordBook) {
 	if (!result.grade) return;
@@ -76,6 +80,7 @@ export const storeProfile = function (profile: Profile) {
 	try {
 		// Another tab may have cleared flights since this session started.
 		const latest = loadProfile();
+		if (!latest) return false;
 		profile.bestRush = Math.max(latest.bestRush, profile.bestRush);
 		profile.book.forEach(function (entry, i) {
 			const other = latest.book[i];

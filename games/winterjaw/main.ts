@@ -4,7 +4,7 @@ import { createHud } from './hud';
 import { controls } from './input';
 import { firstWolf } from './lore';
 import { createMenus } from './menus';
-import { fresh, load, save } from './progress';
+import { fresh, load } from './progress';
 import { createScene } from './scene';
 import { createSound, type Theme } from './sound';
 import { clamp, region } from './world';
@@ -27,7 +27,7 @@ void mountGame('winter', async function(root) {
 	const state = load(), settings = state.settings;
 	if (!state.journey && matchMedia('(prefers-reduced-motion: reduce)').matches) settings.shake = false;
 	let game = new Game(fresh());
-	let playing = false, active = false, failed = false;
+	let playing = false, active = false, failed = state.unavailable;
 	let sinceSave = 0;
 	let instant = 0, lastTheme: Theme | undefined;
 	const volume = function() { sound.volume(settings.music / 10, settings.effects / 10); };
@@ -37,7 +37,7 @@ void mountGame('winter', async function(root) {
 		if (state.unreadable && !active) return;
 		if (active && game.trial && state.journey) state.journey.best = game.s.best;
 		else if (active && game.s.health > 0) state.journey = structuredClone(game.s);
-		failed = !save(settings, state.journey);
+		failed = !state.slot.write(JSON.stringify({ settings, journey: state.journey }));
 		sinceSave = 0;
 	};
 	const start = function(next: Game) {
@@ -168,7 +168,8 @@ void mountGame('winter', async function(root) {
 			const identity = page === 'create' || page === 'name' ? menus.draft() : active ? game.s.wolf : state.journey?.wolf ?? firstWolf;
 			scene.draw(game, title, page === 'create' || page === 'name', identity, settings, instant, dt, menus.page() === 'ending' || menus.page() === 'trial', menus.vision());
 			if (playing) hud.render(game, settings, input.device(), dt);
-			const hint = state.unreadable ? 'Cannot read local save · Only Begin journey will replace it' :
+			const hint = state.slot.changed ? 'Save changed in another tab · Reload to sync' :
+				state.unreadable ? 'Cannot read local save · Only Begin journey will replace it' :
 				failed ? 'Storage unavailable · This journey lasts until the tab closes' :
 				sound.blocked() ? 'Tap or press a key to enable browser audio' : '';
 			if (warning.textContent !== hint) warning.textContent = hint;

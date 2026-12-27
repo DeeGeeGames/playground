@@ -163,6 +163,11 @@ const onLine = function ({ ball, ship }: Battle, target: Circle, width: number) 
 	return t > 0 && t < 1 && Math.hypot(target.x - ship.x - t * x, target.y - ship.y - t * y) < target.radius + width;
 };
 
+// Use the same line test for a captain's release cue and the actual strike.
+export const inStrikeLine = function (b: Battle, foe: Foe) {
+	return onLine(b, foe, .8);
+};
+
 const strike = function (b: Battle, foe: Foe) {
 	const { ball } = b;
 	if (foe.hp <= 0 || ball.hits.has(foe.id) || distance(foe, ball) > foe.radius + ball.radius) return;
@@ -214,7 +219,7 @@ const winch = function (b: Battle, cast: boolean, dt: number) {
 			effect(b, 'reel', ball, 1 + ball.charge);
 			if (ball.charge === 1) {
 				for (const foe of b.foes) {
-					if (onLine(b, foe, 0.8)) hit(b, foe, 68, 0.05);
+					if (inStrikeLine(b, foe)) hit(b, foe, 68, 0.05);
 				}
 			}
 		} else {

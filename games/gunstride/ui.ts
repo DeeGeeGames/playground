@@ -3,7 +3,7 @@ import type { Action, Device } from './controls';
 import { type Run, duration, boss, distance } from './combat';
 import { frames, gear, parts, stats, weapons, type Offer } from './loadout';
 import type { Frame } from './types';
-import { score, type load } from './profile';
+import { score, type Profile } from './profile';
 
 export type Page = 'title' | 'manual' | 'options' | 'pause' | 'draft' | 'play' | 'confirm' | 'result' | 'outro';
 export interface Interface {
@@ -33,7 +33,7 @@ const mark = function (id: keyof typeof marks) {
 	return svg`<svg class="symbol" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" d="${marks[id]}"/></svg>`;
 };
 export const titleOrder: Frame[] = ['lancer','bastion','kite','pup'];
-export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile: ReturnType<typeof load>,
+export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile: Profile,
 	action: (a: Action) => void, hover: (index: number) => void) {
 	const {page, cursor, device, model} = ui;
 	const pad = device === 'pad', touch = device === 'touch';
@@ -53,7 +53,7 @@ export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile:
 	};
 	const dial = function () {
 		const frame = frames[model];
-		return html`<aside class="dial">${button('prev', '‹')}<div>${mark(model)}<span><small>${frame.role} / ${profile.medals[model] ? profile.medals[model] + (profile.medals[model] === 1 ? ' win' : ' wins') : 'Preview'}</small>
+		return html`<aside class="dial">${button('prev', '‹')}<div>${mark(model)}<span><small>${frame.role} / ${profile.medals[model] ? profile.medals[model] + (profile.medals[model] === 1 ? ' win' : ' wins') : model === 'pup' ? 'Starter' : 'Lv 3 choice'}</small>
 			${frame.name}</span></div>${button('next', '›')}</aside>`;
 	};
 	const loadout = function () {
@@ -107,7 +107,7 @@ export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile:
 				return html`<div class="sheet compact"><small>Service panel / 07</small><h2>Options</h2><nav>
 				${nav(0, 'Music', profile.music * 10 + '%') }${nav(1, 'Effects', profile.fx * 10 + '%')}
 				${nav(2, 'Look speed', String(profile.sensitivity))}${nav(3, document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen')}
-				${nav(4, 'Return')}</nav><p>${ui.message}</p></div>`;
+				${nav(4, 'Return')}</nav><p>${ui.message || (!ui.stored ? 'Settings not saved' : '')}</p></div>`;
 			case 'pause':
 				return html`<div class="sheet compact"><small>Mission held / ${time(s.time)}</small><h2>Paused</h2>${loadout()}
 					<nav>${nav(0, 'Resume') }${nav(1, 'Field manual') }${nav(2, 'Options') }${nav(3, 'Abort run')}</nav><p>${ui.message}</p></div>`;
@@ -117,7 +117,7 @@ export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile:
 			case 'result':
 				return html`<div class="sheet compact"><small>${s.hard ? 'Veteran' : 'Red Basin'} / ${s.result === 'won' ? 'Monarch destroyed' : s.cause}</small>
 					<h2>${s.result === 'won' ? 'Basin secured' : 'Hull breached'}</h2>
-					<p>${time(s.time)} · ${s.kills} kills · ${score(s).toLocaleString()} points</p>${loadout()}
+					<p>${time(s.time)} · ${s.kills} kills · ${score(s).toLocaleString()} points${ui.stored ? '' : ' · Score not saved'}</p>${loadout()}
 					<p>${s.result === 'won' ? profile.wins === 1 ? 'Veteran difficulty unlocked. Double score, heavier opposition.' : 'Frame victories / ' + profile.medals[s.rig.frame] : s.cause === 'Siege wave' ? 'Boost as the red wave reaches your feet.' : 'Sweep up cells early. Keep a boost ready to escape.'}</p>
 					<nav>${nav(0,'Redeploy') }${nav(1,'Return to base')}</nav></div>`;
 			default: return '';
@@ -129,7 +129,7 @@ export const menu = function (host: HTMLElement, ui: Interface, s: Run, profile:
 		${content()}
 		<footer>${touch ? '' : html`<span>${key('A','Enter')} ${page === 'draft' ? 'Install' : 'Select'}</span>
 		${title ? html`<span>${key('LB RB','Q E')} View frames</span>` : page === 'draft' ? '' : html`<span>${key('B','Esc')} Back</span>`}`}
-		${!ui.stored ? 'Storage unavailable' : ui.muted && pad ? 'Tap for audio' : ''}
+		${!ui.stored && title ? 'Progress not saved' : ui.muted && pad ? 'Tap for audio' : ''}
 		</footer></section>`, host);
 };
 
@@ -137,18 +137,29 @@ export const hud = function (host: HTMLElement, ui: Interface, s: Run, pause: ()
 	const touch = ui.device === 'touch', pad = ui.device === 'pad';
 	const spec = stats(s.rig);
 	const target = s.foes.find(e => e.kind === 'monarch') ?? s.foes.find(boss);
-	const wave = s.foes.find(e => boss(e) && e.pulse < 1.65 && distance(e,s.player) + e.pulse * 23 > -2);
-	const incoming = wave ? wave.pulse + distance(s.player, wave) / 23 : Infinity;
+	let incoming = Infinity;
+	for (const e of s.foes) {
+		if (!boss(e) || e.pulse >= 1.65) continue;
+		const eta = e.pulse + distance(s.player, e) / 23;
+		if (eta >= 0) incoming = Math.min(eta, incoming);
+	}
 	const tutorial = s.time < 4 ? (touch ? 'Drag left to move · Right to look' : pad ? 'LS move    RS look    RB boost' : 'WASD move   Drag to look   Space boost') :
-		s.level < 3 ? 'Collect turquoise cells to refit' : '';
-	const notice = incoming < .46 ? 'Boost now' : incoming < 1.8 ? 'Siege wave / Ready boost' : s.noticeTime > 0 ? s.notice : tutorial;
+		s.level < 3 ? 'Auto-fire · Collect turquoise cells to refit' : '';
+	const notice = function () {
+		if (incoming >= 1.8) return s.noticeTime > 0 ? s.notice : tutorial;
+		if (s.shield > incoming + .07) return 'Siege wave / Shield active';
+		if (s.invulnerable > incoming + .07) return 'Siege wave / Guard active';
+		if (s.cooldown > incoming) return 'Siege wave / Boost charging';
+		if (incoming < .46 && !s.cooldown) return 'Boost into the wave now';
+		return 'Siege wave / Ready boost';
+	};
 	const health = Math.ceil(s.rig.health);
 	const status = s.shield > 0 ? 'Shield' : s.rush > 0 ? 'Overdrive' : s.rig.frame === 'kite' && s.moving ? '2× damage' : '';
 	render(html`<div class="hud ${touch ? 'touch' : ''}">
 		<div class="clock"><b>${time(Math.ceil(Math.max(0, duration - s.time)))}</b> ${s.time < duration ? 'Survive' : 'Kill Monarch'} / ${s.kills} ${s.kills === 1 ? 'kill' : 'kills'}</div>
 		<button class="pause" @click=${pause}>Ⅱ</button>
 		${target ? html`<div class="boss">${target.kind} ${target.shielded ? ' / shielded' : ''}<div><i style="width:${100 * target.health / target.max}%"></i></div></div>` : ''}
-		<div class="notice ${incoming < 1.8 ? 'warning' : ''}">${notice}</div>
+		<div class="notice ${incoming < 1.8 ? 'warning' : ''}">${notice()}</div>
 		<div class="meters"><div class="line"><b>${frames[s.rig.frame].name} LV ${s.level}</b> <span>${health} / ${spec.armor}</span></div>
 			<div class="bar"><i style="width:${100 * health / spec.armor}%;background:${health < spec.armor * .3 ? '#ff4863' : '#ffaf36'}"></i></div>
 			<div class="xp"><i style="width:${Math.min(100, 100 * s.xp / s.needed)}%"></i></div>

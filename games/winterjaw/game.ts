@@ -1,4 +1,4 @@
-import { dodgeCost, dodgeDuration, evadeWindow, landing, leapDuration, radius, reaches } from './combat';
+import { biteCost, dodgeCost, dodgeDuration, evadeWindow, landing, leapDuration, pounceCost, radius, reaches } from './combat';
 import { abilities, echoes, packs, type Strike } from './lore';
 import { level, maxBreath, maxLife, refuge, type Journey } from './progress';
 import type { Cue } from './sound';
@@ -757,7 +757,7 @@ export class Game {
 			const target = this.target;
 			const req = this.request;
 			this.buffer = 0;
-			const cost = req === 'dodge' ? dodgeCost : req === 'leap' ? 24 : req === 'bite' ? 8 : 0;
+			const cost = req === 'dodge' ? dodgeCost : req === 'leap' ? pounceCost : req === 'bite' ? biteCost : 0;
 			if (req === 'use') this.interact();
 			else if ((req === 'leap' && rank < 2) || (req === 'howl' && rank < 3)) this.notice(req === 'leap' ? 'Pounce unlocks at level 2' : 'Howl unlocks at level 3');
 			else if (this.breath < cost) {

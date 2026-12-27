@@ -22,7 +22,7 @@ button { font: inherit; border: 0; padding: 0; color: inherit; background: none;
 }
 canvas, #hud, #menu, .page { width: 100%; height: 100%; position: absolute; inset: 0; }
 canvas { image-rendering: pixelated; }
-#frame[data-screen="title"] canvas, #frame[data-screen="credits"] canvas, #frame[data-screen="options"] canvas,
+#frame[data-screen="title"] canvas, #frame[data-screen="leave"] canvas, #frame[data-screen="credits"] canvas, #frame[data-screen="options"] canvas,
 #frame[data-screen="ending"] canvas, #frame[data-screen="manual"] canvas { visibility: hidden; }
 #menu:empty, #hud:empty { display: none; }
 .page {
@@ -30,7 +30,7 @@ canvas { image-rendering: pixelated; }
 	background: linear-gradient(103deg,#050e26 1%,#061734fa 36%,#07142cd6 51%,#07142c00 68%),
 		linear-gradient(0deg, #03091ce6, transparent 30%);
 }
-.page.title, .page.options, .page.manual, .page.ending, .page.credits {
+.page.title, .page.leave, .page.options, .page.manual, .page.ending, .page.credits {
 	background: linear-gradient(0deg,#020820cf,transparent 20%),
 		linear-gradient(90deg, #030c25f0 0%, #041132da 29%, #06102d00 55%),
 		var(--cover) center / cover;
@@ -133,6 +133,7 @@ nav i:hover { color: white; }
 footer {
 	position: absolute;
 	left: 7%;
+	right: 12%;
 	bottom: 4%;
 	display: flex;
 	align-items: center;
@@ -371,4 +372,19 @@ nav span { white-space: pre; }
 	.page:not(.title) aside p { font-size: 2.4dvh; }
 	#touch { padding-bottom: 1dvh; }
 	#frame.pointer { margin-bottom: 13dvh; }
+}
+/* Use the portrait gutters for instruments instead of shrinking them over the fighters. */
+@media (max-aspect-ratio: 2/3) {
+	#frame[data-screen="fight"] .gauges { top: -31%; bottom: -19%; font-size: 4.6vw; }
+	.identity strong { font-size: 3vw; }
+	.pips i { width: 2.3vw; height: 2.3vw; }
+	.timer { top: -32%; font-size: 8vw; }
+	.life { height: 3vw; }
+	.guard { height: 1.6vw; }
+	.call { font-size: 3.6vw; }
+	.power { font-size: 3vw; flex-wrap: wrap; }
+	.power div { height: 2.3vw; width: 35%; }
+	.lesson { top: auto; bottom: calc(100% + 20vw); width: 78%; }
+	.legend { top: 124%; font-size: 3vw; }
+	.legend kbd { height: 4vw; min-width: 4vw; font-size: 2.7vw; }
 }

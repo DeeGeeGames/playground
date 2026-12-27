@@ -1,20 +1,20 @@
-import { challenges, chapters, dayNumber, order, save, storyRival, type Mode, type Profile, type Run } from './career';
+import { challenges, chapters, dayNumber, order, storyRival, type load, type Mode, type Profile, type Run } from './career';
 import { createFight, type Fight } from './fight';
 import { rules } from './roster';
 import { rival } from './rival';
 
-export const session = function(profile: Profile, mode: Mode = 'story') {
+export const session = function(profile: Profile, mode: Mode = 'story', storage?: ReturnType<typeof load>) {
 	return {
 		profile, mode, rule: 0, hero: profile.hero, enemy: (profile.hero + 1) % 10, skin: 0, otherSkin: 0,
 		stage: 0, level: profile.level, partner: true, index: 0, picks: new Array<number>(),
-		seed: 0, day: 0, time: 0, health: 1, saved: true, lesson: 0, dummy: 0, bonus: false,
+		seed: 0, day: 0, time: 0, health: 1, storage, saved: storage?.readable ?? false, lesson: 0, dummy: 0, bonus: false,
 		reward: '', complete: false, hints: profile.hints,
 	};
 };
 export type Session = ReturnType<typeof session>;
 
 export const persist = function(s: Session) {
-	s.saved = save(s.profile);
+	s.saved = s.storage?.slot.write(JSON.stringify(s.profile)) ?? false;
 };
 export const checkpoint = function(s: Session, choosing: boolean) {
 	s.profile.run = {

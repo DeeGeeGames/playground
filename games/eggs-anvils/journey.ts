@@ -14,6 +14,7 @@ export interface CargoBody {
 	broken: boolean;
 }
 export interface Impact {
+	parcel: Parcel;
 	t: number;
 	x: number;
 	y: number;
@@ -73,7 +74,7 @@ export const journey = function(order: Order, plan: Layout, express: boolean) {
 	const hits = route(order, express);
 	const impact = function(piece: CargoBody, against: string, power: number, broke: boolean) {
 		const { x, y } = piece.body.getPosition();
-		impacts.push({ t: frame / hz, x, y, what: goods[piece.parcel.kind].name, against, power, broke });
+		impacts.push({ parcel: piece.parcel, t: frame / hz, x, y, what: goods[piece.parcel.kind].name, against, power, broke });
 		if (broke) piece.broken = true;
 	};
 

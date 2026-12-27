@@ -1,3 +1,4 @@
+import { createGamepadReader } from '../../../shared/input';
 import { intent, type Intent } from './flight';
 export type Device = 'pad' | 'keys' | 'touch';
 export type Action = Exclude<keyof Intent, 'x' | 'y'>;
@@ -23,17 +24,12 @@ const menu = new Map<string, Command>([
 const buttons = new Map<number, Action>([
 	[0, 'rise'], [1, 'burn'], [2, 'quick'], [4, 'assault'], [5, 'strike'], [6, 'focus'], [7, 'beam'], [10, 'assault'],
 ]);
-const gamepad = function (current: Gamepad | undefined, active: boolean) {
-	try {
-		const pads = Array.from(navigator.getGamepads?.() ?? []).filter(
-			(p): p is Gamepad => !!p?.connected && p.mapping === 'standard',
-		);
-		const owner = pads.find(p => p.index === current?.index);
-		if (active && current) return owner;
-		const used = function (p: Gamepad) { return p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.6); };
-		return owner && used(owner) ? owner : pads.find(used) ?? owner ?? pads[0];
-	}
-	catch { return undefined; }
+const gamepad = function (list: readonly (Gamepad | null)[], current: Gamepad | undefined, active: boolean) {
+	const pads = list.filter((p): p is Gamepad => !!p?.connected && p.mapping === 'standard');
+	const owner = pads.find(p => p.index === current?.index);
+	if (active && current) return owner;
+	const used = function (p: Gamepad) { return p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.6); };
+	return owner && used(owner) ? owner : pads.find(used) ?? owner ?? pads[0];
 };
 const axis = function (v: number) {
 	return Math.abs(v) < 0.18 ? 0 : Math.sign(v) * (Math.abs(v) - 0.18) / 0.82;
@@ -133,9 +129,10 @@ export const controls = function (app: HTMLElement, hooks: Hooks, signal: AbortS
 	};
 	for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) window.addEventListener(event, release, { signal });
 	app.addEventListener('contextmenu', e => e.preventDefault(), { signal });
+	const readGamepads = createGamepadReader(signal);
 	const poll = function () {
 		const last = pad;
-		pad = gamepad(last, device === 'pad' && hooks.active());
+		pad = gamepad(readGamepads(), last, device === 'pad' && hooks.active());
 		if (pad?.index !== last?.index) previous.clear();
 		if (last && last.index !== pad?.index && device === 'pad') {
 			reset();

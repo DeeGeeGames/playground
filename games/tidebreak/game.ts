@@ -3,9 +3,9 @@ import { duel, finish, neutral, ready, step, type Command, type Impact } from '.
 import type { Navigation } from './input';
 import { pilot } from './rival';
 import { chapter, levels, model, ports, roster, story } from './roster';
-import { load, save } from './save';
+import { openRecords, save } from './save';
 
-export type Screen = 'title' | 'chapters' | 'brief' | 'setup' | 'options' | 'manual' | 'fight' | 'pause' | 'retire' | 'result' | 'ending' | 'credits';
+export type Screen = 'title' | 'leave' | 'chapters' | 'brief' | 'setup' | 'options' | 'manual' | 'fight' | 'pause' | 'retire' | 'result' | 'ending' | 'credits';
 type Mode = 'campaign' | 'versus' | 'survival' | 'training';
 export interface Row {
 	label: string;
@@ -21,7 +21,8 @@ const rivalId = function(previous: number) { return (previous + 1 + Math.floor(M
 
 export class Game {
 	readonly audio = createAudio();
-	readonly data = load();
+	private readonly records = openRecords();
+	readonly data = this.records.data;
 	screen: Screen = 'title';
 	mode: Mode = 'campaign';
 	cursor = 0;
@@ -41,7 +42,7 @@ export class Game {
 	drill = 0;
 	dummy = 0;
 	success = 0;
-	saved = true;
+	saved = this.records.readable;
 	notice = '';
 	duel = duel(0, 2);
 	count = 0;
@@ -72,7 +73,7 @@ export class Game {
 	get paused() { return this.screen === 'pause' || this.screen === 'retire' || this.fromPause; }
 
 	private volume() { this.audio.mix(this.data.music / 10, this.data.effects / 10); }
-	private store() { this.saved = save(this.data); }
+	private store() { this.saved = this.records.readable && save(this.data); }
 	show(screen: Screen, cursor = 0) {
 		this.screen = screen;
 		this.cursor = cursor;
@@ -103,7 +104,7 @@ export class Game {
 	}
 	back() {
 		switch (this.screen) {
-			case 'title': break;
+			case 'title': this.show('leave'); break;
 			case 'fight': this.pause(); break;
 			case 'pause': this.resume(); break;
 			case 'retire': this.show('pause'); break;
@@ -195,6 +196,10 @@ export class Game {
 		const stage: Row = { label: 'Arena', value: ports[this.stage] ?? '', change: (by) => { this.stage = cycle(this.stage, by, 6); } };
 		const dummy: Row = { label: 'Rival', value: dummies[this.dummy] ?? '', change: (by) => { this.dummy = cycle(this.dummy, by, dummies.length); } };
 		switch (this.screen) {
+			case 'leave': return [
+				{ label: 'Stay', go: () => this.home() },
+				{ label: 'Playground', go: () => location.assign('../../') },
+			];
 			case 'title': return [
 				{ label: 'Campaign', go: () => this.select('campaign') },
 				{ label: 'Versus', go: () => this.select('versus') },
@@ -313,7 +318,7 @@ export class Game {
 		if (this.drill === 5) p.meter = 100;
 		if (this.drill === 4 && ready(p)) p.cooldown = 0;
 		const done = [q.x - p.x <= 145, p.hits >= 3, events.some(e => e.cue === 'break'),
-			p.parries > 0, p.action === 'special' && hit, p.action === 'super' && hit];
+			p.counter > 0, p.action === 'special' && hit, p.action === 'super' && hit];
 		if (done[this.drill]) {
 			this.success = 64;
 			this.audio.play('win');
