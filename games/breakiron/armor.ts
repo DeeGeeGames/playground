@@ -1,5 +1,5 @@
 import {
-	DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshPhongMaterial, RepeatWrapping,
+	Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshPhongMaterial, RepeatWrapping,
 } from 'three';
 
 // Bake one seamless grime field for every vehicle. Keeping it in part space
@@ -45,10 +45,12 @@ export const armorMaterial = function () {
 	texture.minFilter = LinearMipmapLinearFilter;
 	texture.magFilter = LinearFilter;
 	texture.needsUpdate = true;
-	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x999998, shininess: 30 });
+	const field = { value: new Color(0) };
+	const material = Object.assign(new MeshPhongMaterial({ vertexColors: true, specular: 0x999998, shininess: 30 }), { field });
 	material.addEventListener('dispose', function () { texture.dispose(); });
 	material.onBeforeCompile = function (shader) {
 		shader.uniforms['grit'] = { value: texture };
+		shader.uniforms['field'] = field;
 		shader.vertexShader = `
 			attribute vec4 panel;
 			varying vec4 vPanel;
@@ -62,6 +64,7 @@ export const armorMaterial = function () {
 		`);
 		shader.fragmentShader = `
 			uniform sampler2D grit;
+			uniform vec3 field;
 			varying vec4 vPanel;
 			varying vec2 vPlateUv;
 		` + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
@@ -103,6 +106,9 @@ export const armorMaterial = function () {
 		`).replace('#include <opaque_fragment>', `
 			float rim = pow(1. - max(dot(normalize(vViewPosition), normal), 0.), 3.);
 			outgoingLight += rim * vec3(.085,.10,.115) * (.45 + marks.r + .35 * bevel);
+			// A powered plate picks up cold light at grazing angles and recessed seams.
+			// Keep the camouflage and silhouette visible through the effect.
+			outgoingLight += field * (.045 + .83 * rim + .55 * detail * line);
 			#include <opaque_fragment>
 		`);
 	};

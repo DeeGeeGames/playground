@@ -1,6 +1,5 @@
 import type { Group, MeshBasicMaterial, MeshPhongMaterial } from 'three';
-import { spec } from './arsenal';
-import { hardpoint, weapon } from './mounts';
+import { hardpoint, type Mounts, weapon } from './mounts';
 import { Plating, black, brass, carbon, edge, iron, joint, sides, steel } from './plating';
 
 const buildStrut = function (hips: Group, metal: MeshPhongMaterial, side: number, row: number, phase: number, paint: number, heavy: boolean, trim: number) {
@@ -53,10 +52,10 @@ const buildStrut = function (hips: Group, metal: MeshPhongMaterial, side: number
 	};
 };
 
-export const buildCrawler = function (id: number, root: Group, metal: MeshPhongMaterial, lit: MeshBasicMaterial, paint: number, lamp: number, trim: number) {
+export const buildCrawler = function (id: number, root: Group, metal: MeshPhongMaterial, lit: MeshBasicMaterial, paint: number, lamp: number, trim: number, mounts: Mounts) {
 	const siege = id === 35;
 	const hips = joint(root, 0, 2.5, 0), hull = joint(hips, 0, 1.46, 0);
-	const base = new Plating(), turret = new Plating(), glass = new Plating(), flames = new Plating();
+	const base = new Plating(), turret = new Plating(), glass = new Plating();
 	const legs: ReturnType<typeof buildStrut>[] = [];
 	const optic = new Plating();
 	// A shallow armored keel carries the slew bearing above the hip drivetrains.
@@ -85,16 +84,17 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 		glass.drum(x, .13, 2.19, .12, .02, lamp);
 		base.drum(x, -.22, 1.64, .25, .29, carbon, 'y', .35);
 		base.drum(x, -.42, 1.64, .28, .16, steel, 'y', .22);
-		flames.shell('y', lamp, [[-1.1, x, 1.89, .09, .12], [-.7, x, 1.71, .35, .31], [-.49, x, 1.64, .42, .42]]);
-		flames.drum(x, .13, 2.21, .22, .045, lamp);
+		base.drum(x, -.502, 1.64, .209, .018, black, 'y');
+		mounts.nozzle(hips, x, -.526, 1.64);
 		base.hose([[x, .51, 1.45], [x, .74, 1.62], [x, .65, 1.9], [x, .39, 1.95]], .046, carbon);
 
-		const pod = new Plating();
 		const socket = joint(hull, side * (siege ? 1.86 : 1.25), siege ? .67 : .09, siege ? .26 : 0);
 		if (siege) {
 			// Angle launch cells above the gun line on reinforced outriggers.
 			socket.rotation.x = .14;
-			hardpoint(pod, 'rack', side, paint, trim);
+			const pod = new Plating();
+			hardpoint(pod, 'rack', side, paint, trim, mounts, socket, 'hunter');
+			pod.fit(socket, metal);
 			turret.shell('z', iron, [
 				[-1.06, 1.42 * side, .02, .56, .49], [-.38, 1.61 * side, .07, 1.52, .82],
 				[.82, 1.59 * side, .15, 1.59, .92], [1.56, 1.41 * side, .17, .84, .62],
@@ -102,7 +102,7 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 			turret.drum(1.84 * side, .54, .27, .51, .49, steel, 'y', .41);
 			turret.hose([[1.4 * side, .09, 1.42], [1.81 * side, .08, 1.62], [2.11 * side, .32, 1.48], [2.08 * side, .81, 1.09]], .1, carbon);
 		} else {
-			weapon(pod, spec(id).guns[0], paint, trim);
+			weapon(socket, metal, mounts, side > 0 ? 'pulse' : 'sworn', paint, trim);
 			turret.drum(1.05 * side, .26, .17, .39, .87, steel, 'x');
 			// Swept receiver vanes and a telescoping radio whip.
 			turret.shell('y', paint, [
@@ -112,7 +112,6 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 			turret.drum(.59 * side, .95, 1.04, .11, .7, iron, 'y', .053);
 			turret.hose([[.59 * side, 1.19, 1.04], [.69 * side, side > 0 ? 2.11 : 1.69, 1.32]], .023, carbon);
 		}
-		pod.fit(socket, metal);
 	}
 	if (siege) {
 		turret.shell('z', iron, [
@@ -129,18 +128,29 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 		for (const side of sides) {
 			const x = .61 * side;
 			turret.drum(x, .01, -1.44, .48, .89, steel, 'z', .56);
-			turret.drum(x, .01, -2.32, .25, 1.63, iron, 'z', .34);
-			turret.drum(x, .01, -2.15, .332, .09, trim);
-			turret.drum(x, .01, -1.96, .35, .14, carbon);
-			turret.shell('z', paint, [
+			const slide = joint(hull, 0, 0, 0), barrel = new Plating();
+			const gun = side > 0 ? 'slag' : 'rail';
+			mounts.port(gun, slide, x, .01, -3.824);
+			mounts.slide(gun, slide, side > 0 ? .19 : .31);
+			barrel.drum(x, .01, -2.32, .25, 1.63, iron, 'z', .34);
+			barrel.drum(x, .01, -2.15, .332, .09, trim);
+			barrel.drum(x, .01, -1.96, .35, .14, carbon);
+			barrel.shell('z', paint, [
 				[-3.71, x, .01, .55, .59], [-3.46, x, .01, .73, .79], [-3.11, x, .01, .72, .81], [-2.84, x, .01, .49, .51],
 			]);
-			turret.drum(x, .01, -3.73, .29, .12, steel);
-			turret.drum(x, .01, -3.794, .211, .03, black);
-			for (const z of [-3.43, -3.24]) turret.drum(x, .01, z, .089, .754, carbon, 'x');
-			turret.hose([[x, .34, -1.14], [x, .57, -1.56], [x, .47, -2.49], [x, .23, -2.93]], .069, carbon);
+			barrel.drum(x, .01, -3.73, .29, .12, steel);
+			barrel.drum(x, .01, -3.794, .211, .03, black);
+			for (const z of [-3.43, -3.24]) barrel.drum(x, .01, z, .089, .754, carbon, 'x');
+			barrel.hose([[x, .34, -1.14], [x, .57, -1.56], [x, .47, -2.49], [x, .23, -2.93]], .069, carbon);
+			if (gun === 'rail') {
+				for (const z of [-2.34, -2.53, -2.72]) barrel.drum(x, .01, z, .344, .072, brass);
+			}
+			barrel.fit(slide, metal);
 		}
 	} else {
+		base.drum(0, -.419, 1.14, .393, .326, iron, 'y');
+		base.drum(0, -.576, 1.14, .34, .06, carbon, 'y');
+		mounts.port('mine', hips, 0, -.624, 1.14);
 		turret.shell('z', paint, [
 			[-1.92, 0, .09, .99, .73], [-1.23, 0, .22, 1.59, 1.18], [-.16, 0, .22, 2.24, 1.72], [1.18, 0, .13, 1.62, 1.23],
 		]);
@@ -166,16 +176,13 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 	base.serial(0, .19, 1.957, id + 1, .28);
 	base.fit(hips, metal);
 	turret.fit(hull, metal);
-	const jets = flames.fit(hips, lit);
 	// Attach the running lights to the base and the sight to the pivoting turret.
 	glass.fit(hips, lit);
 	optic.fit(hull, lit);
-	return function (stride: number, speed: number, airborne: boolean, recoil: number, twist: number, pitch: number, boost: boolean, hit: number) {
+	return function (stride: number, speed: number, airborne: boolean, recoil: number, twist: number, pitch: number, _boost: boolean, hit: number) {
 		hips.position.y = 2.5 - .11 * Math.cos(2 * stride) * speed - .11 * recoil;
 		for (const leg of legs) leg(stride, speed, airborne);
-		hull.rotation.set(pitch + .06 * recoil, twist, .026 * Math.sin(stride) * speed, 'YXZ');
+		hull.rotation.set(pitch + .06 * recoil + .042 * hit, twist, .026 * Math.sin(stride) * speed, 'YXZ');
 		hull.position.z = recoil * .27;
-		jets.visible = boost;
-		metal.emissive.setRGB(hit * .87, hit * .47, hit * .24);
 	};
 };

@@ -2,17 +2,28 @@ import { seeking, weapons, type Gun } from './arsenal';
 import { type Battle, type Shot, type Unit } from './battle';
 import { between, clamp, distance, heading, lerp, obstruction, type Point } from './spatial';
 
-const damage = function (b: Battle, victim: Unit, amount: number, gun: Gun, attacker?: Unit) {
+// Trace records the closest approach, often inside the chassis. Back the
+// visible strike up to the near face without moving the hit or sound source.
+const contactPoint = function (u: Unit, shot: Shot) {
+	const v = shot.velocity;
+	const speed2 = v.x * v.x + v.z * v.z;
+	const dot = (shot.x - u.x) * v.x + (shot.z - u.z) * v.z;
+	const depth = (u.radius + .34) ** 2 - distance(u, shot) ** 2;
+	const t = speed2 > .001 ? (dot + Math.sqrt(Math.max(0, dot*dot + speed2*depth))) / speed2 : 0;
+	return { x: shot.x - v.x*t, y: clamp(shot.y - v.y*t, u.y + .12, u.y + 6.1*u.size), z: shot.z - v.z*t };
+};
+
+const damage = function (b: Battle, victim: Unit, amount: number, gun: Gun, attacker?: Unit, contact?: Point) {
 	if (victim.hp <= 0 || victim.invulnerable > 0) return;
 	const family = weapons[gun].family;
 	const effect = victim.effect;
 	if (victim.enemy && (effect === 'Mirror' && family === 'Energy' || effect === 'Plating' && family === 'Kinetic')) {
 		if (attacker === b.player && gun === b.player.gun) b.blocked = .95;
-		b.emit('spark', victim.center, 0x4bdeff, 2);
+		b.emit('spark', victim.center, 0x4bdeff, 2, contact);
 	}
 	if (effect === 'Mirror' && family === 'Energy' && attacker) {
 		if (attacker.effect !== 'Mirror') damage(b, attacker, amount * .75, gun);
-		b.emit('spark', victim.center, 0x44f5ff);
+		b.emit('spark', victim.center, 0x44f5ff, 1, contact);
 		return;
 	}
 	if (effect === 'Aegis') amount *= .25;
@@ -30,7 +41,7 @@ const damage = function (b: Battle, victim: Unit, amount: number, gun: Gun, atta
 		b.hurt = .55;
 		b.threat = attacker ? heading(victim, attacker) : victim.yaw;
 	} else if (victim.enemy) b.marker = .18;
-	b.emit('hit', victim.center, weapons[gun].color, Math.min(2, .4 + amount / 24));
+	b.emit('hit', victim.center, weapons[gun].color, Math.min(2, .4 + amount / 24), contact);
 	if (victim.hp > 0) return;
 	b.emit('boom', victim.center, 0xff8122, victim.suit ? 2 : 5);
 	if (victim.enemy) {
@@ -87,6 +98,7 @@ export const fire = function (b: Battle, u: Unit, gun: Gun, target: Unit | undef
 		b.emit('launch', u.center, w.color);
 		return;
 	}
+	const rounds: Shot[] = [];
 	for (let i = 0; i < w.salvo; i++) {
 		const offset = i - (w.salvo - 1) / 2;
 		const a = angle + (b.random() * 2 - 1) * spread + offset * (gun === 'gravity' ? .012 : .102);
@@ -99,17 +111,17 @@ export const fire = function (b: Battle, u: Unit, gun: Gun, target: Unit | undef
 			velocity.z = (aim.z - muzzle.z) / arcTime;
 			velocity.y = (aim.y - muzzle.y) / arcTime + 24 * arcTime;
 		}
-		const shot: Shot = { ...muzzle, gun, source: u, hostile: enemy, velocity, power,
+		const shot: Shot = { ...muzzle, origin: muzzle, tube: i, gun, source: u, hostile: enemy, velocity, power,
 			target: seeking(gun) ? target : undefined,
 			life: gun === 'bomb' ? 3 : gun === 'mortar' ? arcTime + .06 : w.range / speed };
-		if (gun === 'beam') {
-			trace(b, shot, 1);
-			b.events.push({ kind: 'launch', at: muzzle, end: shot, color: w.color, size: 1, gun });
-		} else {
-			b.shots.push(shot);
-			if (i === 0) b.events.push({ kind: 'launch', at: muzzle, color: w.color, size: w.damage > 25 ? 1.6 : 1, gun });
-		}
+		rounds.push(shot);
+		if (gun === 'beam') trace(b, shot, 1);
+		else b.shots.push(shot);
 	}
+	// One audio cue per trigger. The renderer flashes every occupied tube.
+	const end = gun === 'beam' ? rounds[0] : undefined;
+	b.events.push({ kind: 'launch', at: muzzle, color: w.color, size: !end && w.damage > 25 ? 1.6 : 1,
+		gun, rounds, ...(end && { end }) });
 };
 
 const trace = function (b: Battle, s: Shot, dt: number) {
@@ -132,7 +144,7 @@ const trace = function (b: Battle, s: Shot, dt: number) {
 		if (d <= u.radius + .34 && y > u.y - .1 && y < u.y + 6.1 * u.size) { t = h; direct = u; }
 	}
 	Object.assign(s, between(s, end, t));
-	if (direct) damage(b, direct, s.power, s.gun, s.source);
+	if (direct) damage(b, direct, s.power, s.gun, s.source, contactPoint(direct,s));
 	else if (wall.block && wall.t === t) {
 		const c = wall.block;
 		c.hp -= s.power;

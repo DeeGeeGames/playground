@@ -1,10 +1,10 @@
 import { Group, Mesh, MeshBasicMaterial, MeshPhongMaterial } from 'three';
-import { spec, weight } from './arsenal';
+import { spec, weight, type Gun } from './arsenal';
 import { armorMaterial } from './armor';
 import { buildCrawler } from './crawlers';
 import { fuselage, type Cab } from './fuselage';
 import { buildLeg } from './legs';
-import { hardpoint, weapon, type Mount } from './mounts';
+import { hardpoint, Mounts, weapon, type Mount } from './mounts';
 import { Plating, black, carbon, edge, iron, joint, sides, steel } from './plating';
 
 interface Pattern {
@@ -43,13 +43,22 @@ export const buildRig = function (id: number, enemy: boolean) {
 	const lamp = enemy ? 0xed433b : 0x74dbe2;
 	const root = new Group();
 	const metal = armorMaterial();
+	const mounts = new Mounts();
 	const lit = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 	let canopy: MeshPhongMaterial | undefined;
-	const finish = function (pose: ReturnType<typeof buildCrawler>) {
+	const finish = function (move: ReturnType<typeof buildCrawler>) {
+		const pose = function (stride: number, speed: number, airborne: boolean, recoil: number,
+			twist: number, pitch: number, boost: boolean, hit: number, dt = 0) {
+			move(stride, speed, airborne, recoil, twist, pitch, boost, hit);
+			mounts.animate(dt);
+			metal.emissive.setRGB(hit * .035, hit * .031, hit * .026);
+		};
 		pose(0, 0, false, 0, 0, 0, false, 0);
+		mounts.align();
 		return {
-			root,
-			pose,
+			root, metal, pose, mounts,
+			muzzle(gun: Gun, index = 0) { return mounts.muzzle(gun, index); },
+			nozzles() { return mounts.nozzles(); },
 			dispose() {
 				root.removeFromParent();
 				root.traverse(function (object) {
@@ -61,7 +70,7 @@ export const buildRig = function (id: number, enemy: boolean) {
 			},
 		};
 	};
-	if (tier === 5) return finish(buildCrawler(id, root, metal, lit, paint, lamp, trim));
+	if (tier === 5) return finish(buildCrawler(id, root, metal, lit, paint, lamp, trim, mounts));
 	const pattern = patterns[Math.floor(id / 2)];
 	if (!pattern) throw new Error('Missing chassis');
 	const mass = ([.81, .94, 1.06, 1.2, .68] as const)[tier];
@@ -89,17 +98,42 @@ export const buildRig = function (id: number, enemy: boolean) {
 	canopy = new MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0xafc6c5, emissive: 0x04151a });
 	glass.fit(chassis, canopy);
 	const legs: ReturnType<typeof buildLeg>[] = [];
-	const arms: { arm: Group; shoulder: Group; wrist: Group; side: number }[] = [];
+	const arms: { arm: Group; shoulder: Group; wrist: Group; side: number; gun: Gun; podGun: Gun | undefined }[] = [];
+	const podFor = function (side: number): Mount {
+		if (suit) return variant ? 'fin' : 'plate';
+		if (cab === 'spear' && side > 0) return 'mantle';
+		return variant && side < 0 ? pattern.second : pattern.mount;
+	};
+	const compatible = function (gun: Gun, pod: Mount) {
+		if (pod === 'rack' || pod === 'drum') return gun === 'hunter' || gun === 'sworn' || gun === 'wire';
+		if (pod === 'gun') return gun === 'mortar' || gun === 'breach' || gun === 'cannon';
+		return pod === 'rail' && gun === 'rail';
+	};
+	const [primary, secondary, tertiary] = spec(id).guns;
+	const drop = function (gun: Gun) { return gun === 'bomb' || gun === 'mine'; };
+	const onShoulder = function (gun: Gun) { return sides.some(s => compatible(gun, podFor(s))); };
+	const swap = drop(tertiary) || (!drop(secondary) && !onShoulder(secondary) && onShoulder(tertiary));
+	const left = swap ? secondary : tertiary;
+	const auxiliary = swap ? tertiary : secondary;
+	// A belly magazine releases bombs and mines independently of the aim axis.
+	const dispenser = drop(auxiliary);
+	if (dispenser) {
+		const magazine = new Plating();
+		magazine.shell('y', iron, [[-.51,0,-.57,.56,.74],[-.37,0,-.49,.72,1.03],[-.1,0,-.43,.75,.95]]);
+		for (const side of sides) magazine.plate(side*.157,-.527,-.57,.226,.066,.635,carbon);
+		magazine.fit(hips, metal);
+		mounts.port(auxiliary, hips, 0, -.56, -.57);
+	}
+	const underslung = !dispenser && !onShoulder(auxiliary);
 	for (const side of sides) {
 		legs.push(buildLeg(hips, metal, side, pattern.reverse, mass, paint, trim));
 		const shoulder = joint(hull, span * side, .42, 0);
 		shoulder.scale.setScalar(suit ? .62 : Math.min(1.08, mass));
 		const mount = new Plating();
 		mount.drum(-.26 * side, -.02, 0, .36, 1.21, iron, 'x');
-		let pod = variant && side < 0 ? pattern.second : pattern.mount;
-		if (suit) pod = variant ? 'fin' : 'plate';
-		if (cab === 'spear' && side > 0) pod = 'mantle';
-		hardpoint(mount, pod, side, paint, trim);
+		const pod = podFor(side);
+		const podGun = compatible(auxiliary, pod) ? auxiliary : undefined;
+		hardpoint(mount, pod, side, paint, trim, mounts, shoulder, podGun);
 		mount.fit(shoulder, metal);
 		const arm = joint(hull, span * side, .4, 0);
 		arm.scale.set(suit ? .65 : mass, 1, suit ? .76 : 1);
@@ -113,42 +147,35 @@ export const buildRig = function (id: number, enemy: boolean) {
 		upper.drum(.44*side, -.38, -.14, .105, .31, steel, 'y');
 		upper.fit(arm, metal);
 		const wrist = joint(arm, 0, -1.06, -.04);
-		const gun = new Plating();
-		if (suit && side < 0) {
-			gun.plate(0, 0, -.23, .69, .61, 1.03, paint);
-			gun.plate(0, 0, -.89, .58, .45, .49, iron);
-		} else {
-			const guns = spec(id).guns;
-			const secondary = guns[2] === 'bomb' || guns[2] === 'mine' ? guns[1] : guns[2];
-			weapon(gun, side > 0 || suit ? guns[0] : secondary, paint, trim);
-			gun.hose([[.31*side,.31,-.74], [.46*side,.54,-.6], [.47*side,.53,-.18], [.33*side,.29,.07]], .045, carbon);
+		const gun = side > 0 ? primary : left;
+		weapon(wrist, metal, mounts, gun, paint, trim);
+		if (side > 0 && underslung) {
+			// Compact third weapon tracks the same elevation as its host cradle.
+			const bracket = joint(wrist, 0, -.76, -.57);
+			bracket.scale.setScalar(.67);
+			weapon(bracket, metal, mounts, auxiliary, paint, trim);
 		}
-		gun.fit(wrist, metal);
-		arms.push({ arm, shoulder, wrist, side });
+		arms.push({ arm, shoulder, wrist, side, gun, podGun });
 	}
 	core.fit(chassis, metal);
 	lights.fit(chassis, lit);
-	const jets = joint(chassis, 0, -.04, 1.76);
-	const exhaust = new Plating();
-	for (const side of sides) exhaust.drum(.73 * side, 0, .7, .22, 1.4, lamp, 'z', .02);
-	exhaust.fit(jets, lit);
-	const pose = function (stride: number, speed: number, airborne: boolean, recoil: number, twist: number, pitch: number, boost: boolean, hit: number) {
+	for (const side of sides) mounts.nozzle(chassis, .73 * side, -.04, 1.785);
+	const pose = function (stride: number, speed: number, airborne: boolean, recoil: number,
+		twist: number, pitch: number, _boost: boolean, hit: number) {
 		const gait = airborne ? 0 : speed;
 		const rock = Math.sin(stride) * gait;
 		hips.position.y = 2.95 - .13 * Math.cos(stride * 2) * gait - .08 * recoil;
 		for (const leg of legs) leg(stride, speed, airborne);
 		hull.rotation.set(pitch * .58 - .065 - .1 * gait + .11 * recoil + .07 * hit, twist, .036 * rock, 'YXZ');
 		hull.position.z = recoil * .16 - gait * .08;
-		for (const { arm, shoulder, wrist, side } of arms) {
-			shoulder.position.z = recoil * .19;
+		for (const { arm, shoulder, wrist, side, gun, podGun } of arms) {
+			const kick = Math.max(mounts.kick(gun), side > 0 && underslung ? mounts.kick(auxiliary) : 0);
+			shoulder.position.z = podGun ? mounts.kick(podGun) * .16 : 0;
 			shoulder.rotation.x = pitch * .42 + .065 + .1 * gait;
-			arm.rotation.x = side * .15 * rock - .09 * recoil;
+			arm.rotation.x = side * .15 * rock - .1 * kick;
 			wrist.rotation.x = pitch * .42 + .065 + .1 * gait - arm.rotation.x;
-			wrist.position.z = -.04 + .35 * recoil;
+			wrist.position.z = -.04 + .18 * kick;
 		}
-		jets.visible = boost;
-		jets.scale.z = .96 + .18 * Math.sin(stride * 6);
-		metal.emissive.setRGB(hit * .87, hit * .47, hit * .24);
 	};
 	return finish(pose);
 };
