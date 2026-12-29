@@ -1,6 +1,7 @@
 export interface Experiment {
 	readonly title: string;
 	readonly href: string;
+	readonly legacyHref?: string;
 	readonly description: string;
 	readonly controls: string;
 	readonly category: string;
@@ -274,6 +275,8 @@ export const experiments: readonly Experiment[] = [
 	},
 	{
 		title: 'Breachline',
+		thumbnail: './games/breachline/preview.jpg',
+		thumbnailAlt: 'A defense rig faces a swarm pouring from a burrow toward the floodgate.',
 		href: './games/breachline/',
 		description: 'Track seismic warnings, intercept enemies emerging from burrows, and hold the floodgate until the evac lift departs.',
 		controls: 'Mouse · Keyboard · Gamepad · Touch',
@@ -281,6 +284,7 @@ export const experiments: readonly Experiment[] = [
 	},
 	{
 		title: 'Gateward',
+		legacyHref: './games/gateward/',
 		thumbnail: './games/gateward/preview.png',
 		thumbnailAlt: 'Gateward convoy crossing a defensive line beneath a distant planet, with the ark and its fitted frigates.',
 		href: 'https://gateward.deegeegames.com/',
@@ -299,6 +303,7 @@ export const experiments: readonly Experiment[] = [
 	},
 	{
 		title: 'Heavy Rig',
+		legacyHref: './games/iron-wake/',
 		thumbnail: './games/iron-wake/preview.png',
 		thumbnailAlt: 'Heavy Rig demo: the Warden siege frame staged in front of Relay 09 in the industrial yard.',
 		href: 'https://heavyrig.deegeegames.com/',
