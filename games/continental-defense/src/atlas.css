@@ -223,3 +223,48 @@ h1 span { color: var(--mint); letter-spacing: .23em; }
 }
 .atlas:has(.order-fx.move) .mobile-unit { animation: arrive .4s both; }
 @keyframes arrive { from, 75% { opacity: 0; } }
+
+.world {
+	background: radial-gradient(ellipse at 50% 40%, #17354a, #061524 86%);
+}
+.world image { mix-blend-mode: luminosity; }
+.world .land { stroke: none; fill: #28708b99; }
+.world .land.outbreak { fill: url(#infection); }
+.world .land.eligible { fill: #38e9ba99; }
+.world .outline { stroke-width: 2; filter: none; }
+.world .boundaries {
+	fill: none;
+	stroke: #a9d6e595;
+	stroke-width: .85;
+	pointer-events: none;
+}
+.world .boundaries path:first-child { stroke: #85bfd185; stroke-width: .6; }
+.world .boundaries path, .world .outline, .world .route path:not(:last-child), .world .trail, .crossing, .tether, .dot, .ice > * {
+	vector-effect: non-scaling-stroke;
+}
+.world .marker { filter: none; }
+.world .route .advance { stroke-width: 3; }
+.world .route .shadow { stroke-width: 6; }
+.world .route .march { stroke-width: 1.5; }
+.world .dot { cursor: pointer; fill: #acd9e6; stroke: #0b2d3f; stroke-width: 1; }
+.world .dot.fallen { fill: var(--red); stroke: #541a1e; }
+.world .crossing, .world .tether {
+	pointer-events: none;
+	fill: none;
+	stroke: #ceebf6b8;
+	stroke-width: 1.2;
+}
+.world .crossing { stroke-dasharray: 2 4; stroke-width: 2; stroke: #8ae4e6; }
+.world .ice-sheet { fill: #6fabbc77; }
+.ice > * { fill: none; stroke: #87b6ca44; stroke-width: 1; }
+.ice path:first-child { fill: #31566d; stroke: #9fc7d5; stroke-width: 1.6; }
+.move-prompt:has(button) { padding: 3px; }
+.overlay .move-prompt button { pointer-events: auto; font-size: 22px; }
+@media (hover: hover) {
+	.world .land:not(.outbreak):hover { fill: #67b9d5a8; }
+	.world .dot:hover { fill: white; stroke: var(--mint); stroke-width: 3; }
+}
+@media (max-width: 500px), (max-height: 500px) {
+	.overlay .move-prompt { font-size: 12px; gap: 4px; }
+	.overlay .move-prompt button { width: 30px; height: 30px; }
+}

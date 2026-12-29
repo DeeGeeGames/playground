@@ -472,7 +472,7 @@ footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
 .stars { gap: 3px; color: #385266; }
 .earned { color: var(--gold); }
 .operation { justify-content: space-between; padding: 10px; }
-.operation > span:last-child { text-align: right; }
+.operation > span:nth-child(2) { text-align: right; }
 .operation small { display: block; color: #b6cada; margin-top: 3px; font-weight: 500; }
 .operation .stars { justify-content: end; }
 .menu-actions .end { text-align: center; }
@@ -628,4 +628,99 @@ footer button:first-child { aspect-ratio: 1; padding: 0; color: var(--muted); }
 	.dialog.title .cover { display: none; }
 	.title .operation-name { margin-bottom: 4px; }
 	.title p + p { margin-top: 4px; }
+}
+
+.dialog.continents {
+	width: min(840px, 94vw);
+	display: grid;
+	grid-template-columns: 1fr 1.15fr;
+	grid-template-rows: minmax(0, 1fr);
+	align-items: center;
+	border-top: 3px solid var(--mint);
+}
+.continents > * { max-height: 100%; }
+.continents h2 { margin-top: 0; }
+.overview {
+	background: #071927;
+	width: 100%;
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	fill: #355569;
+}
+.overview .chosen { fill: var(--mint); }
+.continents .coverage { color: var(--mint); font-weight: 600; margin-block: 13px 6px; }
+.continents .menu-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.continents .region { justify-content: start; min-height: 62px; padding-inline: 10px; }
+.region small { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.region .tick {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 21px;
+	height: 21px;
+	border: 1px solid #668597;
+	border-radius: 4px;
+	background: #091a28;
+}
+.region.on { border-color: var(--mint); background: #103c40; }
+.region.on .tick { color: #052924; border-color: var(--mint); background: var(--mint); }
+.region.on small { color: #afe5d8; }
+.continents .all { border-style: dashed; color: var(--mint); }
+.continents .end { font-size: 19px; padding-inline: 4px; }
+.via { color: #97e3ef; }
+.country h2.long { overflow-wrap: anywhere; }
+.mission strong, .forecast-route, .actions small { overflow-wrap: anywhere; }
+@media (max-width: 760px) and (orientation: portrait), (max-width: 540px) {
+	.dialog.continents { display: flex; width: min(460px, 95vw); gap: 10px; }
+	.continents > * { width: 100%; }
+	.continents .overview { height: clamp(74px, 18dvh, 155px); }
+	.continents h2 { font-size: 29px; }
+	.continents .coverage { margin-block: 7px 0; }
+	.continents .dialog-copy p { margin-top: 5px; }
+	.continents .menu-actions { gap: 7px; }
+}
+@media (max-width: 780px), (max-height: 610px) {
+	.continents .region { padding: 6px; font-size: 14px; gap: 6px; min-height: 50px; }
+	.continents .end { font-size: 16px; }
+	.region .tick { width: 17px; height: 17px; }
+	.region small { font-size: 12px; }
+}
+@media (max-height: 610px) {
+	.continents .menu-actions { gap: 5px; }
+	.continents .region { min-height: 38px; }
+	.continents h2 { margin-bottom: 5px; }
+	.continents .coverage { margin-top: 5px; }
+	.continents .overview { max-height: 26dvh; }
+}
+@media (max-height: 380px) {
+	.continents .region { font-size: 13px; padding: 3px; gap: 4px; }
+	.continents .dialog-copy p { font-size: 12px; }
+}
+.dialog.index .dialog-copy { flex: none; }
+.dialog.index .menu-actions { max-height: none; flex-shrink: 1; }
+@media (max-height: 625px) and (orientation: portrait) {
+	.continents .overview { max-height: 13dvh; }
+	.continents .dialog-copy p { font-size: 13px; }
+	.continents .region { min-height: 42px; padding: 4px; }
+	.continents .menu-actions { gap: 5px; }
+}
+@media (max-width: 360px), (max-height: 370px) {
+	.region { line-height: 1.06; }
+	.region span:not(.tick) { font-family: Condensed, sans-serif; }
+	.region small { font: 500 12px Barlow, sans-serif; }
+	.overlay .move-prompt { font-size: 11px; gap: 3px; }
+}
+/* Leave room for two fronts when long location names wrap on small phones. */
+@media (max-width: 360px), (max-height: 380px) {
+	.board:has(.world) + aside {
+		.progress { display: none; }
+		.mission { margin-top: 4px; }
+		.mission > div { display: block; }
+		.mission strong { display: block; }
+		.mission span { display: block; text-align: left; }
+		.threats { padding-block: 2px; min-height: 92px; }
+		.attack { font: 700 14px/1.05 Condensed, sans-serif; padding-inline: 4px; column-gap: 4px; }
+		.country { padding-block: 3px; }
+		.country h2 { font-size: 18px; }
+	}
 }

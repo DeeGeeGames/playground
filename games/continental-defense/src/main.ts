@@ -3,10 +3,10 @@ import { mountGame } from '../../../shared/lifecycle';
 import { createAudio } from './audio';
 import { begin, issue, load, save, undoOrder, type Campaign, type Sound } from './campaign';
 import { dialog, summary, type Menu } from './dialog';
-import { countries, names, type Country } from './europe';
-import { counterattack, destinations, missions, resolve, start, type Game, type Mission } from './game';
+import { continents, isContinent, isCountry, names, type Continent, type Country } from './geography';
+import { counterattack, destinations, missions, resolve, start, worldMission, type Game, type Mission } from './game';
 import { bindInputs } from './input';
-import { home, layout, map, markers, navigate, type Effect, type Point } from './map';
+import { layout, map, navigate, projection, type Effect, type Point } from './map';
 import { panel, tools, type Device } from './panel';
 
 const directions = new Map(Object.entries({
@@ -40,7 +40,9 @@ const mount = async function (root: HTMLElement) {
 	let pending: Mission | undefined;
 	let fullscreenError = false;
 	let device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
-	let camera = home;
+	let atlas = projection(campaign.game);
+	let camera = atlas.home;
+	let regions: readonly Continent[] = [];
 	let effect: Effect | undefined;
 	let effectTimer = 0;
 	let battleTimer = 0;
@@ -50,7 +52,7 @@ const mount = async function (root: HTMLElement) {
 		({ records, local } = save(profile.slot, next, records, sound, music, volume));
 	};
 	const viewport = function () {
-		return layout(surface.clientWidth || 1, surface.clientHeight || 1, camera);
+		return layout(atlas, surface.clientWidth || 1, surface.clientHeight || 1, camera);
 	};
 	const drawMap = function () {
 		const { game } = campaign;
@@ -61,9 +63,13 @@ const mount = async function (root: HTMLElement) {
 		const stalled = hits?.find(hit => hit.followUp && hit.power <= hit.defense);
 		const short = liberated ? `${names[liberated.from]} liberated`
 			: stalled ? 'Offensive stopped' : fallen?.length ? `${fallen.length} fallen` : 'All held';
-		render(html`${tools(sound, camera.zoom, device, audio.blocked)}
+		render(html`${tools(sound, camera.zoom, atlas.maxZoom, device, audio.blocked)}
 			${!local ? html`<button class="unsaved" data-action="orders">Not saved · Menu</button>` : ''}
-			${moving ? html`<div class="notice move-prompt">Pick a marked neighbor</div>`
+			${moving ? html`<div class="notice move-prompt">
+				${game.mission.continents.length ? html`
+					<button data-action="previous">‹</button> Pick a destination <button data-action="next">›</button>
+				` : 'Pick a marked neighbor'}
+			</div>`
 				: hits ? html`<div class="notice report">${summary(hits)}</div>
 					<button class="flash-report" data-action="history">${short} · Log</button>` : ''}`, overlay);
 	};
@@ -72,7 +78,7 @@ const mount = async function (root: HTMLElement) {
 		const label = fullscreen ? 'Exit fullscreen' : document.fullscreenEnabled ? 'Fullscreen' : undefined;
 		render(menu ? dialog(menu, campaign.game, {
 			device, sound, volume, blocked: audio.blocked, fullscreen: fullscreenError ? 'Fullscreen failed · Tap to retry' : label, records, pending, local,
-			inProgress: campaign.orders.length > 0,
+			regions, inProgress: campaign.orders.length > 0,
 		}) : '', modal);
 	};
 	const syncFullscreen = function () {
@@ -112,7 +118,8 @@ const mount = async function (root: HTMLElement) {
 		drawMenu();
 	};
 	const reveal = function () {
-		const { left, top, w, h, token } = viewport();
+		if (camera.zoom === 1) return;
+		const { left, top, w, h, token, markers } = viewport();
 		const { x, y } = markers[selected];
 		if (x < left + 50 * token || x > left + w - 50 * token || y < top + 60 * token || y > top + h - 60 * token) {
 			camera = { x, y, zoom: camera.zoom };
@@ -121,13 +128,13 @@ const mount = async function (root: HTMLElement) {
 	const zoom = function (factor: number, anchor?: Point) {
 		if (menu || battleTimer) return;
 		const view = viewport();
-		const zoom = Math.max(1, Math.min(4, camera.zoom * factor));
+		const zoom = Math.max(1, Math.min(atlas.maxZoom, camera.zoom * factor));
 		const location = anchor ? {
 			x: view.left + anchor.x / view.scale,
 			y: view.top + anchor.y / view.scale,
-		} : markers[selected];
+		} : view.markers[selected];
 		const ratio = anchor ? camera.zoom / zoom : 0;
-		camera = zoom === 1 ? home : {
+		camera = zoom === 1 ? atlas.home : {
 			x: location.x + (view.left + view.w / 2 - location.x) * ratio,
 			y: location.y + (view.top + view.h / 2 - location.y) * ratio,
 			zoom,
@@ -155,7 +162,7 @@ const mount = async function (root: HTMLElement) {
 		draw();
 	};
 	const select = function (id: Country, confirm = true) {
-		if (menu || battleTimer) return;
+		if (menu || battleTimer || !campaign.game.mission.countries.includes(id)) return;
 		if (moving && !destinations(campaign.game).includes(id)) return audio.play('denied');
 		if (effect?.type === 'report') animate();
 		selected = id;
@@ -204,8 +211,9 @@ const mount = async function (root: HTMLElement) {
 		campaign = begin(pending ? start(pending) : start(game.mission, game.seed));
 		persist(campaign);
 		selected = initialSelection(campaign.game);
+		atlas = projection(campaign.game);
 		moving = false;
-		camera = home;
+		camera = atlas.home;
 		parents.length = 0;
 		animate();
 		show();
@@ -223,7 +231,7 @@ const mount = async function (root: HTMLElement) {
 		persist(next);
 		parents.length = 0;
 		animate();
-		camera = home;
+		camera = atlas.home;
 		surface.classList.add('firing');
 		audio.play('attack');
 		battleTimer = window.setTimeout(function () {
@@ -278,12 +286,45 @@ const mount = async function (root: HTMLElement) {
 		}
 		if (action === 'mix') return setSound(sound === 'full' ? 'effects' : sound === 'effects' ? 'muted' : 'full');
 		if (menu === 'commit' && (action === 'hold' || action === 'counterattack')) return end(action);
+		if (menu === 'continents') {
+			if (action === 'launch' && regions.length) return replace(worldMission(regions));
+			if (isContinent(action) || action === 'all') {
+				if (action === 'all') regions = regions.length === continents.length ? [] : continents;
+				else regions = regions.includes(action) ? regions.filter(c => c !== action) : [...regions, action];
+				drawMenu();
+				return audio.play('select');
+			}
+		}
+		if (menu === 'orders' && action === 'index') return open('index');
+		if (menu === 'index' && isCountry(action) && campaign.game.mission.countries.includes(action)) {
+			parents.length = 0;
+			moving = false;
+			menu = undefined;
+			const { x, y } = atlas.markers[action];
+			camera = { x, y, zoom: Math.max(4, camera.zoom) };
+			return select(action, false);
+		}
 		if (menu === 'operations') {
 			const mission = missions.find(m => m.reserve === action);
 			if (mission) return replace(mission);
 		}
 		const direction = directions.get(action);
 		if (direction) {
+			if (menu === 'continents') {
+				const buttons = options();
+				const step = direction.x || direction.y * 2;
+				let index = focus;
+				do {
+					index = (index + step + buttons.length) % buttons.length;
+				} while (buttons[index]?.matches(':disabled'));
+				buttons[index]?.focus();
+				return audio.play('select');
+			}
+			if (menu === 'index' && direction.x) {
+				const buttons = options();
+				buttons[Math.max(0, Math.min(buttons.length - 1, focus + direction.x * 10))]?.focus();
+				return audio.play('select');
+			}
 			if (direction.x || menu === 'help' || menu === 'history') {
 				element('.dialog-copy').scrollBy({ top: (direction.y || direction.x) * 85 });
 				return;
@@ -294,6 +335,9 @@ const mount = async function (root: HTMLElement) {
 		} else if (action === 'confirm') {
 			options()[focus]?.click();
 		} else if (action === 'new') {
+			regions = campaign.game.mission.continents;
+			open('continents');
+		} else if (action === 'classic') {
 			open('operations');
 		} else if (action === 'retry') {
 			replace();
@@ -312,7 +356,7 @@ const mount = async function (root: HTMLElement) {
 		const { game } = campaign;
 		const direction = directions.get(key);
 		const options = destinations(game);
-		if (direction) return select(navigate(selected, direction, moving ? options : countries), false);
+		if (direction) return select(navigate(viewport().markers, selected, direction, moving ? options : game.mission.countries), false);
 		switch (key) {
 			case 'previous':
 			case 'next': {
@@ -349,6 +393,9 @@ const mount = async function (root: HTMLElement) {
 				animate();
 				audio.play('undo');
 				break;
+			case 'index':
+				if (game.mission.continents.length) open('index');
+				return;
 			case 'help':
 			case 'history':
 			case 'orders': return open(key);
@@ -357,9 +404,9 @@ const mount = async function (root: HTMLElement) {
 				if (counterattack(game) || resolve(game).result === 'lost') return open('commit');
 				return end('hold');
 			case 'sound': return setSound(sound === 'muted' ? music ? 'full' : 'effects' : 'muted');
-			case 'center': camera = home; break;
-			case 'in': return zoom(1.5);
-			case 'out': return zoom(1 / 1.5);
+			case 'center': camera = atlas.home; break;
+			case 'in': return zoom(game.mission.continents.length ? 2 : 1.5);
+			case 'out': return zoom(game.mission.continents.length ? .5 : 1 / 1.5);
 		}
 		draw();
 	};

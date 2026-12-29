@@ -1,9 +1,10 @@
 import { createSaveSlot } from '../../../shared/save-slot';
-import { countries, isCountry, type Country } from './europe';
-import { advance, counterattack, duration, fortify, held, minimumHeld, missions, move, start, type Game } from './game';
+import { continents, isCountry, type Country } from './geography';
+import { advance, counterattack, duration, fortify, held, move, start, type Game } from './game';
+import { missions, worldGoals, worldId, worldMission } from './missions';
 
 type Order = { readonly type: 'build' | 'move'; readonly id: Country } | { readonly type: 'hold' | 'counterattack' };
-export type Records = Readonly<Partial<Record<Country, number>>>;
+export type Records = Readonly<Partial<Record<string, number>>>;
 export type Sound = 'full' | 'effects' | 'muted';
 
 export interface Campaign {
@@ -35,7 +36,7 @@ export const undoOrder = function (campaign: Campaign): Campaign {
 };
 
 const recordWin = function (records: Records, game: Game): Records {
-	const id = game.mission.reserve;
+	const id = game.mission.id;
 	if (game.result !== 'won' || (records[id] ?? 0) >= held(game)) return records;
 	return { ...records, [id]: held(game) };
 };
@@ -47,16 +48,29 @@ const isOrder = function (value: unknown): value is Order {
 		&& 'id' in value && typeof value.id === 'string' && isCountry(value.id);
 };
 
+// World records use the same canonical key regardless of the order of selection.
+// Original saves identify the four classic operations by their reserve country.
+const operationFor = function (id: unknown) {
+	if (typeof id !== 'string') return;
+	const classic = missions.find(m => m.id === id);
+	if (classic) return classic;
+	const parts = id.split('+');
+	const regions = continents.filter(region => parts.includes(region));
+	return regions.length && worldId(regions) === id ? regions : undefined;
+};
+
 // Only store the opening and legal orders. Replay restores undo, reports and
 // forecasts without trusting a snapshot of the board from browser storage.
 export const resume = function (data: unknown): Campaign | undefined {
 	if (!data || typeof data !== 'object' || !('operation' in data) || !('seed' in data) || !('orders' in data)) return;
 	const { operation, seed, orders } = data;
-	const mission = missions.find(m => m.reserve === operation);
-	if (!mission || typeof seed !== 'number' || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) return;
-	// At most one move and one resolution per turn, plus 11 supplies.
-	if (!Array.isArray(orders) || orders.length > duration * 3 + 1) return;
-	let campaign = begin(start(mission, seed));
+	if (typeof seed !== 'number' || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) return;
+	const choice = operationFor(operation);
+	if (!choice) return;
+	const opening = start(Array.isArray(choice) ? worldMission(choice, seed) : choice, seed);
+	// One move and resolution per turn, plus initial supplies and one per later turn.
+	if (!Array.isArray(orders) || orders.length > duration * 2 + opening.supplies + duration - 1) return;
+	let campaign = begin(opening);
 	for (const order of orders) {
 		if (!isOrder(order)) return;
 		const next = issue(campaign, order);
@@ -71,10 +85,12 @@ const key = 'experiments:continental-defense:v1';
 const bestResults = function (data: unknown): Records {
 	if (!data || typeof data !== 'object' || !('records' in data)
 		|| !data.records || typeof data.records !== 'object') return {};
-	const records: Partial<Record<Country, number>> = {};
+	const records: Partial<Record<string, number>> = {};
 	for (const [id, count] of Object.entries(data.records)) {
-		if (isCountry(id) && missions.some(m => m.reserve === id) && typeof count === 'number'
-			&& Number.isInteger(count) && count >= minimumHeld && count <= countries.length - 3) {
+		const choice = operationFor(id);
+		const goals = Array.isArray(choice) ? worldGoals(choice) : choice;
+		if (goals && typeof count === 'number' && Number.isInteger(count)
+			&& count >= goals.minimumHeld && count <= goals.maximumHeld) {
 			records[id] = count;
 		}
 	}
@@ -113,7 +129,7 @@ export const save = function (
 ) {
 	const records = recordWin(best, game);
 	const local = slot.write(JSON.stringify({
-		operation: game.mission.reserve, seed: game.seed, orders, records, sound, music, volume,
+		operation: game.mission.id, seed: game.seed, orders, records, sound, music, volume,
 	}));
 	return { records, local };
 };

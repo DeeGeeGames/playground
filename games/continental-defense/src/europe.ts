@@ -1,22 +1,16 @@
 // Public domain Natural Earth 1:10m Admin 0, populated places and Gray Earth relief.
 // Lambert conformal conic (42°/52° parallels, 10°E 47°N origin at 620,440).
 // One map unit spans 2.4 km on the standard parallels. Sources at naturalearthdata.com.
-import type boundaries from './boundaries.json';
+import boundaries from './boundaries.json';
+import type { Country as Location } from './geography';
 
 export type Country = keyof typeof boundaries;
 
-export const names = {
-	PT: 'Portugal', ES: 'Spain', FR: 'France', BE: 'Belgium', NL: 'Netherlands',
-	LU: 'Luxembourg', DE: 'Germany', DK: 'Denmark', CH: 'Switzerland', IT: 'Italy',
-	AT: 'Austria', CZ: 'Czechia', PL: 'Poland', SK: 'Slovakia', HU: 'Hungary',
-	SI: 'Slovenia', HR: 'Croatia', BA: 'Bosnia and Herzegovina', RS: 'Serbia', RO: 'Romania',
-} satisfies Record<Country, string>;
-
 export const isCountry = function (id: string): id is Country {
-	return Object.hasOwn(names, id);
+	return Object.hasOwn(boundaries, id);
 };
 
-export const countries = Object.keys(names).filter(isCountry);
+export const countries = Object.keys(boundaries).filter(isCountry);
 
 // Each playable land border appears once. Both sides use the same connection.
 const borders: readonly [Country, Country][] = [
@@ -31,6 +25,6 @@ const borders: readonly [Country, Country][] = [
 	['SI', 'HR'], ['HR', 'BA'], ['HR', 'RS'], ['BA', 'RS'], ['RS', 'RO'],
 ];
 
-export const neighbors = function (country: Country): Country[] {
+export const neighbors = function (country: Location): Location[] {
 	return borders.flatMap(([a, b]) => a === country ? [b] : b === country ? [a] : []);
 };

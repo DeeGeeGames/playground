@@ -223,7 +223,7 @@ export const experiments: readonly Experiment[] = [
 		thumbnail: './games/continental-defense/cover.webp',
 		thumbnailAlt: 'Two alien fronts converge on a defense shield in Germany.',
 		href: './games/continental-defense/',
-		description: 'Track an alien infestation across Europe. Fortify countries and move your reserve one border at a time to survive ten turns.',
+		description: 'Choose any mix of continents. Fortify countries, islands and Antarctic research stations against ten turns of alien attacks.',
 		controls: 'Mouse · Keyboard · Gamepad · Touch',
 		category: 'Turn-based strategy',
 	},
