@@ -41,6 +41,8 @@ export const runningGear = function (id: number) {
 	return {
 		reverse, width, crawler,
 		maxTurn: id === 35 ? 1.85 : crawler ? 3.3 : 4.7,
+		// Torso traverse in radians per second, independent of foot placement.
+		traverse: ([4.7, 4.1, 3.5, 2.9, 5.4, id === 35 ? 1.85 : 3.3] as const)[tier],
 		period: crawler ? .31 : light ? .39 : heavy ? .58 : tier === 1 ? .44 : .5,
 		// The six-legged platform needs short steps to keep the middle
 		// claws clear of the outside pair, even during opposite swings.
