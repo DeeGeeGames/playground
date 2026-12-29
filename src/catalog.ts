@@ -12,6 +12,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Breakiron',
+		thumbnail: './games/breakiron/cover.webp',
+		thumbnailAlt: 'Redline, a weathered armored walker, in the mining canyons of Copper Wash.',
+		href: './games/breakiron/',
+		description: 'Pick a mech and drop into Instant Action. Break three waves, duel a rival or hold the uplink. Eject into powered armor and steal a damaged mech.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: '3D mech combat',
+		status: 'Prototype',
+	},
+	{
 		title: 'Meridian Fall',
 		thumbnail: './games/meridian-fall/cover.webp',
 		thumbnailAlt: 'A Pelagic Union cruiser leads its wing past the rings of Ilex.',
