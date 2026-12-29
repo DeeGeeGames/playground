@@ -61,6 +61,8 @@ export class Unit {
 export interface Shot extends Point {
 	gun: Gun;
 	source: Unit;
+	origin: Point;
+	tube: number;
 	hostile: boolean;
 	target: Unit | undefined;
 	velocity: Point;
@@ -76,6 +78,8 @@ export interface Event {
 	size: number;
 	gun?: Gun;
 	end?: Point;
+	rounds?: readonly Shot[];
+	contact?: Point;
 }
 
 export class Battle {
@@ -144,8 +148,8 @@ export class Battle {
 		this.noted = message;
 		this.until = this.time + duration;
 	}
-	emit(kind: Cue, at: Point, color: number, size = 1) {
-		this.events.push({ kind, at: { x: at.x, y: at.y, z: at.z }, color, size });
+	emit(kind: Cue, at: Point, color: number, size = 1, contact?: Point) {
+		this.events.push({ kind, at: { x: at.x, y: at.y, z: at.z }, color, size, ...(contact && { contact }) });
 	}
 	aim(focus: boolean) {
 		const p = this.player;

@@ -1,7 +1,71 @@
-import type { Gun } from './arsenal';
-import { Plating, black, bone, brass, carbon, edge, iron, sides, steel } from './plating';
+import { Vector3, type Group, type MeshPhongMaterial } from 'three';
+import { type Gun, weapons } from './arsenal';
+import { Plating, black, bone, brass, carbon, edge, iron, joint, sides, steel } from './plating';
 
 export type Mount = 'fin' | 'shield' | 'rack' | 'gun' | 'dish' | 'drum' | 'plate' | 'stack' | 'rail' | 'jet' | 'mantle';
+
+// The same local coordinates drive the barrel geometry and each muzzle flash.
+// Transform on request so recoil, aim, animation and vehicle scale all carry through.
+export class Mounts {
+	private readonly ports = new Map<Gun, { order: number; position: () => Vector3 }[]>();
+	private readonly actions: ((dt: number) => void)[] = [];
+	private readonly recoil = new Map<Gun, number>();
+	private readonly engines: (() => Vector3)[] = [];
+
+	port(gun: Gun, parent: Group, x: number, y: number, z: number, order = 0) {
+		const ports = this.ports.get(gun) ?? [];
+		ports.push({ order, position: () => parent.localToWorld(new Vector3(x, y, z)) });
+		this.ports.set(gun, ports);
+	}
+	align() {
+		// Select tubes from both pods, then match the fan's left-to-right
+		// trajectory order while the chassis still faces local -Z.
+		for (const [gun, ports] of this.ports) {
+			const count = weapons[gun].salvo;
+			if (count < 2) continue;
+			ports.sort((a, b) => a.order - b.order);
+			const chosen = ports.slice(0, count);
+			chosen.sort((a, b) => a.position().x - b.position().x);
+			this.ports.set(gun, chosen);
+		}
+	}
+	nozzle(parent: Group, x: number, y: number, z: number) {
+		this.engines.push(() => parent.localToWorld(new Vector3(x, y, z)));
+	}
+	slide(gun: Gun, parent: Group, travel: number) {
+		const rest = parent.position.z;
+		let spin = 0;
+		const mounts = this;
+		this.actions.push(function (dt) {
+			const kick = mounts.kick(gun);
+			parent.position.z = rest + travel * kick * kick;
+			if (gun === 'rotary') {
+				spin = Math.max(kick, spin - dt * 2.5);
+				parent.rotation.z += dt * spin * 14;
+			}
+		});
+	}
+	// A quick weapon change must not transfer recoil to the next barrel.
+	// Several weapons may also fire together during a Volley.
+	fire(gun: Gun) { this.recoil.set(gun, 1); }
+	kick(gun: Gun) { return this.recoil.get(gun) ?? 0; }
+	advance(dt: number) {
+		for (const [gun, kick] of this.recoil) {
+			if (kick <= dt * 5) this.recoil.delete(gun);
+			else this.recoil.set(gun, kick - dt * 5);
+		}
+	}
+	animate(dt: number) {
+		for (const action of this.actions) action(dt);
+	}
+	muzzle(gun: Gun, index = 0) {
+		const ports = this.ports.get(gun);
+		const port = ports?.[index % ports.length];
+		if (!port) throw Error('Missing muzzle for ' + gun);
+		return port.position();
+	}
+	nozzles() { return this.engines.map(engine => engine()); }
+}
 
 const bore = function (part: Plating, x: number, y: number, z: number, size: number) {
 	part.drum(x, y, z, size, .1, steel);
@@ -9,13 +73,14 @@ const bore = function (part: Plating, x: number, y: number, z: number, size: num
 };
 
 // Stagger the launch tubes so the outer casing can taper over their shoulders.
-const launcher = function (part: Plating, x: number, y: number, z: number, size: number, rear?: number) {
+const launcher = function (part: Plating, x: number, y: number, z: number, size: number, mounts: Mounts, parent: Group, gun?: Gun, rear?: number) {
 	part.drum(x, y, z + .1, size * 3.67, .23, carbon);
 	for (let i = 0; i < 7; i++) {
 		const angle = i * Math.PI / 3;
 		const r = i === 6 ? 0 : size * 2.21;
 		const u = x + Math.sin(angle) * r, v = y + Math.cos(angle) * r;
 		bore(part, u, v, z - .034, size);
+		if (gun && i !== 6) mounts.port(gun, parent, u, v, z - .24, i);
 		part.drum(u, v, z - .155, size * .18, .16, i % 2 ? bone : brass, 'z', size * .63);
 		if (rear !== undefined) {
 			part.drum(u, v, rear, size * .94, .14, steel);
@@ -24,7 +89,7 @@ const launcher = function (part: Plating, x: number, y: number, z: number, size:
 	}
 };
 
-export const hardpoint = function (part: Plating, mount: Mount, side: number, paint: number, trim: number) {
+export const hardpoint = function (part: Plating, mount: Mount, side: number, paint: number, trim: number, mounts: Mounts, parent: Group, gun?: Gun) {
 	// The exposed trunnion and its fastener stay visible below the shoulder shroud.
 	part.drum(.41 * side, -.035, -.02, .345, .28, iron, 'x');
 	part.drum(.58 * side, -.035, -.02, .23, .095, steel, 'x');
@@ -60,7 +125,7 @@ export const hardpoint = function (part: Plating, mount: Mount, side: number, pa
 				[.48, out, .69, 1.32, 1.34, .6], [1.04, out, .65, 1.12, 1.25, .58],
 			]);
 			part.drum(out, .65, 1.04, .62, .14, iron);
-			launcher(part, out, .65, -.929, .17, 1.14);
+			launcher(part, out, .65, -.929, .17, mounts, parent, gun, 1.14);
 			part.shell('z', trim, [[-.48, out, .65, 1.39, 1.49, .56], [-.28, out, .66, 1.38, 1.46, .56]]);
 			part.hose([[side * .62, .44, -.29], [side * .84, .22, -.06], [side * .77, .12, .58], [side * .4, .31, .82]], .062, carbon);
 			part.plate(out, 1.356, .05, .175, .087, .84, iron, .02);
@@ -74,6 +139,7 @@ export const hardpoint = function (part: Plating, mount: Mount, side: number, pa
 			part.drum(out, .42, -1.36, .285, .16, trim);
 			part.drum(out, .42, -2.04, .27, .43, iron, 'z', .205);
 			bore(part, out, .42, -2.26, .24);
+			if (gun) mounts.port(gun, parent, out, .42, -2.33);
 			part.drum(0, .17, .99, .31, .18, iron);
 			part.hose([[.34 * side, .69, -.37], [.58 * side, .95, -.24], [.55 * side, .94, .35], [.34 * side, .53, .75]], .065, steel);
 			for (const y of [.03, .18, .33]) part.plate(0, y, 1.1, .42, .052, .14, steel, -.42);
@@ -87,6 +153,7 @@ export const hardpoint = function (part: Plating, mount: Mount, side: number, pa
 				part.drum(x, .41, 1.1, .14, .29, steel);
 			}
 			part.drum(0, .5, -1.21, .11, 1.27, steel);
+			if (gun) mounts.port(gun, parent, 0, .5, -2.66);
 			break;
 		case 'fin':
 			part.shell('y', paint, [[-.24, 0, -.13, .83, 1.33], [.34, out, .06, .83, 1.41], [.76, side * .42, .44, .33, .88], [1.58, side * .75, 1, .12, .47]]);
@@ -107,6 +174,7 @@ export const hardpoint = function (part: Plating, mount: Mount, side: number, pa
 				const x = out + Math.sin(i * Math.PI / 3) * .397, y = .38 + Math.cos(i * Math.PI / 3) * .397;
 				part.drum(x, y, -.95, .151, .4, iron);
 				bore(part, x, y, -1.139, .143);
+				if (gun) mounts.port(gun, parent, x, y, -1.21, i);
 			}
 			part.drum(out, .38, .88, .55, .14, trim);
 			part.drum(out, .38, 1, .414, .23, iron, 'z', .27);
@@ -141,7 +209,8 @@ export const hardpoint = function (part: Plating, mount: Mount, side: number, pa
 	}
 };
 
-export const weapon = function (part: Plating, gun: Gun, paint: number, trim: number) {
+export const weapon = function (parent: Group, metal: MeshPhongMaterial, mounts: Mounts, gun: Gun, paint: number, trim: number) {
+	const part = new Plating();
 	// Recoil cradle, breech counterweight and two exposed return cylinders.
 	part.shell('z', paint, [
 		[-1.06, 0, -.105, .65, .67], [-.58, 0, -.04, .91, .88],
@@ -154,47 +223,83 @@ export const weapon = function (part: Plating, gun: Gun, paint: number, trim: nu
 		part.drum(.347 * s, -.28, -.69, .101, .087, brass);
 	}
 	part.drum(0, -.1, -1.066, .36, .24, carbon);
+	// A ribbed inspection panel and spent-brass chute are visible in chase view.
+	part.drum(0, .04, .548, .279, .08, iron);
+	part.drum(0, .04, .597, .202, .05, carbon);
+	for (const y of [-.06, .04, .14]) part.plate(0, y, .632, .32, .03, .06, steel, .36);
+	part.hose([[.31,.31,-.74], [.46,.54,-.6], [.47,.53,-.18], [.33,.29,.07]], .045, carbon);
+	if (gun === 'cannon' || gun === 'rail' || gun === 'rotary') {
+		part.plate(0, -.495, .246, .49, .23, .43, steel, -.17);
+		part.plate(0, -.575, .395, .37, .135, .23, black, -.17);
+	}
+
 	switch (gun) {
-		case 'rotary':
+		case 'rotary': {
+			const spindle = joint(parent, 0, -.1, 0);
+			const cluster = new Plating();
 			for (let i = 0; i < 5; i++) {
-				const x = Math.cos(i * Math.PI * .4) * .22, y = -.1 + Math.sin(i * Math.PI * .4) * .22;
-				part.drum(x, y, -1.88, .095, 1.52, steel);
-				bore(part, x, y, -2.615, .083);
+				const x = Math.cos(i * Math.PI * .4) * .22, y = Math.sin(i * Math.PI * .4) * .22;
+				cluster.drum(x, y, -1.88, .095, 1.52, steel);
+				bore(cluster, x, y, -2.615, .083);
+				mounts.port(gun, spindle, x, y, -2.685);
 			}
-			part.drum(0, -.1, -2.31, .36, .17, iron);
-			part.drum(0, -.1, -1.34, .39, .22, trim);
+			cluster.drum(0, 0, -2.31, .36, .27, iron);
+			cluster.drum(0, 0, -1.34, .39, .22, trim);
+			cluster.drum(.34, 0, -2.31, .056, .243, brass);
+			cluster.fit(spindle, metal);
+			mounts.slide(gun, spindle, .085);
 			break;
+		}
 		case 'hunter': case 'sworn': case 'wire':
 			part.drum(0, -.09, -1.37, .46, .59, paint, 'z', .373);
-			launcher(part, 0, -.09, -1.794, .12);
+			launcher(part, 0, -.09, -1.794, .12, mounts, parent, gun);
 			break;
 		case 'cannon': case 'rail': {
 			const radius = gun === 'rail' ? .117 : .195;
 			const length = gun === 'rail' ? 2.35 : 1.75;
-			part.drum(0, -.1, -1.2 - length / 2, radius, length, steel, 'z', radius + .04);
+			const slide = joint(parent, 0, 0, 0);
+			const barrel = new Plating();
+			barrel.drum(0, -.1, -1.2 - length / 2, radius, length, steel, 'z', radius + .04);
 			part.drum(0, -.1, -1.47, .256, .65, iron, 'z', .314);
 			part.drum(0, -.1, -1.71, .268, .14, trim);
 			part.drum(0, .129, -1.39, .083, .94, steel);
 			part.drum(0, .129, -1.84, .112, .137, iron);
 			const end = -1.2 - length;
-			part.shell('z', iron, [[end - .16, 0, -.1, .52, .54], [end + .03, 0, -.1, .59, .58], [end + .48, 0, -.1, .386, .412]]);
-			bore(part, 0, -.1, end - .16, radius + .055);
-			for (const z of [.01, .11, .21]) part.plate(0, .162, end + z, .24, .075, .055, black);
+			barrel.shell('z', iron, [[end - .16, 0, -.1, .52, .54], [end + .03, 0, -.1, .59, .58], [end + .48, 0, -.1, .386, .412]]);
+			bore(barrel, 0, -.1, end - .16, radius + .055);
+			for (const z of [.01, .11, .21]) {
+				barrel.plate(0, .162, end + z, .24, .075, .055, black);
+				barrel.drum(0, -.1, end + z, .046, .61, carbon, 'x');
+			}
+			if (gun === 'rail') {
+				for (const s of sides) barrel.plate(.165*s, -.1, -2.62, .11, .23, 1.14, iron);
+				for (const z of [-2.26,-2.47,-2.68,-2.89]) barrel.drum(0, -.1, z, .239, .085, brass);
+			}
+			barrel.fit(slide, metal);
+			mounts.slide(gun, slide, gun === 'rail' ? .32 : .235);
+			mounts.port(gun, slide, 0, -.1, end - .23);
 			break;
 		}
 		case 'mortar': case 'breach':
 			part.drum(0, -.08, -1.49, .46, .83, iron, 'z', .38);
 			part.drum(0, -.08, -1.79, .48, .15, trim);
 			bore(part, 0, -.08, -1.936, .43);
+			mounts.port(gun, parent, 0, -.08, -2.01);
 			break;
 		case 'mine': case 'bomb':
 			part.shell('z', iron, [[-1.85, 0, -.23, .66, .4], [-1.57, 0, -.21, .81, .71], [-1, 0, -.12, .76, .7]]);
 			for (const s of sides) part.drum(.187 * s, -.397, -1.33, .203, .78, trim, 'y');
+			mounts.port(gun, parent, 0, -.805, -1.33);
 			break;
 		case 'torch': case 'flux': case 'slag':
 			part.drum(0, -.09, -1.5, .22, .91, steel);
 			part.drum(0, -.09, -1.92, .37, .41, trim, 'z', .265);
 			bore(part, 0, -.09, -2.116, .32);
+			for (let i = 0; i < 8; i++) {
+				const t = i * Math.PI / 4;
+				part.drum(Math.sin(t) * .273, -.09 + Math.cos(t) * .273, -2.175, .037, .054, brass);
+			}
+			mounts.port(gun, parent, 0, -.09, -2.21);
 			part.hose([[.26, -.25, -.7], [.36, -.52, -.9], [.26, -.52, -1.7], [0, -.21, -1.91]], .067, brass);
 			break;
 		case 'gravity': case 'pulse': case 'beam': case 'plasma': case 'ion':
@@ -204,12 +309,20 @@ export const weapon = function (part: Plating, gun: Gun, paint: number, trim: nu
 					[-1.62, .32 * s, -.06, .205, .66], [-1.09, .24 * s, -.07, .17, .55],
 				]);
 				part.shell('z', trim, [[-1.89, .308 * s, -.07, .21, .605], [-1.74, .32 * s, -.06, .232, .665]]);
-				if (gun === 'gravity') bore(part, s * .238, -.128, -2.313, .129);
+				if (gun === 'gravity') {
+					bore(part, s * .238, -.128, -2.313, .129);
+					mounts.port(gun, parent, s * .238, -.128, -2.38);
+				}
+				if (gun === 'plasma' || gun === 'ion') {
+					for (const z of [-1.45, -1.57, -1.69]) part.plate(.418*s, -.08, z, .068, .45, .076, brass);
+				}
 			}
 			part.drum(0, -.1, -1.51, .16, .79, steel);
 			for (const z of [-1.38, -1.59, -1.8]) part.drum(0, -.1, z, .217, .09, carbon);
 			part.drum(0, -.1, -1.92, .137, .08, black);
 			part.drum(0, -.1, -1.97, .086, .03, 0x93cccc);
+			if (gun !== 'gravity') mounts.port(gun, parent, 0, -.1, -2.01);
 			break;
 	}
+	part.fit(parent, metal);
 };
