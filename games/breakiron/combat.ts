@@ -3,7 +3,7 @@ import { inRange, type Battle, type Unit } from './battle';
 import { advanceGait } from './gait';
 import type { Controls } from './input';
 import { clamp, detour, distance, heading, lerp, obstruction, pushOut, wrap } from './spatial';
-import { fire, projectiles } from './weapons';
+import { fire, muzzleReach, projectiles } from './weapons';
 
 const activate = function (b: Battle, u: Unit, target: Unit | undefined) {
 	if (u.cooldown > 0) return;
@@ -81,8 +81,15 @@ const motion = function (b: Battle, u: Unit, dx: number, dz: number, boost: bool
 const pilot = function (b: Battle, i: Controls, dt: number, sensitivity: number, invert: boolean) {
 	const p = b.player;
 	timers(b, p, dt);
-	if (i.turn) { p.yaw += Math.PI; p.pitch = 0; }
-	p.yaw += i.aimX * dt * 3.35 * sensitivity;
+	const limit = p.gait.gear.traverse * dt;
+	if (i.turn && !p.turnRemaining) {
+		p.turnRemaining = Math.PI;
+		p.pitch = 0;
+	}
+	const turning = p.turnRemaining > 0;
+	const manual = turning ? Math.min(limit, p.turnRemaining) : clamp(i.aimX * dt * 3.35 * sensitivity, -limit, limit);
+	p.yaw += manual;
+	if (turning) p.turnRemaining -= manual;
 	p.pitch = clamp(p.pitch + i.aimY * dt * 1.9 * sensitivity * (invert ? -1 : 1), -.84, .78);
 	if (i.cycle) {
 		b.blocked = 0;
@@ -92,8 +99,8 @@ const pilot = function (b: Battle, i: Controls, dt: number, sensitivity: number,
 	}
 	b.aim(i.focus);
 	const t = b.target;
-	if (t && i.focus && t.effect !== 'Foil' && Math.abs(i.aimX) < .5 && Math.abs(i.aimY) < .5) {
-		p.yaw += clamp(wrap(heading(p, t) - p.yaw), -4.6 * dt, 4.6 * dt);
+	if (!turning && t && i.focus && t.effect !== 'Foil' && Math.abs(i.aimX) < .5 && Math.abs(i.aimY) < .5) {
+		p.yaw += clamp(wrap(heading(p, t) - p.yaw), -limit - manual, limit - manual);
 		p.pitch = lerp(p.pitch, Math.atan2(t.center.y - p.center.y, distance(p, t)), 13 * dt);
 	}
 	const dx = Math.cos(p.yaw) * i.moveX + Math.sin(p.yaw) * i.moveY;
@@ -135,7 +142,11 @@ const bot = function (b: Battle, u: Unit, dt: number) {
 	const p = b.player;
 	const d = distance(u, p);
 	const angle = heading(u, p);
-	u.yaw += clamp(wrap(angle - u.yaw), -2.5 * dt, 2.5 * dt);
+	const limit = u.gait.gear.traverse * .72 * dt;
+	u.yaw += clamp(wrap(angle - u.yaw), -limit, limit);
+	// A pilot jumping overhead can be ahead of the torso but behind the muzzle.
+	const offset = wrap(angle - u.yaw);
+	const aligned = Math.abs(offset) <= .24 && d * Math.cos(offset) > u.size * muzzleReach;
 	u.pitch = Math.atan2(p.center.y - u.center.y, d);
 	const wall = obstruction(u.center, p.center, b.blocks).block;
 	u.think -= dt;
@@ -154,7 +165,7 @@ const bot = function (b: Battle, u: Unit, dt: number) {
 		u.think = 1.1 + b.random() * .9;
 		if (u.steer && distance(u, u.steer) < 3) u.steer = undefined;
 		if (!u.steer || !wall) u.steer = detour(u, p, b.blocks, u.radius);
-		const trigger = u.data.system === 'Volley' ? b.time > 5 && d < 75 :
+		const trigger = u.data.system === 'Volley' ? aligned && b.time > 5 && d < 75 :
 			u.data.system === 'Quench' ? u.heat > 65 : u.hp < u.data.hp * .8;
 		if (trigger && b.setup.level > 0 && !wall && !u.overheated && p.effect !== 'Veil') activate(b, u, p);
 	}
@@ -168,7 +179,7 @@ const bot = function (b: Battle, u: Unit, dt: number) {
 	const jumping = !!wall && u.fuel > .3 && u.y <= 10 && u.vy >= 0 && b.time > 3;
 	motion(b, u, Math.sin(toward) * forward + Math.cos(toward) * lateral,
 		-Math.cos(toward) * forward + Math.sin(toward) * lateral, jumping, dt);
-	if (u.reload || u.overheated || p.effect === 'Veil' || Math.abs(wrap(angle - u.yaw)) > .24 ||
+	if (u.reload || u.overheated || p.effect === 'Veil' || !aligned ||
 		(wall?.kind === 'rock' && u.gun !== 'mortar') || d > w.range || (b.seat === u && b.board > 0)) {
 		u.charge = 0;
 		return;

@@ -64,6 +64,8 @@ const blast = function (b: Battle, at: Point, gun: Gun, power: number, hostile: 
 	}
 };
 
+export const muzzleReach = 1.9;
+
 export const fire = function (b: Battle, u: Unit, gun: Gun, target: Unit | undefined, factor = 1, salvo = false) {
 	const w = weapons[gun];
 	if (target && distance(u, target) > w.range) target = undefined;
@@ -76,7 +78,7 @@ export const fire = function (b: Battle, u: Unit, gun: Gun, target: Unit | undef
 	const power = w.damage * factor * (u.power > 0 ? 1.4 : 1) *
 		(enemy ? [.43, .71, .98][b.setup.level] ?? .71 : 1);
 	const height = size * (w.family === 'Ordnance' ? 5 : 3.7);
-	const muzzle = { x: u.x + Math.cos(u.yaw) * size * 1.45 + Math.sin(u.yaw) * size * 1.9, y: u.y + height, z: u.z + Math.sin(u.yaw) * size * 1.45 - Math.cos(u.yaw) * size * 1.9 };
+	const muzzle = { x: u.x + Math.cos(u.yaw) * size * 1.45 + Math.sin(u.yaw) * size * muzzleReach, y: u.y + height, z: u.z + Math.sin(u.yaw) * size * 1.45 - Math.cos(u.yaw) * size * muzzleReach };
 	if (obstruction(u.center, muzzle, b.blocks).block) Object.assign(muzzle, u.center);
 	const range = target ? distance(u, target) : gun === 'mortar' ? clamp(70 + u.pitch * 110, 12, 155) : w.range;
 	const lead = target && w.speed && gun !== 'mortar' ? Math.min(.5, range / w.speed) * (enemy ? .35 : .85) : 0;
@@ -85,7 +87,7 @@ export const fire = function (b: Battle, u: Unit, gun: Gun, target: Unit | undef
 	const angle = heading(muzzle, aim);
 	const pitch = Math.atan2(aim.y - muzzle.y, distance(muzzle, aim));
 	const spread = (gun === 'rotary' ? .06 : gun === 'torch' || gun === 'flux' ? .085 : 0) +
-		(enemy ? ([.084, .049, .025][b.setup.level] ?? .05) + (b.player.effect === 'Foil' ? .32 : 0) : 0);
+		(enemy ? ([.11, .072, .046][b.setup.level] ?? .072) + (b.player.effect === 'Foil' ? .32 : 0) : 0);
 	if (u.effect === 'Veil') u.active = 0;
 	u.kick = 1;
 	if (!salvo) {

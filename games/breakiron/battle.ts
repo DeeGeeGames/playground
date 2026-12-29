@@ -25,6 +25,7 @@ export class Unit {
 	vz = 0;
 	vy = 0;
 	yaw = 0;
+	turnRemaining = 0;
 	pitch = 0;
 	hip = 0;
 	readonly gait: Gait;
@@ -179,12 +180,12 @@ export class Battle {
 	}
 	eject() {
 		const old = this.player;
-		old.charge = 0;
+		old.charge = old.turnRemaining = 0;
 		if (old.hp > 0) this.vacant.push(old);
 		const suit = this.suitReserve ?? new Unit(this.setup.suit, old.x, old.z);
 		suit.x = old.x;
 		suit.z = old.z;
-		suit.vx = suit.vz = suit.charge = 0;
+		suit.vx = suit.vz = suit.charge = suit.turnRemaining = 0;
 		this.suitReserve = undefined;
 		suit.y = Math.max(4, old.y + 3);
 		suit.yaw = suit.hip = old.yaw;
@@ -210,7 +211,6 @@ export class Battle {
 			unit.hp = Math.max(unit.hp, unit.data.hp * .68);
 		} else this.vacant = this.vacant.filter(u => u !== unit);
 		unit.enemy = false;
-		unit.yaw = unit.hip = this.player.yaw;
 		unit.pitch = this.player.pitch;
 		this.suitReserve = this.player;
 		this.player = unit;
