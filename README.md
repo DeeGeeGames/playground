@@ -30,6 +30,8 @@ cp -R templates/basic games/my-idea
    `games/my-idea/src/main.ts`. The template already has an ECSpresso world,
    Pixi rendering, input, timers, tweens, coroutines, and cleanup.
 2. Add an entry to `src/catalog.ts` with `href: './games/my-idea/'`.
+   Include a thumbnail and thumbnailAlt. Production builds use the catalog title,
+   description and artwork for X and Open Graph link previews.
 3. Open that link. No package, server, workflow, or build configuration changes
    are needed. Refresh the page to rebuild, including newly added folders.
 
