@@ -3,6 +3,7 @@ import { spec, weight, type Gun } from './arsenal';
 import { armorMaterial } from './armor';
 import { buildCrawler } from './crawlers';
 import { fuselage, type Cab } from './fuselage';
+import { createGait, runningGear, type Gait } from './gait';
 import { buildLeg } from './legs';
 import { hardpoint, Mounts, weapon, type Mount } from './mounts';
 import { Plating, black, carbon, edge, iron, joint, sides, steel } from './plating';
@@ -11,29 +12,28 @@ interface Pattern {
 	mount: Mount;
 	second: Mount;
 	cab: Cab;
-	reverse: boolean;
 	span: number;
 }
 
 // The second production run replaces the port mount and changes the forearms.
 const patterns: readonly Pattern[] = [
-	{ mount: 'fin', second: 'jet', cab: 'cockpit', reverse: true, span: 1.26 },
-	{ mount: 'jet', second: 'rack', cab: 'optic', reverse: false, span: 1.32 },
-	{ mount: 'dish', second: 'fin', cab: 'helmet', reverse: true, span: 1.3 },
-	{ mount: 'plate', second: 'gun', cab: 'bunker', reverse: true, span: 1.4 },
-	{ mount: 'shield', second: 'dish', cab: 'helmet', reverse: false, span: 1.54 },
-	{ mount: 'rail', second: 'plate', cab: 'cockpit', reverse: true, span: 1.43 },
-	{ mount: 'rack', second: 'jet', cab: 'optic', reverse: false, span: 1.48 },
-	{ mount: 'rack', second: 'gun', cab: 'spear', reverse: true, span: 1.73 },
-	{ mount: 'drum', second: 'gun', cab: 'bunker', reverse: true, span: 1.72 },
-	{ mount: 'jet', second: 'rail', cab: 'cockpit', reverse: false, span: 1.57 },
-	{ mount: 'stack', second: 'drum', cab: 'optic', reverse: true, span: 1.81 },
-	{ mount: 'fin', second: 'rack', cab: 'helmet', reverse: false, span: 1.59 },
-	{ mount: 'rack', second: 'drum', cab: 'bunker', reverse: true, span: 1.83 },
-	{ mount: 'shield', second: 'stack', cab: 'cockpit', reverse: false, span: 1.95 },
-	{ mount: 'rail', second: 'gun', cab: 'bunker', reverse: false, span: 1.77 },
-	{ mount: 'drum', second: 'shield', cab: 'optic', reverse: false, span: 1.9 },
-	{ mount: 'plate', second: 'fin', cab: 'helmet', reverse: false, span: .94 },
+	{ mount: 'fin', second: 'jet', cab: 'cockpit', span: 1.26 },
+	{ mount: 'jet', second: 'rack', cab: 'optic', span: 1.32 },
+	{ mount: 'dish', second: 'fin', cab: 'helmet', span: 1.3 },
+	{ mount: 'plate', second: 'gun', cab: 'bunker', span: 1.4 },
+	{ mount: 'shield', second: 'dish', cab: 'helmet', span: 1.54 },
+	{ mount: 'rail', second: 'plate', cab: 'cockpit', span: 1.43 },
+	{ mount: 'rack', second: 'jet', cab: 'optic', span: 1.48 },
+	{ mount: 'rack', second: 'gun', cab: 'spear', span: 1.73 },
+	{ mount: 'drum', second: 'gun', cab: 'bunker', span: 1.72 },
+	{ mount: 'jet', second: 'rail', cab: 'cockpit', span: 1.57 },
+	{ mount: 'stack', second: 'drum', cab: 'optic', span: 1.81 },
+	{ mount: 'fin', second: 'rack', cab: 'helmet', span: 1.59 },
+	{ mount: 'rack', second: 'drum', cab: 'bunker', span: 1.83 },
+	{ mount: 'shield', second: 'stack', cab: 'cockpit', span: 1.95 },
+	{ mount: 'rail', second: 'gun', cab: 'bunker', span: 1.77 },
+	{ mount: 'drum', second: 'shield', cab: 'optic', span: 1.9 },
+	{ mount: 'plate', second: 'fin', cab: 'helmet', span: .94 },
 ];
 
 export const buildRig = function (id: number, enemy: boolean) {
@@ -47,13 +47,12 @@ export const buildRig = function (id: number, enemy: boolean) {
 	const lit = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 	let canopy: MeshPhongMaterial | undefined;
 	const finish = function (move: ReturnType<typeof buildCrawler>) {
-		const pose = function (stride: number, speed: number, airborne: boolean, recoil: number,
-			twist: number, pitch: number, boost: boolean, hit: number, dt = 0) {
-			move(stride, speed, airborne, recoil, twist, pitch, boost, hit);
+		const pose = function (gait: Gait, recoil: number, twist: number, pitch: number, hit: number, dt = 0) {
+			move(gait, recoil, twist, pitch, hit);
 			mounts.animate(dt);
 			metal.emissive.setRGB(hit * .035, hit * .031, hit * .026);
 		};
-		pose(0, 0, false, 0, 0, 0, false, 0);
+		pose(createGait(id), 0, 0, 0, 0);
 		mounts.align();
 		return {
 			root, metal, pose, mounts,
@@ -73,7 +72,7 @@ export const buildRig = function (id: number, enemy: boolean) {
 	if (tier === 5) return finish(buildCrawler(id, root, metal, lit, paint, lamp, trim, mounts));
 	const pattern = patterns[Math.floor(id / 2)];
 	if (!pattern) throw new Error('Missing chassis');
-	const mass = ([.81, .94, 1.06, 1.2, .68] as const)[tier];
+	const { width: mass, reverse } = runningGear(id);
 	const { span, cab } = pattern;
 	const hips = joint(root, 0, 2.95, 0);
 	const hull = joint(hips, 0, 1.36, 0);
@@ -126,7 +125,7 @@ export const buildRig = function (id: number, enemy: boolean) {
 	}
 	const underslung = !dispenser && !onShoulder(auxiliary);
 	for (const side of sides) {
-		legs.push(buildLeg(hips, metal, side, pattern.reverse, mass, paint, trim));
+		legs.push(buildLeg(hips, metal, side, reverse, mass, paint, trim));
 		const shoulder = joint(hull, span * side, .42, 0);
 		shoulder.scale.setScalar(suit ? .62 : Math.min(1.08, mass));
 		const mount = new Plating();
@@ -160,20 +159,24 @@ export const buildRig = function (id: number, enemy: boolean) {
 	core.fit(chassis, metal);
 	lights.fit(chassis, lit);
 	for (const side of sides) mounts.nozzle(chassis, .73 * side, -.04, 1.785);
-	const pose = function (stride: number, speed: number, airborne: boolean, recoil: number,
-		twist: number, pitch: number, _boost: boolean, hit: number) {
-		const gait = airborne ? 0 : speed;
-		const rock = Math.sin(stride) * gait;
-		hips.position.y = 2.95 - .13 * Math.cos(stride * 2) * gait - .08 * recoil;
-		for (const leg of legs) leg(stride, speed, airborne);
-		hull.rotation.set(pitch * .58 - .065 - .1 * gait + .11 * recoil + .07 * hit, twist, .036 * rock, 'YXZ');
-		hull.position.z = recoil * .16 - gait * .08;
+	const pose = function (gait: Gait, recoil: number, twist: number, pitch: number, hit: number) {
+		hips.position.x = gait.sway;
+		hips.position.y = 2.95 + gait.heave - .08 * recoil;
+		// Both legs share one suspended pelvis. Lower it to keep the more
+		// extended leg in reach without dragging the other tread off its mark.
+		for (const [index, leg] of legs.entries()) {
+			const foot = gait.feet[index];
+			if (foot) hips.position.y = Math.min(hips.position.y, leg.prepare(foot));
+		}
+		for (const leg of legs) leg.solve();
+		hull.rotation.set(pitch * .58 - .065 + gait.lean + .11 * recoil + .07 * hit, twist, gait.roll, 'YXZ');
+		hull.position.z = recoil * .16 + gait.lean * .82;
 		for (const { arm, shoulder, wrist, side, gun, podGun } of arms) {
 			const kick = Math.max(mounts.kick(gun), side > 0 && underslung ? mounts.kick(auxiliary) : 0);
 			shoulder.position.z = podGun ? mounts.kick(podGun) * .16 : 0;
-			shoulder.rotation.x = pitch * .42 + .065 + .1 * gait;
-			arm.rotation.x = side * .15 * rock - .1 * kick;
-			wrist.rotation.x = pitch * .42 + .065 + .1 * gait - arm.rotation.x;
+			shoulder.rotation.x = pitch * .42 + .065 - gait.lean;
+			arm.rotation.x = side * .19 * gait.armSwing - .1 * kick;
+			wrist.rotation.x = pitch * .42 + .065 - gait.lean - arm.rotation.x;
 			wrist.position.z = -.04 + .18 * kick;
 		}
 	};

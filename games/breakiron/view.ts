@@ -80,8 +80,8 @@ export const createView = function (canvas: HTMLCanvasElement) {
 			if (shot?.source === u) rig.mounts.fire(shot.gun);
 		}
 		const idle = .012 * Math.sin(clock * 1.6);
-		rig.pose(u.stride, Math.min(1, Math.hypot(u.vx, u.vz) / u.data.speed), u.y > .06, u.kick,
-			b ? u.hip - u.yaw : .13 + idle * 5, u.pitch + idle, u.jet, u.hit, dt);
+		rig.pose(u.gait, u.kick,
+			b ? u.hip - u.yaw : .13 + idle * 5, u.pitch + idle, u.hit, dt);
 		if (!b || (!u.enemy && u !== b.player)) rig.metal.field.value.setScalar(0);
 	};
 	const render = function (dt: number, b: Battle | undefined, id: number, map: number, hangar: boolean, paused: boolean) {
@@ -117,18 +117,21 @@ export const createView = function (canvas: HTMLCanvasElement) {
 		if (b) {
 			const p = b.player, s = Math.max(.65, p.size);
 			const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
-			const right = portrait ? 1.25 : 3.5;
-			const back = (portrait ? 16 : 13.5) * Math.cos(p.pitch);
-			const lift = Math.max(1, 6.1 - Math.sin(p.pitch) * 10);
+			// Look over the inside of the shoulder, even when a wall pushes
+			// the camera forward. Crawlers need more room for their rear claws.
+			const right = portrait ? 1.25 : 2.75;
+			const back = (portrait ? 16 : p.gait.gear.crawler ? 18 : 16.25) * Math.cos(p.pitch);
+			// Clear the shoulder when tracking a target below the airborne rig.
+			const lift = Math.max(1, (portrait ? 6.1 : 7.6) - Math.sin(p.pitch) * (!portrait && p.pitch < 0 ? 15 : 10));
 			const jolt = p.kick * .12 + b.hurt * .29;
 			const eye = { x: p.x + (right * cos - back * sin) * s, z: p.z + (right * sin + back * cos) * s,
-				y: p.center.y + lift * s + Math.sin(clock * 103) * jolt + Math.sin(p.stride * 2) * .048 };
+				y: p.center.y + lift * s + Math.sin(clock * 103) * jolt + p.gait.heave * .27 };
 			const hit = obstruction(p.center, eye, b.blocks, .4);
 			const pos = between(p.center, eye, Math.max(0, hit.t - .018));
-			hide = hit.t < .65;
+			hide = hit.t < (portrait ? .65 : .55);
 			camera.position.set(pos.x, pos.y, pos.z);
-			camera.fov = (portrait ? 70 : 54) + (p.jet ? 3 : 0);
-			camera.lookAt(p.x + sin * 44, p.center.y + 44 * Math.tan(p.pitch) - 1, p.z - cos * 44);
+			camera.fov = (portrait ? 70 : 60) + (p.jet ? 3 : 0);
+			camera.lookAt(p.x + sin * 44, p.center.y + 44 * Math.tan(p.pitch) - (portrait ? 1 : 3), p.z - cos * 44);
 		} else {
 			const arc = .61 + Math.sin(clock * .23) * (hangar ? .67 : .14);
 			hero.hip = Math.PI + arc;

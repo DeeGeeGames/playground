@@ -1,4 +1,5 @@
 import { scale, seeking, spec, weight, weapons, type Gun } from './arsenal';
+import { createGait, type Gait } from './gait';
 import { makeMap, type Block } from './maps';
 import { distance, heading, obstruction, wrap, type Point } from './spatial';
 
@@ -26,7 +27,7 @@ export class Unit {
 	yaw = 0;
 	pitch = 0;
 	hip = 0;
-	stride = 0;
+	readonly gait: Gait;
 	hit = 0;
 	kick = 0;
 	hp: number;
@@ -45,6 +46,7 @@ export class Unit {
 	steer: Point | undefined;
 	think = 0;
 	constructor(public id: number, public x: number, public z: number, public enemy = false) {
+		this.gait = createGait(id, this);
 		this.hp = this.data.hp;
 		this.fuel = this.data.jets;
 	}
@@ -136,7 +138,7 @@ export class Battle {
 				this.wave === 3 && i === 0 ? this.setup.map === 2 ? 35 : 24 + Math.floor(this.random() * 8) :
 				this.wave === 2 && i === 1 && this.setup.map === 1 ? 34 : Math.floor(this.random() * (this.wave === 2 ? 14 : 24));
 			const bot = new Unit(id, site[0], site[1], true);
-			bot.yaw = bot.hip = heading(bot, this.player);
+			bot.yaw = bot.hip = bot.gait.hip = heading(bot, this.player);
 			bot.reload = this.setup.mode === 1 ? .85 : (this.wave === 1 ? 3 : 1.4) + i * .5;
 			bot.y = this.wave === 1 ? 0 : 16;
 			this.enemies.push(bot);

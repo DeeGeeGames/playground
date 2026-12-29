@@ -1,12 +1,16 @@
-import type { Group, MeshPhongMaterial } from 'three';
+import { Euler, MathUtils, Quaternion, Vector3, type Group, type MeshPhongMaterial } from 'three';
+import { bootYaw, type FootPose } from './gait';
 import { Plating, brass, carbon, edge, iron, joint, sides, steel } from './plating';
 
 const ankleHeight = .46;
+const toeEdge = -1.13, heelEdge = .87;
+const hingeZ = -.45, hingeY = -.255;
+const lateral = new Vector3(1, 0, 0), up = new Vector3(0, 1, 0);
 
 // The two forward spades straddle a central pivot. A shorter rear spur
 // gives the walker a third contact point when it braces to fire.
 const stabilizers = function (reverse: boolean, paint: number, trim: number) {
-	const foot = new Plating();
+	const foot = new Plating(), spades = new Plating();
 	foot.drum(0, 0, 0, .225, .84, iron, 'x');
 	foot.shell('y', steel, [
 		[-.32, 0, .02, .59, .57], [-.16, 0, -.03, .84, .77], [.1, 0, 0, .64, .27],
@@ -15,22 +19,30 @@ const stabilizers = function (reverse: boolean, paint: number, trim: number) {
 		const tip = (reverse ? .44 : .39) * toe;
 		foot.drum(.427 * toe, 0, 0, .145, .07, edge, 'x');
 		foot.drum(.466 * toe, 0, 0, .085, .065, carbon, 'x');
+		spades.shell('z', iron, [
+			[toeEdge, tip, -.404, .19, .112, .22], [-.84, tip, -.352, .39, .216, .26],
+			[hingeZ, toe * .29, -.299, .42, .322],
+		]);
 		foot.shell('z', iron, [
-			[-1.13, tip, -.404, .19, .112, .22], [-.84, tip, -.352, .39, .216, .26],
-			[-.45, toe * .29, -.299, .42, .322], [-.1, toe * .21, -.22, .24, .21],
+			[hingeZ, toe * .29, -.299, .42, .322], [-.1, toe * .21, -.22, .24, .21],
+		]);
+		spades.shell('z', paint, [
+			[-.94, tip, -.302, .24, .087], [-.63, toe * .356, -.201, .41, .235],
+			[hingeZ, toe * .315, -.145, .367, .242],
 		]);
 		foot.shell('z', paint, [
-			[-.94, tip, -.302, .24, .087], [-.63, toe * .356, -.201, .41, .235],
+			[hingeZ, toe * .315, -.145, .367, .242],
 			[-.21, toe * .26, -.071, .31, .251], [.07, toe * .25, -.108, .24, .184],
 		]);
-		foot.drum(.291 * toe, -.155, -.46, .074, .18, trim);
+		foot.drum(.29 * toe, hingeY, hingeZ, .123, .446, steel, 'x');
+		foot.drum(.516 * toe, hingeY, hingeZ, .073, .038, trim, 'x');
 	}
 	foot.shell('z', iron, [
 		[.04, 0, -.087, .45, .27], [.41, 0, -.21, .39, .32],
-		[.65, 0, -.35, .55, .22, .22], [.87, 0, -.4, .36, .12, .2],
+		[.65, 0, -.35, .55, .22, .22], [heelEdge, 0, -.4, .36, .12, .2],
 	]);
 	foot.drum(0, -.23, .46, .113, .53, steel, 'x');
-	return foot;
+	return { foot, spades };
 };
 
 export const buildLeg = function (hips: Group, material: MeshPhongMaterial, side: number, reverse: boolean, width: number, paint: number, trim: number) {
@@ -102,8 +114,12 @@ export const buildLeg = function (hips: Group, material: MeshPhongMaterial, side
 	]);
 	lower.drum(side * .366, -.83, 0, .126, .39, steel, 'x');
 	lower.fit(shin, material).scale.set(width, 1, width);
-	stabilizers(reverse, paint, trim).fit(foot, material).scale.set(width, 1, width);
-	foot.rotation.y = -side * .116;
+	const shoe = stabilizers(reverse, paint, trim);
+	shoe.foot.fit(foot, material).scale.set(width, 1, width);
+	const hinge = joint(foot, 0, hingeY, hingeZ * width);
+	const forefoot = shoe.spades.fit(hinge, material);
+	forefoot.scale.set(width, 1, width);
+	forefoot.position.copy(hinge.position).negate();
 
 	// Telescoping actuator across the inside of the knee. Its top pin
 	// moves with the thigh and the sliding end follows the lower link.
@@ -116,18 +132,40 @@ export const buildLeg = function (hips: Group, material: MeshPhongMaterial, side
 	cylinder.drum(0, -.693, 0, .12, .095, steel, 'y');
 	cylinder.drum(0, 0, 0, .122, .31, steel, 'x');
 	cylinder.fit(ram, material);
-	return function (stride: number, speed: number, airborne: boolean) {
-		const swing = side * Math.sin(stride);
-		const lift = airborne ? .49 + side * .22 : Math.max(0, swing) * speed * .54;
-		const reach = airborne ? .26 + side * .46 : side * Math.cos(stride) * speed * .87;
-		const drop = hips.position.y - ankleHeight - lift;
-		const length = Math.hypot(drop, reach);
-		const elbow = Math.acos(Math.min(1, (length * length - femur * femur - tibia * tibia) / (2 * femur * tibia)));
+	const ankle = new Vector3();
+	const shoeAngles = new Euler(0, 0, 0, 'YXZ'), orientation = new Quaternion();
+	const bones = femur * femur + tibia * tibia, span = 2 * femur * tibia;
+	// Keep a small bend in both knees as the hips pass between the two feet.
+	const reachSquared = bones + span * Math.cos(.28);
+	const prepare = function (pose: FootPose) {
+		const yaw = bootYaw(pose, side);
+		orientation.setFromEuler(shoeAngles.set(-pose.roll, yaw, 0));
+		// The heel rolls up around the hinge while the spades bear the load.
+		// Uncurl them once the foot has clearance to swing forward.
+		hinge.rotation.x = Math.max(0, pose.roll) * (1 - MathUtils.smoothstep(pose.lift, 0, .3));
+		const edgeZ = (pose.roll > 0 ? toeEdge : heelEdge) * width;
+		ankle.set(0, -ankleHeight, edgeZ);
+		if (pose.roll > 0) ankle.sub(hinge.position).applyQuaternion(hinge.quaternion).add(hinge.position);
+		ankle.applyAxisAngle(lateral, -pose.roll);
+		// Move the ankle by the inverse displacement of the supporting edge,
+		// then express it relative to this hip in the chassis frame.
+		ankle.set(0, -ankle.y, edgeZ - ankle.z).applyAxisAngle(up, yaw);
+		ankle.x += pose.x - hips.position.x - thigh.position.x;
+		ankle.y += pose.lift;
+		ankle.z += pose.z - hips.position.z;
+		return ankle.y + Math.sqrt(Math.max(0, reachSquared - ankle.x ** 2 - ankle.z ** 2));
+	};
+	const solve = function () {
+		const drop = hips.position.y - ankle.y;
+		const vertical = Math.hypot(drop, ankle.x);
+		const elbow = Math.acos(MathUtils.clamp((vertical ** 2 + ankle.z ** 2 - bones) / span, -1, 1));
 		const bend = Math.atan2(tibia * Math.sin(elbow), femur + tibia * Math.cos(elbow));
-		thigh.rotation.x = Math.atan2(-reach, drop) + facing * bend;
+		// Tilt the entire knee plane toward the planted ankle for lateral steps.
+		thigh.rotation.set(Math.atan2(-ankle.z, vertical) + facing * bend, 0, Math.atan2(ankle.x, drop), 'ZXY');
 		shin.rotation.x = -facing * elbow;
-		foot.rotation.x = -thigh.rotation.x - shin.rotation.x - lift * .36;
+		foot.quaternion.multiplyQuaternions(thigh.quaternion, shin.quaternion).invert().multiply(orientation);
 		ram.rotation.x = shin.rotation.x * .5;
 		rod.scale.y = 2 * pin * Math.cos(elbow * .5);
 	};
+	return { prepare, solve };
 };

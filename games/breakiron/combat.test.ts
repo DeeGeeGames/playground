@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { Mesh, Vector3 } from 'three';
 import { Battle, defaults, inRange } from './battle';
 import { step } from './combat';
 import type { Controls } from './input';
+import { buildRig } from './models';
 
 const advance = function (b: Battle, frames: number, input: Partial<Controls>) {
 	const controls = {
@@ -10,6 +12,89 @@ const advance = function (b: Battle, frames: number, input: Partial<Controls>) {
 	};
 	for (let n = 0; n < frames; n++) step(b, controls, 1 / 60);
 };
+
+test('supporting treads stay planted through a walk, turn, stop and reversal', function () {
+	// Sample the actual sole geometry so a slipping ankle or misplaced toe
+	// hinge cannot pass by reporting a stationary target to the solver.
+	for (const frame of [14, 28, 32, 34, 35]) {
+		const b = new Battle({ ...defaults, frame }, 11);
+		b.blocks = [];
+		b.enemies = [];
+		const u = b.player, rig = buildRig(frame, false);
+		const samples: { mesh: Mesh; local: Vector3; last: Vector3 }[] = [];
+		const world = new Vector3();
+		rig.root.updateMatrixWorld(true);
+		rig.root.traverse(function (mesh) {
+			if (!(mesh instanceof Mesh)) return;
+			const vertices = mesh.geometry.getAttribute('position');
+			for (let i = 0; i < vertices.count; i++) {
+				world.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+				if (Math.abs(world.y) < 1e-6) samples.push({
+					mesh, local: new Vector3().fromBufferAttribute(vertices, i), last: new Vector3(0, 1, 0),
+				});
+			}
+		});
+		let contacts = 0, drift = 0, clearance = 0, floor = 0;
+		for (let tick = 0; tick < 192; tick++) {
+			advance(b, 1, { moveY: tick < 65 ? .65 : tick < 95 ? 0 : -.7, aimX: tick >= 110 ? .55 : 0 });
+			rig.root.position.set(u.x, u.y, u.z);
+			rig.root.rotation.y = -u.hip;
+			rig.root.scale.setScalar(u.size);
+			rig.pose(u.gait, 0, u.hip - u.yaw, u.pitch, 0, 1 / 60);
+			rig.root.updateMatrixWorld(true);
+			let supported = false;
+			for (const { mesh, local, last } of samples) {
+				world.copy(local).applyMatrix4(mesh.matrixWorld);
+				clearance = Math.max(clearance, world.y);
+				floor = Math.min(floor, world.y);
+				if (world.y < 1e-6 && last.y < 1e-6) {
+					supported = true;
+					drift = Math.max(drift, last.distanceTo(world));
+				}
+				last.copy(world);
+			}
+			if (supported) contacts++;
+		}
+		rig.dispose();
+		expect(contacts).toBeGreaterThan(30);
+		expect(clearance).toBeGreaterThan(.1);
+		expect(floor).toBeGreaterThan(-.00001);
+		// At lift-off a rolling heel can move a fraction of a millimetre
+		// horizontally before leaving the contact tolerance above.
+		expect(drift).toBeLessThan(.001);
+	}
+});
+
+test('holding forward against the arena edge does not produce phantom steps', function () {
+	const b = new Battle(defaults, 11);
+	b.enemies = [];
+	b.player.z = -99;
+	advance(b, 90, { moveY: 1 });
+	expect(b.events.some(e => e.kind === 'step')).toBe(false);
+});
+
+test('heavy walkers keep ground support through quick turns and strafe reversals', function () {
+	const maneuvers = [
+		{ frame: 24, controls: (tick: number) => ({ turn: tick === 0 }) },
+		{ frame: 24, controls: (tick: number) => ({ moveX: tick < 79 ? 1 : -1 }) },
+		{ frame: 28, controls: (tick: number) => ({ moveY: 1, turn: tick === 36 }) },
+		{ frame: 35, controls: (tick: number) => ({ moveX: .21, moveY: .21, turn: tick === 3 }) },
+	];
+	for (const { frame, controls } of maneuvers) {
+		const b = new Battle({ ...defaults, frame }, 11);
+		b.blocks = [];
+		b.enemies = [];
+		let raised = 0, unsupported = 0;
+		for (let tick = 0; tick < 150; tick++) {
+			advance(b, 1, controls(tick));
+			const lifts = b.player.gait.feet.map(foot => foot.lift);
+			raised = Math.max(raised, ...lifts);
+			unsupported = Math.max(unsupported, Math.min(...lifts));
+		}
+		expect(raised).toBeGreaterThan(.1);
+		expect(unsupported).toBeLessThan(.01);
+	}
+});
 
 test('cycling through the same cockpit cannot restore invulnerability or discharge a stored shot', function () {
 	const b = new Battle({ ...defaults, frame: 31 }, 11);

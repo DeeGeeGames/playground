@@ -1,8 +1,10 @@
 import type { Group, MeshBasicMaterial, MeshPhongMaterial } from 'three';
+import { clamp } from './spatial';
+import type { FootPose, Gait } from './gait';
 import { hardpoint, type Mounts, weapon } from './mounts';
 import { Plating, black, brass, carbon, edge, iron, joint, sides, steel } from './plating';
 
-const buildStrut = function (hips: Group, metal: MeshPhongMaterial, side: number, row: number, phase: number, paint: number, heavy: boolean, trim: number) {
+const buildStrut = function (hips: Group, metal: MeshPhongMaterial, side: number, row: number, paint: number, heavy: boolean, trim: number) {
 	const pivot = joint(hips, side, 0, row * 1.15);
 	const thigh = joint(pivot, 0, 0, 0);
 	const shin = joint(thigh, 0, -1.4, 0);
@@ -37,18 +39,20 @@ const buildStrut = function (hips: Group, metal: MeshPhongMaterial, side: number
 	claw.shell('y', paint, [[-.29, .24, 0, .92, .64], [-.17, .25, 0, .93, .61], [.08, .1, 0, .51, .4]]);
 	claw.fit(foot, metal).scale.set(width, 1, width);
 
-	// Swing toward the desired footprint, then solve the two links in that plane.
-	return function (stride: number, speed: number, airborne: boolean) {
-		const dz = row * .89 + (airborne ? 0 : phase * Math.cos(stride) * speed * .66);
-		const dx = side * (airborne ? 1.02 : row === 0 ? 1.61 : 1.23);
-		const lift = airborne ? .58 : Math.max(0, phase * Math.sin(stride)) * speed * .57;
-		const drop = hips.position.y - .31 - lift;
-		const reach = Math.hypot(dx, dz), length = Math.hypot(reach, drop);
-		const a = -shin.position.y, b = -foot.position.y;
+	// The hip swivels to the contact. Counterturn the sole so a grounded
+	// claw stays oriented with its footprint as the turret base slews.
+	const rest = -Math.atan2(row * .89, side * (row === 0 ? 1.61 : 1.23));
+	const a = -shin.position.y, b = -foot.position.y;
+	return function (pose: FootPose) {
+		const dx = pose.x - hips.position.x - pivot.position.x;
+		const dz = pose.z - pivot.position.z;
+		const drop = hips.position.y - .31 - pose.lift;
+		const reach = Math.hypot(dx, dz);
+		const length = clamp(Math.hypot(reach, drop), Math.abs(a - b), a + b);
 		pivot.rotation.y = -Math.atan2(dz, dx);
-		thigh.rotation.z = Math.atan2(reach, drop) + Math.acos((a * a + length * length - b * b) / (2 * a * length));
-		shin.rotation.z = -Math.acos((length * length - a * a - b * b) / (2 * a * b));
-		foot.rotation.z = -thigh.rotation.z - shin.rotation.z;
+		thigh.rotation.z = Math.atan2(reach, drop) + Math.acos(clamp((a * a + length * length - b * b) / (2 * a * length), -1, 1));
+		shin.rotation.z = -Math.acos(clamp((length * length - a * a - b * b) / (2 * a * b), -1, 1));
+		foot.rotation.set(0, rest + pose.yaw - pivot.rotation.y, -thigh.rotation.z - shin.rotation.z, 'ZXY');
 	};
 };
 
@@ -73,8 +77,8 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 	base.drum(0, 1, 0, 1.13, .1, carbon, 'y');
 	base.drum(0, 1.11, 0, 1.12, .16, iron, 'y', 1.35);
 	for (const side of sides) {
-		for (const [i, row] of (siege ? [-1, 0, 1] : [-1, 1]).entries()) {
-			legs.push(buildStrut(hips, metal, side, row, i % 2 ? -side : side, paint, siege, trim));
+		for (const row of siege ? [-1, 0, 1] : [-1, 1]) {
+			legs.push(buildStrut(hips, metal, side, row, paint, siege, trim));
 			base.drum(1.08 * side, .06, row * 1.15, .41, .41, iron, 'x');
 		}
 		const x = .76 * side;
@@ -179,10 +183,13 @@ export const buildCrawler = function (id: number, root: Group, metal: MeshPhongM
 	// Attach the running lights to the base and the sight to the pivoting turret.
 	glass.fit(hips, lit);
 	optic.fit(hull, lit);
-	return function (stride: number, speed: number, airborne: boolean, recoil: number, twist: number, pitch: number, _boost: boolean, hit: number) {
-		hips.position.y = 2.5 - .11 * Math.cos(2 * stride) * speed - .11 * recoil;
-		for (const leg of legs) leg(stride, speed, airborne);
-		hull.rotation.set(pitch + .06 * recoil + .042 * hit, twist, .026 * Math.sin(stride) * speed, 'YXZ');
+	return function (gait: Gait, recoil: number, twist: number, pitch: number, hit: number) {
+		hips.position.set(gait.sway, 2.5 + gait.heave - .11 * recoil, 0);
+		for (const [index, leg] of legs.entries()) {
+			const foot = gait.feet[index];
+			if (foot) leg(foot);
+		}
+		hull.rotation.set(pitch + .06 * recoil + .042 * hit, twist, gait.roll, 'YXZ');
 		hull.position.z = recoil * .27;
 	};
 };
