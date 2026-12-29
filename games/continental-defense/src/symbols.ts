@@ -1,6 +1,8 @@
 import { svg } from 'lit-html';
 
 const symbols = {
+	crossing: svg`<path d="M2 12h2m4 0h2m4 0h8m-6-6 6 6-6 6"/>`,
+	check: svg`<path d="m4 12 5 5L20 6" stroke-width="3"/>`,
 	shield: svg`<path d="M12 2 3.5 5.5v6C4 17 8 20.5 12 22c4-1.5 8-5 8.5-10.5v-6Z"/>`,
 	build: svg`<path d="M12 2 3.5 5.5v6C4 17 8 20.5 12 22c4-1.5 8-5 8.5-10.5v-6Z M12 8v7 M8.5 11.5h7"/>`,
 	reserve: svg`<path fill="currentColor" stroke="none" d="M2 7 12 2l10 5v5L12 7 2 12zm0 9 10-5 10 5v5l-10-5-10 5Z"/>`,

@@ -1,12 +1,12 @@
 import { createGamepadReader } from '../../../shared/input';
-import { isCountry, type Country } from './europe';
+import { isCountry, type Country } from './geography';
 import type { Point } from './map';
 import type { Device } from './panel';
 
 const keys = new Map(Object.entries({
 	ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 	KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', KeyQ: 'previous', KeyE: 'next',
-	KeyM: 'move', KeyF: 'build', KeyU: 'undo', KeyH: 'help', KeyL: 'history',
+	KeyM: 'move', KeyF: 'build', KeyU: 'undo', KeyH: 'help', KeyL: 'history', KeyI: 'index',
 	Space: 'end', Enter: 'confirm', Escape: 'back', Equal: 'in', Minus: 'out', Digit0: 'center',
 }));
 const buttons = [

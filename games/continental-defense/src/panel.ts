@@ -1,9 +1,9 @@
 import { html, svg } from 'lit-html';
 import type { Sound } from './campaign';
-import boundaries from './boundaries.json';
-import { names, neighbors, type Country } from './europe';
+import { shape } from './map';
+import { isLink, locationType, names, type Country } from './geography';
 import {
-	canLiberate, counterattack, defense, destinations, duration, held, maxDefense, minimumHeld, resolve,
+	adjacent, canLiberate, counterattack, defense, destinations, duration, held, maxDefense, resolve,
 	reservePower, type Attack, type Game,
 } from './game';
 import { icon, insignia } from './symbols';
@@ -12,7 +12,7 @@ export type Device = 'keys' | 'pad' | 'touch';
 
 export const turnNumber = function (n: number) { return String(n).padStart(2, '0'); };
 
-export const tools = function (sound: Sound, zoom: number, device: Device, blocked: boolean) {
+export const tools = function (sound: Sound, zoom: number, maxZoom: number, device: Device, blocked: boolean) {
 	return html`
 		<div class="brand">${insignia}<h1>Continental<br><span>Defense</span></h1></div>
 		<nav class="tools">
@@ -32,7 +32,7 @@ export const tools = function (sound: Sound, zoom: number, device: Device, block
 		<nav class="zoom">
 			<button title="Zoom out" ?disabled=${zoom <= 1} data-action="out">${icon('minus')}</button>
 			<button title="Fit map" data-action="center">${icon('center')}</button>
-			<button title="Zoom in" ?disabled=${zoom >= 4} data-action="in">${icon('plus')}</button>
+			<button title="Zoom in" ?disabled=${zoom >= maxZoom} data-action="in">${icon('plus')}</button>
 		</nav>
 	`;
 };
@@ -42,6 +42,7 @@ export const objective = function ({ mission }: Game) {
 };
 
 const status = function (game: Game, projection: Game, rescue: boolean) {
+	const { minimumHeld } = game.mission;
 	const count = held(projection);
 	const forecast = rescue ? `${count} or ${count + 1}` : held(game) === count ? count : `${held(game)} → ${count}`;
 	return html`
@@ -101,11 +102,12 @@ const threats = function (game: Game, selected: Country) {
 		${game.attacks.map(function (attack) {
 			const strength = defense(game, attack.to);
 			const safe = attack.power <= strength;
+			const viaLink = isLink(attack.from, attack.to);
 			return html`<button class="attack ${selected === attack.to ? 'active' : ''} ${safe ? 'safe' : ''}"
 				data-country=${attack.to} title=${safe ? 'Attack covered' : `Needs +${attack.power - strength} defense`}>
 				<span class="power">${icon('alien', 17)} ${attack.power}</span>
 				<span>${names[attack.from]}</span>
-				${icon('arrow', 17)}
+				${viaLink ? html`<span class="via" title="Game route">${icon('crossing', 18)}</span>` : icon('arrow', 17)}
 				<strong class=${game.mission.protect.includes(attack.to) ? 'priority' : ''}>${names[attack.to]}</strong>
 				<span class="power">${icon('shield', 17)} ${strength}</span>
 				${counterHint(game, attack)}
@@ -126,20 +128,21 @@ const selection = function (game: Game, id: Country, moving: boolean, device: De
 	const attack = game.attacks.find(a => a.to === id);
 	const shortfall = (attack?.power ?? 0) - defense(game, id);
 	const protectedSite = game.mission.protect.includes(id);
-	const { viewBox, path } = boundaries[id];
+	const { viewBox, path } = shape(game, id);
 	const reserve = game.reserve;
 	const options = destinations(game);
 	const reachable = options.includes(id);
 	const reserveLabel = !reserve ? 'Reserve lost' : game.moved ? 'Reserve moved' : moving ?
 		'Confirm move' : reachable ? 'Send reserve here' : 'Move reserve';
-	const reserveHint = reserve ? `${reachable ? 'From' : 'In'} ${names[reserve]} · +${reservePower}` : 'No retreat route';
-	const exposed = neighbors(id).filter(country => !game.infested.includes(country));
+	const crossing = reserve && reachable && isLink(reserve, id);
+	const reserveHint = reserve ? `${crossing ? 'Route from' : reachable ? 'From' : 'In'} ${names[reserve]} · +${reservePower}` : 'No retreat route';
+	const exposed = adjacent(game.mission, id).filter(country => !game.infested.includes(country));
 
 	return html`<section class="selection">
 		<div class="country">
 			<svg class="silhouette" viewBox=${viewBox}>${svg`<path d=${path} fill-rule="evenodd"/>`}</svg>
-			<div class="eyebrow">${moving ? 'Select a destination' : enemy ? 'Infested' : protectedSite ? 'Objective' : 'Selected country'}</div>
-			<h2 class=${id === 'BA' ? 'long' : ''}>${names[id]}</h2>
+			<div class="eyebrow">${moving ? 'Select a destination' : enemy ? 'Infested' : protectedSite ? 'Objective' : locationType(id)}</div>
+			<h2 class=${names[id].length > 16 ? 'long' : ''}>${names[id]}</h2>
 			${enemy ? html`<div class="exposed">${exposed.length ? 'Can spread to ' + exposed.map(c => names[c]).join(', ') : 'No friendly neighbors'}</div>`
 				: html`<div class="standing">
 					${icon('shield', 17)} <b>${defense(game, id)} defense</b>
@@ -169,7 +172,7 @@ export const panel = function (game: Game, id: Country, moving: boolean, device:
 	const rescue = projection.result === 'lost' && !!counterattack(game) && resolve(game, 'counterattack').result !== 'lost';
 	const atRisk = game.mission.protect.find(country => projection.infested.includes(country));
 	const warning = atRisk ? `${names[atRisk]} falls` : projection.result === 'lost' ? 'Too few held' : '';
-	const hintText = rescue ? `Retake to hold ${minimumHeld}` : warning;
+	const hintText = rescue ? `Retake to hold ${game.mission.minimumHeld}` : warning;
 	return html`
 		${status(game, projection, rescue)}
 		${threats(game, id)}
