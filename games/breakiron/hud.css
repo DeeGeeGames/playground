@@ -1,0 +1,82 @@
+.hud{pointer-events:none;text-transform:uppercase;font:700 clamp(13px,2.18vmin,28px) Chakra,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 2px 2px #111817;color:#fff}
+.hud b{font:1.14em Russo,sans-serif}
+.mission,.health,.weapon,.prompt{position:absolute;background:#161c19e5;padding:.62em 1em;clip-path:var(--cut);border-left:4px solid var(--ice)}
+.mission{left:3%;top:4%;letter-spacing:.08em}
+.mission b{margin-right:.8em;color:var(--ice)}
+.health,.weapon{bottom:4%;width:min(27vw,19em);min-width:14em;line-height:1.3}
+.health{left:3%}
+.weapon{right:3%;border-color:var(--orange)}
+.health>div:first-child,.weapon>div:first-child{display:flex;justify-content:space-between;align-items:center}
+.secondary{font-size:.9em;color:#d2d8cc;margin-top:.35em}
+.bar{width:100%;background:#62718180;height:.33em;margin-top:.24em;overflow:hidden}
+.bar i{display:block;height:100%}
+.sight,.tag,.prompt,.direction{position:absolute;transform:translate(-50%,-50%);text-align:center}
+.sight{width:3.2em;height:2.25em;border:2px solid white;box-shadow:0 0 3px #10151e,inset 0 0 3px #10151e;clip-path:polygon(0 0,27% 0,27% 20%,73% 20%,73% 0,100% 0,100% 100%,73% 100%,73% 80%,27% 80%,27% 100%,0 100%);display:grid;place-items:center;transition:.08s}
+.sight i{border-radius:100%;width:.36em;height:.36em;background:white;box-shadow:0 1px 3px black}
+.sight.locked{width:2.55em;border-color:#a7ffc3;border-width:3px}
+.sight strong{position:absolute;color:#fff886;font-size:2em}
+.tag{color:#ff5339;min-width:6em;line-height:1.2;font-size:1em;transform:translate(-50%,-100%);text-shadow:0 1px 3px #170e1b}
+.tag.take{color:#71ffbd}
+.tag b{display:block;background:#151b17db;color:#fff;padding:.18em .4em;font-size:.82em;white-space:nowrap}
+.tag .bar{background:#371722;margin:0;height:.32em}
+.tag small{position:absolute;display:block;width:100%;color:#ffedb8}
+.flank{position:absolute;color:#ff6037;font-size:3em}
+.prompt{top:16%;left:50%;max-width:85%;width:max-content;font-size:.97em;white-space:pre-wrap;padding:.42em .9em;border:none}
+.radar{position:absolute;right:3%;top:4%;border-radius:100%;width:8em;aspect-ratio:1;border:1px solid #c6c9b9cc;background:radial-gradient(circle,transparent 34%,#c1d4b25e 35%,transparent 36%),conic-gradient(from 315deg,#b7cba53d 25%,transparent 25%),#161d17da}
+.radar i,.radar span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff}
+.radar i{width:.45em;height:.45em;border-radius:50%}
+.radar .red{background:#ff4e36;box-shadow:0 0 3px #ff4e36}
+.radar .blue{background:#40ecff}
+.radar .green{background:#51ff9d}
+.hurt{position:absolute;inset:0;background:radial-gradient(transparent 50%,#ff3510)}
+.direction{top:45%;left:50%;height:35%;font-size:2em;color:#fe412b;translate:-50% -50%}
+.sight.blocked{border-color:#ff692e;transform:translate(-50%,-50%) rotate(45deg)}
+.secondary span{float:right}
+.uplink{font-size:.86em;color:var(--ice);margin-top:.25em}
+.health,.weapon,.mission{box-shadow:inset 0 1px #dfd3b345,inset 0 -2px #090e0bc7}
+.health .bar,.weapon .bar{mask-image:repeating-linear-gradient(90deg,#000 0 calc(5% - 1px),transparent calc(5% - 1px) 5%)}
+.radar{box-shadow:inset 0 0 0 3px #18201c99,0 0 0 3px #1415118f}
+.radar::before{content:"";position:absolute;inset:2%;border-radius:50%;background:repeating-conic-gradient(#f3f5dba6 0 1deg,transparent 1deg 15deg);mask:radial-gradient(transparent 62%,black 63%)}
+[data-device=touch] .secondary span{display:none}
+[data-device=touch] .health,[data-device=touch] .weapon{
+	bottom:2%;left:50%;right:auto;transform:translateX(-50%);width:min(39vw,210px);min-width:0;
+	font-size:clamp(10px,2vmin,16px);padding:.36em .5em
+}
+[data-device=touch] .health{bottom:calc(2% + 5.4em)}
+[data-device=touch] .radar{right:calc(3% + 52px);width:5.5em}
+@media(max-width:670px),(max-height:500px){
+	.hud{font-size:11px}
+	.mission{padding:.4em .55em;top:3%;left:2%}
+	.health,.weapon{min-width:13em;font-size:10px}
+	.radar{width:5.3em}
+	.prompt{top:21%;max-width:70%;font-size:10px}
+	.tag{font-size:10px}
+	.secondary span{display:none}
+}
+@media(max-aspect-ratio:9/10),(max-width:469px){
+	.prompt{top:18%;max-width:94%}
+	.sight{font-size:10px}
+	[data-device=touch] .health,[data-device=touch] .weapon{font-size:10px;width:31vw;line-height:1.1;padding:.3em;border-left-width:2px}
+	[data-device=touch] .hud b{font-size:1em}
+	[data-device=touch] .health{bottom:calc(2% + 6.5em)}
+	[data-device=touch] .radar{width:4.7em}
+	[data-device=touch] .health>div:first-child,[data-device=touch] .weapon>div:first-child{display:block}
+	[data-device=touch] .health b,[data-device=touch] .weapon b{display:block}
+}
+@media(min-width:550px) and (max-height:520px){
+	[data-device=touch] .health,[data-device=touch] .weapon{width:min(50vw - max(150px,35vmin),185px);bottom:2%}
+	[data-device=touch] .health{transform:translateX(-103%)}
+	[data-device=touch] .weapon{transform:translateX(3%)}
+}
+@media(max-height:520px) and (orientation:landscape){
+	[data-device=touch] .hud .health b,[data-device=touch] .hud .weapon b{font-size:1em}
+}
+@media(min-width:470px) and (max-width:549px) and (orientation:landscape){
+	[data-device=touch] .health,[data-device=touch] .weapon{
+		width:calc(50vw - 148px);padding:.3em;border-left-width:2px;bottom:2%;line-height:1.08
+	}
+	[data-device=touch] .health>div:first-child,[data-device=touch] .weapon>div:first-child{display:block}
+	[data-device=touch] .health b,[data-device=touch] .weapon b{display:block;font-size:.95em}
+	[data-device=touch] .health{transform:translateX(-102%)}
+	[data-device=touch] .weapon{transform:translateX(2%)}
+}
