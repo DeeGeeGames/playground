@@ -1,5 +1,6 @@
 import { weapons } from './arsenal';
 import { inRange, type Battle, type Unit } from './battle';
+import { advanceGait } from './gait';
 import type { Controls } from './input';
 import { clamp, detour, distance, heading, lerp, obstruction, pushOut, wrap } from './spatial';
 import { fire, projectiles } from './weapons';
@@ -68,13 +69,13 @@ const motion = function (b: Battle, u: Unit, dx: number, dz: number, boost: bool
 	pushOut(u, u.radius, b.blocks);
 	const movement = Math.hypot(u.vx, u.vz);
 	const turn = wrap(Math.atan2(u.vx, -u.vz) - u.yaw);
-	const reverse = Math.abs(turn) > Math.PI / 2;
-	const desired = movement > 1 ? u.yaw + clamp(wrap(turn + (reverse ? Math.PI : 0)), -.96, .96) : u.yaw;
-	u.hip += wrap(desired - u.hip) * Math.min(1, 9 * dt);
-	if (u.y > 0 || movement < .1) return;
-	const before = Math.floor(u.stride / Math.PI);
-	u.stride += movement * dt * (reverse ? -1 : 1) * .76 / Math.max(.7, u.size);
-	if (Math.floor(u.stride / Math.PI) !== before && movement > 3) b.emit('step', u, 0xc69365, u.size);
+	// Hold the chosen leading leg near a pure strafe instead of reversing
+	// the hips every time the stick crosses the horizontal axis.
+	const reverse = Math.abs(Math.abs(turn) - Math.PI / 2) < .13
+		? Math.cos(u.hip - u.yaw - turn) < 0 : Math.abs(turn) > Math.PI / 2;
+	const desired = movement > 1 ? u.yaw + clamp(wrap(turn + (reverse ? Math.PI : 0)), -1.32, 1.32) : u.yaw;
+	const { maxTurn } = u.gait.gear;
+	u.hip += clamp(wrap(desired - u.hip) * 9, -maxTurn, maxTurn) * dt;
 };
 
 const pilot = function (b: Battle, i: Controls, dt: number, sensitivity: number, invert: boolean) {
@@ -205,6 +206,12 @@ export const step = function (b: Battle, i: Controls, dt: number, sensitivity = 
 				pushOut(u, u.radius, b.blocks);
 			}
 		}
+	}
+	// Step after collision resolution. Pushing into a wall cannot drive
+	// the walk cycle, and a body displaced by another mech must replant.
+	for (const u of units) {
+		const hit = advanceGait(u.gait, u, dt);
+		if (hit && u.hp > 0) b.emit('step', { ...hit, y: 0 }, 0xc69365, u.size * u.gait.impact);
 	}
 	projectiles(b, dt);
 	b.enemies = b.enemies.filter(u => u.hp > 0);
