@@ -85,7 +85,7 @@ const tactical = function(g: Graphics) {
 	for (const shot of b.shots) {
 		const p = c.project(shot);
 		const rocket = shot.kind === 'lrm' || shot.kind === 'missile';
-		const stretch = rocket ? .16 : .036;
+		const stretch = Math.min(rocket ? .16 : .036, shot.initial - shot.remaining);
 		const tip = c.project({ x: shot.x - shot.vx * stretch, z: shot.z - shot.vz * stretch });
 		line(p.x, p.y, tip.x, tip.y, teamColor(shot.team) + 'a4', rocket ? 2.1 : 1.4);
 		if (rocket) circle(p.x, p.y, 1.9, white);

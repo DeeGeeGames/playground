@@ -86,7 +86,7 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 		}
 	}
 	assembly.add(new Mesh(b.geometry(), material));
-	const { glow, light } = lights(0, .08, loader ? -.87 : beam ? -1.02 : -1.404, .69, beam);
+	const { glow, light } = lights(loader ? .083 : heavy && !beam ? .085 : 0, loader ? .126 : .08, loader ? -.83 : beam ? -1 : -1.35, .69, beam);
 	assembly.add(glow);
 	const base = unit === 'tank' ? .71 : unit === 'heli' ? 1.14 : loader ? 1.137 : 1.25;
 	anchor.position.set(side * base, unit === 'tank' ? -.915 : loader ? -.963 : -.987, -1.44);
@@ -97,7 +97,7 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 		anchor.rotation.y = side * .057 + sway;
 		light(recoil);
 	};
-	return { anchor, pose };
+	return { anchor, pose, glow };
 };
 
 export const carbine = function (material: Material, lights: Lights) {
@@ -138,7 +138,7 @@ export const carbine = function (material: Material, lights: Lights) {
 	b.hull(0x474b42, [-.074, -.073, -.071], [[-.071, .11, .157], [.034, .089, .162], [.101, .071, .141]]);
 	b.box(0x6d6c56, [-.114, -.039, -.074], [.04, .101, .112], 'plate', [0, 0, -.14]);
 	for (let i = 0; i < 4; i++) b.box(0x35393a, [-.076, .012, -.133 + i * .038], [.061, .043, .031], 'metal', [0, 0, -.31]);
-	const { glow, light } = lights(0, 0, -.73, .32);
+	const { glow, light } = lights(0, 0, -.708, .32);
 	root.add(new Mesh(b.geometry(), material), glow);
-	return { root, light };
+	return { root, light, glow };
 };

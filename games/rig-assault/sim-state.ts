@@ -30,8 +30,6 @@ export type Round = Shot & {
 	weapon: Weapon;
 	shooter: Unit;
 	target: Unit | null;
-	remaining: number;
-	initial: number;
 };
 export type Field = {
 	battle: Battle;

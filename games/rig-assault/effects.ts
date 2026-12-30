@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { uploadInstances } from './instances';
-import type { Battle, Effect, Position } from './types';
+import type { Battle, Effect, Position, WeaponKind } from './types';
 import { clamp } from './sim-space';
 import { ground } from './terrain';
 import { specs } from './armory';
@@ -66,7 +66,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	}));
 	smoke.frustumCulled = false;
 	scene.add(bolts, smoke);
-	const burst = function(time: number, e: Effect, own: boolean) {
+	const burst = function(time: number, e: Effect, from: Position, own: boolean) {
 		if (e.type === 'capture') return;
 		if (e.end) streaks.push({ at: time, event: e });
 		if (own && e.type === 'fire') return;
@@ -75,7 +75,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		if (kill || !firing && size > 1) {
 			for (let i = 0; i < (kill ? 22 : 5); i++) {
 				const velocity = kill ? 42 : 23;
-				sparks.push({ x: e.x, y: e.y, z: e.z, at: time, vx: (Math.random() - .5) * velocity,
+				sparks.push({ x: from.x, y: from.y, z: from.z, at: time, vx: (Math.random() - .5) * velocity,
 					vy: 2 + Math.random() * velocity * .56, vz: (Math.random() - .5) * velocity });
 			}
 		}
@@ -83,7 +83,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			const hot = i % 2 === 0;
 			const velocity = i ? size * 2 : 0;
 			clouds.push({
-				x: e.x, y: e.y, z: e.z, time, hot, size: size * (i ? .45 + Math.random() * .6 : 1.5),
+				x: from.x, y: from.y, z: from.z, time, hot, size: size * (i ? .45 + Math.random() * .6 : 1.5),
 				life: (kill ? .9 : firing ? .12 : .26) * (hot ? 1 : 4) * (.8 + Math.random() * .4),
 				dx: (Math.random() - .5) * velocity, dz: (Math.random() - .5) * velocity, dy: Math.random() * velocity,
 			});
@@ -91,12 +91,30 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	};
 	let last = 0;
 	let next = 0;
-	const update = function(b: Battle, hidden: number | null) {
+	const tip = new T.Vector3();
+	const update = function(b: Battle, hidden: number | null, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
+		// Resolve after posing the camera and models. Never move the simulated hit.
+		const origin = function (e: Effect) {
+			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
+		};
+		const tracer = function (kind: WeaponKind, from: Position, to: Position, cockpit: boolean) {
+			const rocket = missile(kind);
+			const radius = rocket ? .205 : kind === 'cannon' ? .17 : .088;
+			beam(from, to.x - from.x, to.y - from.y, to.z - from.z, cockpit ? radius * .08 : radius,
+				rocket ? 0xff6824 : 0xff9e39, 1.65);
+		};
 		const t = b.time;
 		if (last > t || t === 0) { clouds.length = sparks.length = streaks.length = 0; next = 0; }
 		last = t;
 		bolts.count = points.instanceCount = 0;
-		for (const e of b.effects) burst(t, e, e.unit === hidden);
+		for (const e of b.effects) {
+			const own = e.unit === hidden;
+			// A blocked muzzle has a zero-length segment at the obstruction.
+			if (e.end && e.x === e.end.x && e.y === e.end.y && e.z === e.end.z) continue;
+			const from = origin(e);
+			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e);
+			burst(t, e, from, own || e.unit === scopedPilot);
+		}
 		let alive = 0;
 		for (const s of sparks) {
 			const age = t - s.at;
@@ -109,8 +127,13 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		sparks.length = alive;
 		for (const s of b.shots) {
 			const rocket = missile(s.kind);
-			const size = rocket ? .205 : s.kind === 'cannon' ? .17 : .088;
-			beam(s, -s.vx * .025, -s.vy * .025, -s.vz * .025, size, rocket ? 0xff6824 : 0xff9e39, 1.65);
+			// Include the launch even when several fixed steps ran between frames.
+			if (s.initial - s.remaining <= .025 || b.effects.includes(s.launch)) {
+				const from = origin(s.launch);
+				tracer(s.kind, from, s, s.owner === hidden && from !== s.launch);
+			} else {
+				tracer(s.kind, s, { x: s.x - s.vx * .025, y: s.y - s.vy * .025, z: s.z - s.vz * .025 }, false);
+			}
 			if (rocket && t > next) clouds.push({ x: s.x, y: s.y, z: s.z, time: t, hot: false, size: 2.3, life: 1.65, dx: 2, dy: 1, dz: 0 });
 		}
 		if (t > next) {
@@ -126,8 +149,11 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		while (streaks[0] && t - streaks[0].at > .14) streaks.shift();
 		for (const { at, event: e } of streaks) {
 			if (!e.end) continue;
-			const f = 1 - (t - at) / .14;
-			for (const r of [1.3, .34]) beam(e, e.end.x - e.x, e.end.y - e.y, e.end.z - e.z, r * f,
+			const from = origin(e);
+			// The cockpit sits close to the lens, and zoom magnifies the world beam.
+			const width = e.unit !== hidden ? 1 : from === e ? .14 : .042;
+			const f = (1 - (t - at) / .14) * width;
+			for (const r of [1.3, .34]) beam(from, e.end.x - from.x, e.end.y - from.y, e.end.z - from.z, r * f,
 				e.team === 0 ? 0x51ddff : 0xff4c24, r > 1 ? .3 : 3);
 		}
 		let n = 0;
