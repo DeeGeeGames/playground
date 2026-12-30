@@ -141,15 +141,32 @@ export const mounts: Record<Kind, readonly [Mount, Mount]> = {
 	tank: [[0, 2.6, 7.6], [-.85, 3.3, 2]],
 	heli: [[0, 1.1, 5], [-2.9, 1.75, 1.6]],
 	turret: [[1.25, 4.4, 4.8], [-1.5, 4.4, 1.8]],
-	soldier: [[.22, 1.45, 1.15], [-.26, 1.55, .8]],
+	soldier: [[.133, 1.46, 1.15], [.267, 1.45, .8]],
+};
+
+const eyeHeight = 1.7;
+// The stock sits behind the eye. The launcher has a sight on the left
+// of the tube, so it stays on the right shoulder even when fully sighted.
+export const infantrySights = [
+	{ left: 0, height: .126, stock: .065 },
+	{ left: .168, height: .106, stock: .075 },
+] as const;
+export const carry = function (slot: 0 | 1, sights: number) {
+	const [x, y] = mounts.soldier[slot];
+	const { left, height, stock } = infantrySights[slot];
+	return { right: x + (left - x) * sights, up: (y - eyeHeight) * (1 - sights) - height * sights, stock };
 };
 
 export const sightOrigin = function (unit: Unit): Position {
-	return { x: unit.x, y: unit.y + mounts[unit.kind][0][1], z: unit.z };
+	return { x: unit.x, y: unit.y + (unit.kind === 'soldier' ? eyeHeight : mounts[unit.kind][0][1]), z: unit.z };
 };
 export const gunOrigin = function (unit: Unit, slot: 0 | 1): Position {
-	const [right, up, front] = mounts[unit.kind][slot];
-	const forward = Math.cos(unit.pitch) * front;
+	const mount = mounts[unit.kind][slot];
+	const offset = unit.kind === 'soldier' ? carry(slot, unit.sights) : undefined;
+	const right = offset?.right ?? mount[0];
+	const up = offset ? eyeHeight + offset.up * Math.cos(unit.pitch) : mount[1];
+	const front = mount[2] - (offset?.stock ?? 0);
+	const forward = Math.cos(unit.pitch) * front - Math.sin(unit.pitch) * (offset?.up ?? 0);
 	return {
 		x: unit.x + Math.sin(unit.yaw) * forward + Math.cos(unit.yaw) * right,
 		y: unit.y + up + Math.sin(unit.pitch) * front,

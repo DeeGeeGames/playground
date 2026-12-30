@@ -27,7 +27,8 @@ const deploy = function (
 	const prefix = (['Alpha', 'Bravo', 'Charlie', 'Guard'] as const)[squad];
 	const name = prefix + ' ' + (kind === 'turret' ? lane + 1 : index + 1);
 	const unit: Unit = {
-		id: ++field.serial, kind, team, name, squad,
+		id: ++field.serial, team, name, squad,
+		...(kind === 'soldier' ? { kind, equipped: 0, raised: 1, sights: 0 } : { kind }),
 		...spawn, y: ground(spawn.x, spawn.z) + (kind === 'heli' ? 47 : 0),
 		yaw, hull: yaw, pitch: 0, speed: 0, turnRate: 0, slewRate: 0, vx: 0, vz: 0,
 		hp: specs[kind].hp, heat: 0, overheated: false, cool: [0, 0], recoil: [0, 0], lockId: null,

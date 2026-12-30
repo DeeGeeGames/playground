@@ -36,6 +36,13 @@ const rotate = function (driver: Driver, input: Control, dt: number, piloted: bo
 	const u = driver.unit;
 	const spec = specs[u.kind];
 	const infantry = u.kind === 'soldier';
+	// A rifleman turns and strafes with the sight, without turret inertia.
+	if (piloted && infantry) {
+		u.hull = u.yaw = angle(input.yaw);
+		u.pitch = clamp(input.pitch, minPitch, maxPitch);
+		u.turnRate = u.slewRate = driver.pitchRate = 0;
+		return;
+	}
 	const flying = u.kind === 'heli';
 	const turn = spec.turn * (1 - .28 * Math.abs(u.speed) / Math.max(1, spec.speed));
 	const windup = piloted ? pilotWindup[u.kind] : undefined;

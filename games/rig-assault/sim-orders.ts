@@ -149,12 +149,20 @@ const aim = function (d: Driver, now: number) {
 	if (!target || target.hp <= 0) {
 		input.fire[0] = false;
 		input.fire[1] = false;
+		input.weapon = 0;
+		input.sights = false;
 		input.yaw = u.hull;
 		input.pitch = 0;
 		return;
 	}
 	const aimPoint = center(target);
 	const distance = range(u, target);
+	if (u.kind === 'soldier') {
+		// Keep the tube shouldered through launch. Use the rifle during
+		// reloads when the target is close enough to hit with it.
+		input.sights = true;
+		input.weapon = !u.cool[1] || u.recoil[1] || distance >= primary.range ? 1 : 0;
+	}
 	const leadTime = primary.speed > 0 && primary.kind !== 'lrm' ? d.lead * distance / primary.speed : 0;
 	aimPoint.x += target.vx * leadTime;
 	aimPoint.z += target.vz * leadTime;

@@ -2,13 +2,13 @@
 // Empty cells have no equivalent on that device. Stick directions are fixed.
 export const layouts = {
 	pilot: [
-		['primary', 'Primary fire', 'Mouse0', 'RT', 'fire', 'Fire the primary weapon. Hold for sustained fire.'],
-		['secondary', 'Secondary fire', 'Mouse2', 'LT', 'salvo', 'Fire the secondary weapon. Wait for a lock before launching guided missiles.'],
-		['optics', 'Zoom optics', 'Shift', 'RB', 'optics', 'Hold to magnify the sight without losing peripheral vision.'],
+		['primary', 'Primary fire', 'Mouse0', 'RT', 'fire', 'Fire the primary weapon or the weapon in your hands. Hold for sustained fire.'],
+		['secondary', 'Secondary / sights', 'Mouse2', 'LT', 'salvo', 'Fire the secondary weapon. On foot, hold to aim down sights and acquire a launcher lock.'],
+		['optics', 'Zoom optics', 'Shift', 'RB', 'optics', 'Hold to magnify the sight. On foot, this also aims down sights.'],
 		['view', 'Switch camera', 'V', 'X', 'camera', 'Switch between cockpit and chase views.'],
 		['brake', 'Brake', 'F', 'LB', 'brake', 'Hold to bring the vehicle to a stop.'],
 		['align', 'Align chassis', 'E', 'A', 'align', 'Turn the chassis toward your aim. In a gunship, hold to climb.'],
-		['center', 'Recenter aim', 'Q', 'B', 'center', 'Face the front of the chassis. In a gunship, hold to descend.'],
+		['center', 'Recenter / swap', 'Q', 'B', 'center', 'Face the front of the chassis. In a gunship, hold to descend. On foot, swap weapons.'],
 		['toggle', 'Command map', 'Tab', 'Y', 'command', 'Return to the map and hand control back to the crew.'],
 		['pause', 'Pause battle', 'Space', 'D↑', 'play', 'Pause or resume the battle without opening the menu.'],
 		['slow', 'Slow time', 'T', 'D↓', 'time', 'Switch between quarter speed and normal speed.'],

@@ -2,10 +2,11 @@ import { expect, test } from 'bun:test';
 import { Mesh, Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { Foundry, livery, type Piece } from './model-foundry';
 import { makeRig } from './model-rigs';
+import { makeSoldier } from './model-soldier';
 import { makeArmor, makeHeli } from './model-support';
 import { launchPath, shotPoint } from './shot-path';
 import { createBattle, gunOrigin, sightOrigin } from './sim';
-import { minPitch } from './sim-space';
+import { maxPitch, minPitch } from './sim-space';
 import { ground } from './terrain';
 import type { Kind, Shot } from './types';
 
@@ -119,6 +120,31 @@ test('a depressed cannon stays above ground without shifting on screen', async f
 		const rendered = tip.getWorldPosition(new Vector3());
 		expect(rendered.y).toBeGreaterThan(ground(rendered.x, rendered.z));
 		expect(rendered.sub(eye).angleTo(bearing)).toBeLessThan(.001);
+	}
+});
+
+test('both infantry sights stay open and register their muzzles with the shot while running at steep pitch', async function () {
+	const unit = await pilot('soldier');
+	if (unit.kind !== 'soldier') throw new Error('Missing rifleman');
+	unit.sights = 1;
+	unit.vz = -7;
+	const soldier = makeSoldier(piece, livery(false));
+	const frame = new Object3D().add(soldier.root);
+	const eye = new Vector3().copy(sightOrigin(unit));
+	for (const slot of [0, 1] as const) {
+		const tip = soldier.muzzles[slot];
+		if (!tip) throw new Error('Missing infantry muzzle');
+		unit.equipped = slot;
+		for (const pitch of [minPitch, 0, maxPitch]) {
+			unit.pitch = pitch;
+			frame.position.copy(unit);
+			soldier.pose(unit, 1, .12, true, true);
+			soldier.seat.place(frame, eye, [tip]);
+			frame.updateMatrixWorld();
+			const ray = new Raycaster(eye, new Vector3(0, Math.sin(pitch), -Math.cos(pitch)));
+			expect(ray.intersectObjects(soldier.seat.parts.filter(p => p.visible))).toHaveLength(0);
+			expect(tip.getWorldPosition(new Vector3()).distanceTo(gunOrigin(unit, slot))).toBeLessThan(.001);
+		}
 	}
 });
 

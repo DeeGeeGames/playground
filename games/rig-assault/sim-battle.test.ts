@@ -57,6 +57,57 @@ test('taking the controls suspends the crew but retains its destination and the 
 	});
 });
 
+test('infantry only lock through the raised launcher and cannot fire the weapon on the pack', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const soldier = getUnit(battle, 'soldier');
+		const target = getUnit(battle, 'turret', 1);
+		for (const u of battle.units) if (u !== soldier && u !== target) u.hp = 0;
+		place(soldier, 0, 190);
+		place(target, 0, 80);
+		target.cool = [20, 20];
+		battle.pilot = soldier.id;
+		const input = battle.control;
+		input.pitch = Math.atan2(center(target).y - sightOrigin(soldier).y, range(soldier, target));
+		const shots = function () { return battle.effects.filter(e => e.type === 'fire' && e.unit === soldier.id); };
+		input.sights = true;
+		advance(world, 90);
+		expect(soldier.lockId).toBeNull();
+		input.weapon = 1;
+		input.sights = false;
+		input.fire = [true, true];
+		advance(world, 100);
+		expect(soldier.lockId).toBeNull();
+		expect(shots()).toHaveLength(0);
+
+		input.sights = true;
+		advance(world, 45);
+		expect(soldier.lockId).toBe(target.id);
+		expect(shots()).toHaveLength(0);
+		input.sights = false;
+		advance(world, 1);
+		expect(soldier.lockId).toBeNull();
+		input.sights = true;
+		advance(world, 45);
+		expect(shots()).toHaveLength(0);
+		input.fire = [false, false];
+		advance(world, 30);
+		expect(soldier.lock).toBe(1);
+		// A tap followed by releasing the sights and swapping before the
+		// next fixed step must still fire the locked missile exactly once.
+		input.triggerPress = { weapon: 1, sights: true };
+		input.sights = false;
+		input.weapon = 0;
+		advance(world, 2);
+		expect(shots().map(e => e.kind)).toEqual(['missile']);
+		expect(soldier.lockId).toBeNull();
+		input.fire[0] = true;
+		advance(world, 30);
+		expect(shots().at(-1)?.kind).toBe('rifle');
+		expect(soldier.cool[1]).toBeGreaterThan(0);
+	});
+});
+
 test('a forward observer enables indirect missile fire over solid cover', async function () {
 	await exercise(function (world) {
 		const { battle } = world;

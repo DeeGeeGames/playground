@@ -182,6 +182,7 @@ export class Command {
 		this.hitTime = -1;
 		this.align = false;
 		this.optics = false;
+		b.control.sights = false;
 		this.box = null;
 		if (b.pilot !== null) {
 			b.pilot = null;
@@ -201,6 +202,11 @@ export class Command {
 		if (!u || u.hp <= 0) { this.say('Select a friendly unit'); return; }
 		this.cameraUnit = u;
 		b.pilot = u.id;
+		if (u.kind === 'soldier') {
+			b.control.weapon = u.equipped;
+			u.sights = u.lock = 0;
+			u.lockId = null;
+		}
 		b.control.yaw = u.yaw;
 		b.control.pitch = u.pitch;
 		if (this.planning) { this.paused = false; this.planning = false; }
@@ -219,6 +225,10 @@ export class Command {
 				if (settled) this.flightTime = this.arrival;
 			}
 			if (key === 'scope') this.optics = !this.optics;
+			if (key === 'center' && unit.kind === 'soldier') {
+				const input = this.battle.control;
+				input.weapon = input.weapon === 0 ? 1 : 0;
+			}
 			if (unit.kind === 'heli' || unit.kind === 'soldier' || unit.kind === 'turret') return;
 			if (key === 'align') this.align = true;
 			if (key === 'center') { this.battle.control.yaw = unit.hull; this.battle.control.pitch = 0; }

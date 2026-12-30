@@ -38,6 +38,14 @@ export const createInput = function(
 	const pointers = new Map<number, Pointer>();
 	const aim = screen(0, 0);
 	let locked = false;
+	// A short click or tap can begin and end between fixed steps. Snapshot
+	// the weapon and sights before a subsequent swap or release can cancel it.
+	const pressTrigger = function(cmd: Command) {
+		if (cmd.pilot?.kind !== 'soldier' || cmd.paused) return;
+		const input = cmd.battle.control;
+		const sights = device === 'touch' ? cmd.optics : down('optics') || down('secondary');
+		input.triggerPress ??= { weapon: input.weapon, sights };
+	};
 	const reset = function() {
 		aim.x = aim.y = 0;
 		held.keys.clear();
@@ -49,7 +57,10 @@ export const createInput = function(
 		leftNeutral = !(axis(pad?.axes[0]) || axis(pad?.axes[1]));
 		rightNeutral = !(axis(pad?.axes[2]) || axis(pad?.axes[3]));
 		const cmd = current();
-		if (cmd) cmd.box = null;
+		if (cmd) {
+			cmd.box = null;
+			cmd.battle.control.triggerPress = null;
+		}
 	};
 	const setDevice = function(next: Device, repaint = true) {
 		if (next === device) return;
@@ -87,7 +98,8 @@ export const createInput = function(
 		if (pressed) {
 			if (held[source].has(action)) return;
 			held[source].add(action);
-			if (action === 'pick') selection = { from: { ...cmd.cursor }, source };
+			if (action === 'primary') pressTrigger(cmd);
+			else if (action === 'pick') selection = { from: { ...cmd.cursor }, source };
 			else if (action === 'order') orderStart = { ...cmd.cursor };
 			else if (commands.has(action)) dispatch(action);
 			return;
@@ -159,6 +171,7 @@ export const createInput = function(
 		let key = '';
 		if (hit) {
 			key = hit.key;
+			if (key === 'primary') pressTrigger(cmd);
 			if (!['primary', 'secondary', 'rise', 'dive', 'brake'].includes(key)) { dispatch(key); return; }
 		} else if (cmd.pilot) {
 			key = from.x < cmd.width * .45 ? 'drive' : 'aim';
@@ -302,9 +315,15 @@ export const createInput = function(
 		}
 		input.lift = Number(down('align') || touching('rise')) - Number(down('center') || touching('dive'));
 		input.brake = down('brake') || touching('brake');
-		input.fire = [down('primary') || touching('primary'), down('secondary') || touching('secondary')];
-		if (device !== 'touch') cmd.optics = down('optics');
-		const scale = (.6 + options.sensitivity * .1) * (cmd.optics ? .4 : 1);
+		if (cmd.paused) input.triggerPress = null;
+		const fire = down('primary') || touching('primary');
+		const secondary = down('secondary') || touching('secondary');
+		const onFoot = u.kind === 'soldier';
+		if (device !== 'touch') cmd.optics = down('optics') || (onFoot && secondary);
+		input.sights = onFoot && cmd.optics;
+		input.fire = onFoot ? [fire && input.weapon === 0, fire && input.weapon === 1] : [fire, secondary];
+		const zoom = onFoot && !cmd.chase ? 1 - u.sights * (u.equipped ? .55 : .35) : cmd.optics ? .4 : 1;
+		const scale = (.6 + options.sensitivity * .1) * zoom;
 		const horizontal = rx * Math.abs(rx) + Number(down('aimRight')) - Number(down('aimLeft'));
 		const vertical = ry * Math.abs(ry) + Number(down('aimDown')) - Number(down('aimUp'));
 		const step = dt * cmd.rate * Math.min(3.4, specs[u.kind].slew * 1.18);

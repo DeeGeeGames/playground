@@ -2,14 +2,30 @@ import { isRig, specs } from './armory';
 import { canEngage } from './sim-orders';
 import { angle, bearing, center, clamp, columnHit, gunOrigin, obstruction, range, sightOrigin } from './sim-space';
 import { random, type Driver, type Field, type Round } from './sim-state';
-import type { Control, Position, Unit, Weapon } from './types';
+import type { Control, InfantryAim, Position, Unit, Weapon } from './types';
 
 const guided = function (weapon: Weapon) {
 	return weapon.kind === 'lrm' || weapon.kind === 'missile';
 };
 
+const readyWeapon = function (u: Unit, input: InfantryAim, dt: number) {
+	if (u.kind !== 'soldier') return;
+	// Exchange weapons at the bottom of the swing. Releasing the sights
+	// takes less time than lowering a weapon, so zoom never crosses a swap.
+	const swapping = u.equipped !== input.weapon;
+	u.raised = clamp(u.raised + (swapping ? -1 : 1) * dt / .15, 0, 1);
+	if (!u.raised) u.equipped = input.weapon;
+	const aiming = input.sights && u.raised === 1;
+	u.sights = clamp(u.sights + (aiming ? dt / .18 : -dt / .13), 0, 1);
+};
+
 const acquire = function (field: Field, driver: Driver, dt: number) {
 	const u = driver.unit;
+	if (u.kind === 'soldier' && (u.equipped !== 1 || u.sights < 1)) {
+		u.lockId = null;
+		u.lock = 0;
+		return null;
+	}
 	const seeker = specs[u.kind].guns.find(guided);
 	if (!seeker) return null;
 	const origin = sightOrigin(u);
@@ -156,6 +172,9 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 
 export const weapons = function (field: Field, driver: Driver, input: Control, dt: number) {
 	const u = driver.unit;
+	const press = input.triggerPress;
+	input.triggerPress = null;
+	readyWeapon(u, press ?? input, dt);
 	const target = acquire(field, driver, dt);
 	u.heat = Math.max(0, u.heat - dt * 10);
 	if (u.heat <= 40) u.overheated = false;
@@ -163,6 +182,7 @@ export const weapons = function (field: Field, driver: Driver, input: Control, d
 		const weapon = specs[u.kind].guns[slot];
 		u.cool[slot] = Math.max(0, u.cool[slot] - dt);
 		u.recoil[slot] = Math.max(0, u.recoil[slot] - dt * 4.2);
+		if (u.kind === 'soldier' && (u.equipped !== slot || u.raised < 1)) continue;
 		const salvo = driver.salvos[slot];
 		if (salvo) {
 			salvo.time -= dt;
@@ -172,7 +192,8 @@ export const weapons = function (field: Field, driver: Driver, input: Control, d
 			else salvo.time += .078;
 			continue;
 		}
-		if (u.overheated || !input.fire[slot] || u.cool[slot] > 0) continue;
+		const firing = press ? press.weapon === slot : input.fire[slot];
+		if (u.overheated || !firing || u.cool[slot] > 0) continue;
 		const homing = guided(weapon) ? target : null;
 		if (guided(weapon) && !homing) continue;
 		fire(field, u, slot, homing);

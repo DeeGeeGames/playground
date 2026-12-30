@@ -148,9 +148,10 @@ export const createMenu = function(
 				break;
 			}
 			case 'guide': {
-				const info = chapters(device)[chapter];
-				if (info) heading('Field manual   /   0' + (chapter + 1) + ' of 04', info[0], info[1]);
-				choice('Page', String(chapter + 1) + ' / 4', function(d) { chapter = (chapter + d + 4) % 4; });
+				const pages = chapters(device);
+				const info = pages[chapter];
+				if (info) heading('Field manual   /   0' + (chapter + 1) + ' of 0' + pages.length, info[0], info[1]);
+				choice('Page', String(chapter + 1) + ' / ' + pages.length, function(d) { chapter = (chapter + d + pages.length) % pages.length; });
 				button('Back', back);
 				break;
 			}

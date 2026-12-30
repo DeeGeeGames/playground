@@ -32,12 +32,15 @@ export type Spec = {
 	guns: readonly [Weapon, Weapon];
 };
 
+type Loadout =
+	| { kind: 'soldier'; equipped: 0 | 1; raised: number; sights: number }
+	| { kind: Exclude<Kind, 'soldier'> };
+
 // World axes are metres east (+x), up (+y) and south (+z).
 // Heading zero faces north and increases clockwise. Pitch increases upwards.
-export type Unit = Position & {
+export type Unit = Position & Loadout & {
 	id: number;
 	team: Team;
-	kind: Kind;
 	name: string;
 	squad: number;
 	hp: number;
@@ -60,13 +63,15 @@ export type Unit = Position & {
 	order: Order;
 	kills: number;
 };
-export type Control = {
+export type InfantryAim = { weapon: 0 | 1; sights: boolean };
+export type Control = InfantryAim & {
 	throttle: number;
 	steer: number;
 	lift: number;
 	yaw: number;
 	pitch: number;
 	fire: [boolean, boolean];
+	triggerPress: InfantryAim | null;
 	brake: boolean;
 };
 export type Sector = Point & {

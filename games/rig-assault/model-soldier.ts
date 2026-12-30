@@ -1,7 +1,7 @@
-import { Group, MathUtils, Quaternion, Vector3, type Mesh } from 'three';
-import { dark, glass, iron, muzzle, orange, rubber, sides, type Foundry, type Paint, type Piece } from './model-foundry';
+import { Group, MathUtils, Vector3, type Mesh } from 'three';
+import { dark, glass, iron, muzzle, orange, rubber, sides, steel, type Foundry, type Paint, type Piece } from './model-foundry';
 import { pilotSeat } from './model-seat';
-import { mounts } from './sim-space';
+import { carry, infantrySights, mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Unit } from './types';
 
@@ -68,7 +68,9 @@ const jacket = function (b: Foundry, p: Paint) {
 	for (const s of sides) {
 		b.box(webbing, [s * .097, .325, .242], [.03, .299, .029], 'matte', [-.149]);
 		b.box(canvas, [s * .097, .29, .267], [.042, .043, .016], 'matte', [-.149]);
-		b.box(dark, [-.173 - s * .014, .347 + s * .094, .153], [.143, .046, .083], 'metal', [0, 0, .15]);
+		// Retaining straps across the spare weapon on the field pack.
+		b.box(webbing, [-.042 - s * .066, .332 + s * .121, .359], [.199, .046, .03], 'matte', [0, 0, .5]);
+		b.box(canvas, [-.042 - s * .066, .332 + s * .121, .379], [.046, .052, .012], 'metal', [0, 0, .5]);
 	}
 };
 
@@ -87,17 +89,28 @@ const rifle = function (b: Foundry, p: Paint) {
 	b.tube(rubber, [0, 0, -.965], .023, .27, 'z');
 	b.tube(iron, [0, 0, -length + .048], .032, .096, 'z');
 	b.tube(rubber, [0, 0, -length], .021, .006, 'z');
-	b.box(dark, [0, .059, -.839], [.029, .064, .035]);
-	b.box(orange, [0, .095, -.84], [.017, .012, .02], 'indicator');
-	b.box(dark, [0, .063, -.431], [.078, .031, .142]);
-	b.tube(rubber, [0, .1, -.433], .046, .115, 'z');
-	b.tube(glass, [0, .1, -.492], .032, .009, 'z');
-	b.tube(iron, [0, .1, -.389], .05, .013, 'z');
-	b.tube(dark, [0, .1, -.371], .048, .017, 'z');
-	b.tube(0x204051, [0, .1, -.362], .035, .004, 'z');
-	b.tube(iron, [0, .148, -.44], .023, .017);
-	b.tube(rubber, [0, .158, -.44], .019, .005);
-	// Grip and support hand travel with the rifle, including during recoil.
+	// An open reflex hood. The reticle is projected through the aperture.
+	const y = infantrySights[0].height;
+	b.hull(iron, [0, y, -.409], [[-.079, .084, .135], [-.056, .139, .103], [-.043, .12, .083]]);
+	b.box(rubber, [0, y - .05, -.36], [.112, .017, .013]);
+	b.box(orange, [0, y - .049, -.352], [.024, .003, .003], 'indicator');
+	for (const s of sides) {
+		b.box(dark, [s * .06, y - .009, -.412], [.012, .082, .052]);
+		b.box(iron, [s * .049, y + .039, -.412], [.012, .032, .052], 'metal', [0, 0, s * .81]);
+		b.box(rubber, [s * .056, y - .009, -.384], [.009, .083, .007]);
+		b.tube(steel, [s * .046, y - .05, -.352], .004, .004, 'z');
+		b.box(dark, [s * .046, y - .05, -.35], [.005, .001, .001], 'matte', [0, 0, s * .55]);
+		b.box(p.light, [s * .056, y, -.38], [.004, .004, .002], 'indicator');
+		for (let i = 0; i < 3; i++) {
+			b.box(iron, [s * (.019 + i * .006), y - .049, -.353], [.003, .009, .002], 'metal', [0, 0, -.36]);
+		}
+	}
+	b.box(dark, [0, y + .048, -.412], [.081, .011, .052]);
+	b.tube(iron, [.069, y - .024, -.411], .022, .016, 'x');
+	b.tube(rubber, [.079, y - .024, -.411], .018, .006, 'x');
+};
+
+const gloves = function (b: Foundry) {
 	b.oval(leather, [.013, -.083, -.355], [[-.068, .091, .117, .023], [.021, .115, .132], [.054, .103, .119]]);
 	b.oval(leather, [-.017, -.043, -.645], [[-.062, .108, .108], [.003, .119, .139], [.063, .067, .126, 0, -.025]]);
 	for (let i = 0; i < 4; i++) {
@@ -117,6 +130,21 @@ const launcher = function (b: Foundry, p: Paint) {
 	}
 	b.tube(rubber, [0, 0, -length], .052, .009, 'z');
 	b.tube(dark, [0, 0, .376], .056, .01, 'z');
+	b.box(rubber, [0, -.093, -.349], [.052, .118, .083], 'grate', [.18]);
+	const { left, height } = infantrySights[1];
+	b.hull(iron, [-.108, 0, -.502], [[-.022, .17, .093], [.017, .2, .093], [.046, .09, .075, 0, -.06]]);
+	b.box(dark, [-.11, .002, -.455], [.148, .025, .009], 'grate');
+	for (const s of sides) b.tube(steel, [-.11 + s * .063, .002, -.45], .006, .004, 'z');
+	// Segmented eyecup, recessed bezel and four luminous index marks.
+	for (let i = 0; i < 32; i++) {
+		const a = Math.PI * i / 16, x = Math.cos(a), y = Math.sin(a);
+		b.box(iron, [-left + x * .065, height + y * .065, -.506], [.012, .014, .083], 'metal', [0, 0, a]);
+		b.box(rubber, [-left + x * .065, height + y * .065, -.461], [.016, .0145, .02], 'matte', [0, 0, a]);
+		if (i % 8 === 0) b.box(orange, [-left + x * .062, height + y * .062, -.45], [.008, .002, .003], 'indicator', [0, 0, a]);
+		else if (i % 2 === 0) b.box(steel, [-left + x * .062, height + y * .062, -.45], [.004, .0015, .003], 'metal', [0, 0, a]);
+	}
+	b.tube(iron, [-left, height + .074, -.506], .023, .014);
+	b.tube(rubber, [-left, height + .084, -.506], .02, .008);
 };
 
 const sleeve = function (b: Foundry, p: Paint) {
@@ -169,7 +197,6 @@ const boot = function (b: Foundry) {
 };
 
 const down = new Vector3(0, -1, 0);
-const right = new Vector3(1, 0, 0);
 
 // Steps per second. At speed the extra distance comes from a longer stride
 // and time off the ground. The camera, rifle and boot sounds share this rate.
@@ -208,7 +235,8 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 	const head = part('helmet', b => helmet(b, p));
 	const gun = part('rifle', b => rifle(b, p), 16);
 	const tube = part('launcher', b => launcher(b, p), 16);
-	upper.add(torso, head, gun, tube);
+	const hands = part('gloves', gloves);
+	upper.add(torso, head, gun, tube, hands);
 	root.add(upper);
 	const limbs = sides.map(function (s) {
 		const arm = part('sleeve', b => sleeve(b, p));
@@ -241,10 +269,10 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		segment(second, joint, end, length);
 	};
 
-	const [gx, gy] = mounts.soldier[0], [lx, ly] = mounts.soldier[1];
-	const deploy = new Quaternion();
-	let phase = 0, ready = 0, raised = 0;
-	const pose = function (u: Unit, time: number, dt: number, piloted: boolean) {
+	const seat = pilotSeat(head, [0, .139, 0], [gun, tube, hands, ...limbs.flatMap(({ arm, wrist }) => [arm, wrist])]);
+	let phase = 0, ready = 0;
+	const pose = function (u: Unit, time: number, dt: number, piloted: boolean, seated = false) {
+		if (u.kind !== 'soldier') return;
 		const cos = Math.cos(u.hull), sin = Math.sin(u.hull);
 		const { speed, effort: run, cadence } = soldierGait(u);
 		const forward = (u.vx * sin - u.vz * cos) / Math.max(1, speed);
@@ -262,27 +290,40 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		upper.rotation.y = u.hull - u.yaw;
 		torso.position.set(sway, .965 + rise + breath, 0);
 		// Manual aim keeps the weapon shouldered between shots in both views.
-		ready = piloted || u.recoil[0] ? 1 : Math.max(ready - dt * 2.8, Math.min(1, u.lock * 3));
-		raised = Math.max(u.recoil[1], u.lock, raised - dt * 3);
+		ready = piloted || u.recoil[u.equipped] || u.sights ? 1 : Math.max(ready - dt * 2.8, 0);
 		// Straighten out of the running lean and follow the stock when aiming
 		// overhead, keeping the shooter's eye clear of the rear sight.
 		const brace = ready * (.1 * drive + .34 * Math.max(0, u.pitch));
 		torso.rotation.set(-.07 - .16 * drive + .12 * u.pitch + brace, -.32 - .12 * swing, -.08 * run * side, 'YXZ');
 		head.position.set(.041 * ready, .621, -.13).applyQuaternion(torso.quaternion).add(torso.position);
 		head.rotation.set(u.pitch * .68 - .05, 0, -.12 * ready);
-		const lower = 1 - ready;
-		gun.position.set(gx + sway * lower, gy + rise + breath, 0);
-		gun.rotation.set(u.pitch * (1 - .3 * lower) - lower * (.18 + .13 * run), (.46 - .08 * swing) * lower, 0, 'YXZ');
-		gun.translateZ(.12 * u.recoil[0] * (1 - u.recoil[0]));
+		const held = u.equipped ? tube : gun;
+		const spare = u.equipped ? gun : tube;
+		held.visible = true;
+		spare.visible = !seated;
+		spare.position.set(-.042, .332, .286).applyQuaternion(torso.quaternion).add(torso.position);
+		spare.quaternion.copy(torso.quaternion);
+		spare.rotateZ(.5);
+		spare.rotateX(Math.PI / 2);
+		spare.rotateZ(u.equipped ? Math.PI / 2 : -.55);
+		spare.translateZ(u.equipped ? .58 : .213);
 
-		// The telescoping tube rides on the pack until the seeker acquires a target.
-		tube.position.set(-.205, .347, .153).applyQuaternion(torso.quaternion).add(torso.position);
-		tube.position.lerp(end.set(lx, ly + rise + breath, 0), raised);
-		tube.quaternion.copy(torso.quaternion);
-		tube.rotateZ(.15);
-		tube.rotateX(Math.PI / 2);
-		tube.quaternion.slerp(deploy.setFromAxisAngle(right, u.pitch), raised);
-		tube.scale.z = .63 + .37 * raised;
+		// Pose in eye space so the sight stays centered at every pitch and
+		// through the whole stride. Recoil travels along the barrel axis.
+		const lower = 1 - ready;
+		const dip = 1 - MathUtils.smoothstep(u.raised, 0, 1);
+		const hip = 1 - u.sights;
+		const { right, up, stock } = carry(u.equipped, u.sights);
+		const recoil = u.recoil[u.equipped];
+		held.rotation.set(u.pitch, 0, 0);
+		held.position.set(right + sway * .33 * hip, up + hip * (breath + .24 * rise) - dip * .37, stock)
+			.applyQuaternion(held.quaternion).add(end.copy(seat.eye.position).applyQuaternion(head.quaternion)).add(head.position);
+		held.rotateY((.46 - .08 * swing) * lower);
+		held.rotateX(-lower * (.18 + .13 * run) - dip * .52);
+		held.rotateZ(hip * (.066 + swing * .022) + dip * .36);
+		held.translateZ(.12 * recoil * (1 - recoil));
+		hands.position.copy(held.position);
+		hands.quaternion.copy(held.quaternion);
 
 		// Keep a stagger and enough ankle clearance through the inward half of a sidestep.
 		const stance = Math.max(.207 - .102 * run, .145 - .04 * run + .4 * span * Math.abs(side));
@@ -291,7 +332,7 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 			start.set(s * .227, .526, -.079).applyQuaternion(torso.quaternion).add(torso.position);
 			if (s > 0) end.set(.047, -.106, -.328);
 			else end.set(-.055, -.079, -.619);
-			end.applyQuaternion(gun.quaternion).add(gun.position);
+			end.applyQuaternion(held.quaternion).add(held.position);
 			pole.set(s > 0 ? .64 : -.31, -1, s > 0 ? .62 : -.32);
 			bend(arm, wrist, .325);
 
@@ -316,7 +357,6 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 			bend(thigh, shin, .455);
 		}
 	};
-	const seat = pilotSeat(head, [0, .139, 0], [gun, tube, ...limbs.flatMap(({ arm, wrist }) => [arm, wrist])]);
 	return { root, pose, seat, muzzles: [muzzle(gun, 0, 0, -mounts.soldier[0][2]), muzzle(tube, 0, 0, -mounts.soldier[1][2])] };
 };
 
@@ -326,7 +366,7 @@ export const makeDistantSoldier = function (part: Piece, p: Paint) {
 	const body = part('silhouette', function (b) {
 		b.hull(p.paint, [0, 0, 0], [[.906, .356, .268], [1.446, .49, .362, -.098], [1.563, .307, .264, -.123]], 'matte');
 		b.box(folds, [-.06, 1.305, .157], [.32, .36, .187], 'matte');
-		b.box(p.trim, [-.25, 1.433, .082], [.122, .738, .122], 'matte', [0, 0, .15]);
+		b.box(p.trim, [-.081, 1.306, .285], [.116, 1.15, .116], 'matte', [0, 0, .5]);
 		b.box(skin, [.039, 1.654, -.17], [.187, .223, .203], 'matte');
 		b.hull(p.paint, [.039, 1.74, -.17], [[0, .298, .356], [.108, .267, .305], [.165, .163, .183]], 'matte');
 		for (const s of sides) {
