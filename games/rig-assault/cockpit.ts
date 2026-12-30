@@ -163,7 +163,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 	const bore = new Vector3(0, 0, -1), direction = new Vector3(), aim = new Quaternion();
 	let station: ReturnType<typeof cockpit> | undefined;
 	let lastId = -1, lastTime = 0, stride = 0;
-	return function (u: Unit | undefined, time: number) {
+	return function (u: Unit | undefined, time: number, entry: number) {
 		frame.visible = u !== undefined;
 		if (!u) return;
 		const dt = u.id === lastId ? Math.max(0, Math.min(.15, time - lastTime)) : 0;
@@ -171,7 +171,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		lastId = u.id;
 		lastTime = time;
 		const recoil = Math.max(...u.recoil);
-		const half = Math.tan(camera.fov * Math.PI / 360);
+		const half = Math.tan(camera.fov * Math.PI / 360) * (2 - entry);
 		// Local coordinates span the viewport at z = -1. This keeps the frame
 		// clear of the sights when the display changes orientation in combat.
 		frame.scale.set(.41 * half * camera.aspect, .41 * half, .41);

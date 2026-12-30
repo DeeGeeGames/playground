@@ -66,6 +66,7 @@ export const createInput = function(
 			menu.open('pause');
 			return;
 		}
+		if (cmd.inFlight && !cmd.pilot && key !== 'pause' && key !== 'slow' && key !== 'toggle') return;
 		if (key === 'pick') { cmd.click(false, false); return; }
 		cmd.action(key);
 		if (key === 'toggle') {
@@ -101,11 +102,11 @@ export const createInput = function(
 	canvas.oncontextmenu = e => e.preventDefault();
 	canvas.onwheel = function(e) {
 		const cmd = current();
-		if (cmd && !cmd.pilot) cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
+		if (cmd && !cmd.pilot && !cmd.inFlight) cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
 	};
 	canvas.onpointerdown = function(e) {
 		const cmd = current();
-		if (!cmd || menu.active) return;
+		if (!cmd || menu.active || cmd.inFlight) return;
 		const from = screen(e.clientX, e.clientY);
 		const touch = e.pointerType === 'touch';
 		const hit = !locked && cmd.hits.find(b => from.x >= b.x && from.x <= b.x + b.w && from.y >= b.y && from.y <= b.y + b.h);
@@ -186,7 +187,7 @@ export const createInput = function(
 			else if (!menu.active && pressed[3]) dispatch('toggle');
 			else for (const [index, action] of actions.entries()) {
 				if (!pressed[index] || !action) continue;
-				if (action === 'pick' && cmd) padBox = { ...cmd.cursor };
+				if (action === 'pick' && cmd && !cmd.inFlight) padBox = { ...cmd.cursor };
 				else dispatch(action);
 				if (actions === padMenu) break;
 			}
@@ -204,6 +205,7 @@ export const createInput = function(
 		if (!u) {
 			if (locked) document.exitPointerLock();
 			mouse = 0;
+			if (cmd.inFlight) return;
 			const speed = dt * Math.max(360, cmd.height * .78);
 			if (lx || ly) {
 				const cx = cmd.cursor.x + lx * speed, cy = cmd.cursor.y + ly * speed;
