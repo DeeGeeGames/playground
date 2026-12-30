@@ -41,7 +41,7 @@ type Lights = ReturnType<typeof muzzleLights>;
 // The exterior hardpoints project into the side windows. Model the recoil
 // sled and its action separately so the breech moves inside its mounting.
 export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number, material: Material, lights: Lights) {
-	const b = new Foundry();
+	const b = new Foundry(12);
 	const loader = weapon === 'rockets' || weapon === 'lrm' || weapon === 'missile';
 	const beam = weapon === 'laser';
 	const heavy = unit === 'bastion';
@@ -69,7 +69,7 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 	} else if (beam) {
 		b.hull(iron, [0, .05, -.45], [[-.076, .242, .99], [.031, .297, 1.07], [.15, .217, .92]]);
 		for (let i = 0; i < 7; i++) b.box(dark, [0, .19, -.46 - i * .073], [.274, .062, .042], 'plate');
-		for (const s of sides) b.box(0x49bacc, [s * .144, .082, -.64], [.015, .026, .58], 'signal');
+		for (const s of sides) b.box(0x49bacc, [s * .144, .082, -.64], [.015, .026, .58], 'indicator');
 		b.box(steel, [0, .08, -.943], [.27, .18, .107], 'armor');
 	} else {
 		b.hull(slate, [0, .071, -.09], [[-.125, .3, .48], [.085, .366, .58], [.16, .24, .44]]);
@@ -101,7 +101,7 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 };
 
 export const carbine = function (material: Material, lights: Lights) {
-	const b = new Foundry();
+	const b = new Foundry(12);
 	const root = new Group();
 	// Gas block, ported brake, heat shield and raised front sight.
 	b.tube(rubber, [0, 0, -.35], .037, .71, 'z');
@@ -109,7 +109,7 @@ export const carbine = function (material: Material, lights: Lights) {
 	for (let i = 0; i < 3; i++) b.tube(dark, [0, 0, -.67 + i * .041], .051, .021, 'z');
 	b.hull(iron, [0, 0, -.16], [[-.088, .082, .56], [-.034, .129, .55], [.043, .112, .491], [.075, .07, .48]]);
 	b.box(dark, [0, .067, -.269], [.078, .074, .085], 'plate');
-	b.box(orange, [0, .11, -.268], [.026, .02, .044], 'signal');
+	b.box(orange, [0, .11, -.268], [.026, .02, .044], 'indicator');
 	for (let i = 0; i < 9; i++) b.box(rubber, [0, .076, -.196 + i * .026], [.087, .022, .014]);
 	// Upper and lower receiver, charging handle, selector gate and buttstock.
 	b.hull(slate, [0, 0, .212], [[-.139, .118, .58], [-.064, .145, .636], [.053, .143, .636], [.084, .105, .622]]);
@@ -131,7 +131,7 @@ export const carbine = function (material: Material, lights: Lights) {
 		b.tube(rubber, [s * .122, .168, .095], .029, .011, 'x');
 	}
 	b.box(iron, [0, .279, .097], [.119, .02, .093], 'plate');
-	b.box(0x78e5fa, [0, .142, .153], [.046, .009, .003], 'signal');
+	b.box(0x78e5fa, [0, .142, .153], [.046, .009, .003], 'indicator');
 	// Left forearm, knuckle guards, padded glove and wrapped fingertips.
 	b.hull(0x545542, [-.18, -.212, -.013], [[-.221, .137, .211, .39, -.185], [-.172, .152, .182, .265, -.11], [.099, .12, .149, -.04, .09]]);
 	b.box(dark, [-.13, -.135, -.012], [.144, .084, .156], 'metal', [.67, -.21, -.57]);
