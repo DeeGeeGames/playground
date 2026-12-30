@@ -1,7 +1,7 @@
 import * as T from 'three';
-import { ground } from './terrain';
+import type { Terrain, Biome } from './terrain';
+import { palettes } from './land-biomes';
 
-export const halfSize = 704;
 export const sunlight = new T.Vector3(-.72, .56, -.75).normalize();
 
 const smooth = function (t: number) { return t * t * (3 - 2 * t); };
@@ -46,10 +46,15 @@ export const noiseTile = function (random: () => number) {
 	return texture;
 };
 
-export const skyDome = function (noise: T.Texture, clock: { value: number }) {
+export const skyDome = function (noise: T.Texture, clock: { value: number }, biome: Biome) {
+	const palette = palettes[biome];
 	const material = new T.ShaderMaterial({
 		side: T.BackSide, depthWrite: false,
-		uniforms: { noiseMap: { value: noise }, clock, sun: { value: sunlight } },
+		uniforms: {
+			noiseMap: { value: noise }, clock, sun: { value: sunlight },
+			horizon: { value: new T.Color(palette.haze) }, zenith: { value: new T.Color(palette.zenith) },
+			cloudTint: { value: new T.Color(biome === 'caldera' ? 0x806972 : palette.sun) },
+		},
 		vertexShader: `
 			varying vec3 direction;
 			void main() {
@@ -59,19 +64,19 @@ export const skyDome = function (noise: T.Texture, clock: { value: number }) {
 		fragmentShader: `
 			varying vec3 direction;
 			uniform float clock;
-			uniform vec3 sun;
+			uniform vec3 sun, horizon, zenith, cloudTint;
 			uniform sampler2D noiseMap;
 			void main() {
 				vec3 d = normalize(direction);
 				float h = max(0., d.y);
 				float glint = max(dot(sun,d),0.);
-				vec3 sky = mix(vec3(.67,.78,.82), vec3(.052,.19,.35), 1.-exp(-4.2*h));
+				vec3 sky = mix(horizon, zenith, 1.-exp(-4.2*h));
 				vec3 warmth = vec3(1.,.65,.32);
 				sky += warmth * (.48 * pow(glint,11.) + .64 * pow(glint,120.) + 2.4 * smoothstep(.9998,.99992,glint));
 				vec2 uv = d.xz * vec2(.156,.207) / (h + .055) + clock * vec2(.0015,.00016);
 				float n = texture2D(noiseMap, uv).r * .81 + texture2D(noiseMap, uv*3.1).r * .19;
 				float edge = texture2D(noiseMap, uv + .014*sun.xz).r;
-				vec3 cloud = mix(vec3(.32,.4,.51),vec3(1.,.96,.87), smoothstep(-.4,.09, .41 - edge));
+				vec3 cloud = mix(mix(zenith,cloudTint,.36),cloudTint, smoothstep(-.4,.09, .41 - edge));
 				cloud += warmth * (.42 + .95*pow(glint,7.)) * smoothstep(.18,.46, n-edge);
 				sky = mix(sky, cloud, smoothstep(.43,.66,n) * smoothstep(.035,.28,h) * .93);
 				gl_FragColor = vec4(sky,1.);
@@ -100,21 +105,24 @@ const ridge = function (x: number, z: number) {
 
 // Layered, folded ridges. Match the edge of the playable terrain exactly, then
 // displace the outer rings to break up both the crest and its silhouette.
-export const mountains = function (noise: T.Texture) {
+export const mountains = function (noise: T.Texture, { map, ground, extent }: Terrain) {
+	const palette = palettes[map.biome];
 	const vertices: number[] = [], indices: number[] = [];
-	const rows = 46, count = 352;
+	const rows = 46, count = extent / 2;
 	for (let j = 0; j <= rows; j++) {
-		const radius = halfSize + j * 25;
+		const radius = extent + j * 25;
 		for (let i = 0; i < count; i++) {
 			const a = i / count * Math.PI * 2;
 			const k = radius / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
 			const x = Math.sin(a) * k, z = Math.cos(a) * k;
 			const summit = ridge(x / 412, z / 405) * .52 + ridge(x / 185, z / 175) * .28
 				+ ridge(x / 80, z / 86) * .14 + ridge(x / 27, z / 29) * .06;
-			const mass = 164 + 493 * smooth(Math.min(1, j / 34));
+			const mass = (164 + 493 * smooth(Math.min(1, j / 34))) * (map.biome === 'woodland' ? .63 : 1);
 			const peak = .38 + .62 * ridge(x / 991, z / 840);
 			const foot = Math.min(1, j / 6);
-			const y = ground(x * halfSize / radius, z * halfSize / radius) + foot * mass * (summit * .64 + peak * .36) ** 1.53;
+			const spine = (summit * .64 + peak * .36) ** 1.53;
+			const crest = map.biome === 'mesa' ? Math.min(spine, .27 + peak * .45) * .94 : spine;
+			const y = ground(x * extent / radius, z * extent / radius) + foot * mass * crest;
 			vertices.push(x, y, z);
 			if (j === rows) continue;
 			const m = j * count + i, n = j * count + (i + 1) % count;
@@ -128,21 +136,25 @@ export const mountains = function (noise: T.Texture) {
 	const material = new T.MeshLambertMaterial({ flatShading: true });
 	material.onBeforeCompile = function (shader) {
 		shader.uniforms['noiseMap'] = { value: noise };
+		shader.uniforms['cliff'] = { value: new T.Color(palette.cliff) };
+		shader.uniforms['foot'] = { value: new T.Color(palette.low) };
+		shader.uniforms['snowLine'] = { value: palette.snowLine };
+		shader.uniforms['extent'] = { value: extent };
 		shader.vertexShader = 'varying vec3 pos; varying float slope;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
 			#include <begin_vertex>
 			pos = position;
 			slope = normal.y;
 		`);
-		shader.fragmentShader = 'uniform sampler2D noiseMap; varying vec3 pos; varying float slope;\n'
+		shader.fragmentShader = 'uniform sampler2D noiseMap; uniform vec3 cliff, foot; uniform float snowLine, extent; varying vec3 pos; varying float slope;\n'
 			+ shader.fragmentShader.replace('#include <color_fragment>', `
 				vec2 uv = pos.xz * .57 + pos.y * vec2(-.18,.24);
 				vec3 veins = texture2D(noiseMap, uv * vec2(.004,.010)).rgb;
 				float shelf = texture2D(noiseMap, uv * .0015).r;
-				float ice = smoothstep(.54,.74,pos.y*.0016 + slope*.39 + shelf*.28 + veins.g*.21 - .31);
-				vec3 talus = mix(vec3(.042,.072,.073), vec3(.14,.18,.24), smoothstep(.0,125.,pos.y));
+				float ice = smoothstep(.54,.74,(pos.y-snowLine+305.)*.0016 + slope*.39 + shelf*.28 + veins.g*.21 - .31);
+				vec3 talus = cliff * mix(.43,1.,smoothstep(.0,125.,pos.y));
 				diffuseColor.rgb = mix(talus,vec3(.78,.86,.93),ice) * (.25 + veins.r * .86 + veins.g*.52);
-				diffuseColor.rgb = mix(vec3(.11,.138,.086), diffuseColor.rgb, smoothstep(21.,102.,pos.y + veins.r*30.));
-				float edge = smoothstep(1250.,1810., max(abs(pos.x),abs(pos.z)));
+				diffuseColor.rgb = mix(foot, diffuseColor.rgb, smoothstep(21.,102.,pos.y + veins.r*30.));
+				float edge = smoothstep(546.,1106., max(abs(pos.x),abs(pos.z))-extent);
 				diffuseColor.rgb *= 1. - (.76 + .24 * edge) * smoothstep(100.,800.,cameraPosition.y);
 			`);
 	};

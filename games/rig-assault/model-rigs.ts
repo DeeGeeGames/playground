@@ -5,7 +5,6 @@ import {
 } from './model-foundry';
 import { pilotSeat } from './model-seat';
 import { angle, mounts } from './sim-space';
-import { ground } from './terrain';
 import type { Kind, Unit } from './types';
 
 // The Lancer's tubes point up before the missiles begin their guided climb.
@@ -294,11 +293,11 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 				lift = Math.sin(Math.PI * t) ** 2 * effort;
 			} else foot.swinging = false;
 			const dx = (planted.x - u.x) / scale, dz = (planted.z - u.z) / scale;
-			const y = (ground(planted.x, planted.z) - u.y) / scale;
+			const y = (u.terrain.ground(planted.x, planted.z) - u.y) / scale;
 			boot.position.set(cos * dx + sin * dz, y + lift * .88, cos * dz - sin * dx);
 			const c = Math.cos(foot.yaw), a = Math.sin(foot.yaw);
-			const slope = (ground(planted.x + a, planted.z - c) - ground(planted.x - a, planted.z + c)) / 2;
-			const bank = (ground(planted.x + c, planted.z + a) - ground(planted.x - c, planted.z - a)) / 2;
+			const slope = (u.terrain.ground(planted.x + a, planted.z - c) - u.terrain.ground(planted.x - a, planted.z + c)) / 2;
+			const bank = (u.terrain.ground(planted.x + c, planted.z + a) - u.terrain.ground(planted.x - c, planted.z - a)) / 2;
 			boot.rotation.set(slope - .20 * lift, u.hull - foot.yaw - s * .065, bank, 'YXZ');
 			// On a crest the downhill leg sets the maximum suspension height.
 			const lateral = boot.position.x - pelvis.position.x - x;
@@ -319,7 +318,7 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 		const weapons = guns.map(({ barrel, slot }) => ({ barrel, pitch: barrel.rotation.x, slot }));
 		const floor = function (x: number, z: number) {
 			const c = Math.cos(u.hull), s = Math.sin(u.hull);
-			return (ground(u.x + scale * (x * c - z * s), u.z + scale * (z * c + x * s)) - u.y) / scale;
+			return (u.terrain.ground(u.x + scale * (x * c - z * s), u.z + scale * (z * c + x * s)) - u.y) / scale;
 		};
 		let settled = false;
 		return function (age: number) {

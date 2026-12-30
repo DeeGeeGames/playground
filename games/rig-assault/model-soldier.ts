@@ -2,7 +2,6 @@ import { Group, MathUtils, Vector3, type Mesh } from 'three';
 import { dark, glass, iron, muzzle, orange, rubber, sides, steel, type Foundry, type Paint, type Piece } from './model-foundry';
 import { pilotSeat } from './model-seat';
 import { carry, infantrySights, mounts } from './sim-space';
-import { ground } from './terrain';
 import type { Unit } from './types';
 
 const cloth = 0x797868, folds = 0x51544b, webbing = 0x383d34, canvas = 0x898365;
@@ -341,8 +340,8 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 			const x = s * stance - side * lateral;
 			const z = s * stagger + forward * travel;
 			const wx = u.x + x * cos - z * sin, wz = u.z + x * sin + z * cos;
-			const y = ground(wx, wz);
-			const slope = run * Math.atan((ground(wx + .215 * sin, wz - .215 * cos) - y) / .215);
+			const y = u.terrain.ground(wx, wz);
+			const slope = run * Math.atan((u.terrain.ground(wx + .215 * sin, wz - .215 * cos) - y) / .215);
 			// Roll about the contacting end of the sole, keeping the toe fixed
 			// as the heel comes up. Solve the knee to the resulting ankle.
 			const roll = pitch * (.32 * run + .68 * drive);

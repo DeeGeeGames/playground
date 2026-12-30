@@ -3,7 +3,6 @@ import { bindingLabel, movementKeys, type Action } from './bindings';
 import { letters, orderInfo } from './command';
 import { cyan, dim, gold, ink, red, teamColor, white, type Graphics } from './instruments';
 import { angle, bearing, center, clamp, range, sightOrigin, visible } from './sim-space';
-import { ground } from './terrain';
 import type { Unit } from './types';
 import type { View } from './view';
 
@@ -157,16 +156,6 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		const x = middle + clamp(relative, -1.1, 1.1) * scale;
 		text((relative < -1.1 ? '◀ ' : '') + c.orderText(u) + (relative > 1.1 ? ' ▶' : ''), x, compassY + 30, small, gold, 'center');
 	}
-	for (const [i, s] of sectors.entries()) {
-		const p = view.project({ ...s, y: ground(s.x, s.z) + 28 });
-		if (!p || p.y < compassY + 69 || p.y > h * .77 || p.x < 22 || p.x > w - 22) continue;
-		if (aiming && Math.hypot(p.x - middle, p.y - h / 2) < h * .17) continue;
-		const tint = at === s ? gold : teamColor(s.owner);
-		circle(p.x, p.y, 12, '#0c1f29db');
-		circle(p.x, p.y, 12, tint, 1.4);
-		text(letters[i] ?? '', p.x, p.y, small, tint, 'center');
-		text(Math.floor(range(u, s)) + ' m', p.x, p.y - 22, small - 1, tint, 'center');
-	}
 	let lockPoint: { x: number, y: number } | undefined;
 	let closest: Unit | undefined, error = .1, depth = 200;
 	for (const other of b.units) {
@@ -201,7 +190,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		line(point.x, y + 1, point.x + 5, y - 4, color, 2);
 	}
 	if (at && (u.order.type === 'hold' || u.order.type === 'move')) {
-		const p = view.project({ ...at, y: ground(at.x, at.z) + 1 });
+		const p = view.project({ ...at, y: u.terrain.ground(at.x, at.z) + 1 });
 		if (p) {
 			line(p.x, p.y, p.x, p.y - 22, gold, 2);
 			line(p.x, p.y - 22, p.x + 12, p.y - 18, gold, 3);
@@ -212,6 +201,20 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		x: eye.x + depth * Math.sin(u.yaw), y: eye.y + depth * Math.tan(u.pitch), z: eye.z - depth * Math.cos(u.yaw),
 	});
 	const x = gun?.x ?? middle, y = gun?.y ?? h * .5;
+	for (const [i, s] of sectors.entries()) {
+		const p = view.project({ ...s, y: u.terrain.ground(s.x, s.z) + 28 });
+		if (!p || p.y < compassY + 69 || p.y > h * .77 || p.x < 22 || p.x > w - 22) continue;
+		if (aiming && Math.hypot(p.x - middle, p.y - h / 2) < h * .17) continue;
+		const tint = at === s ? gold : teamColor(s.owner);
+		// A long approach can put the sector exactly behind the gun or its readout.
+		const overlap = Math.abs(p.x - x) < (closest ? 87 : 33) && p.y > y - 33 && p.y < y + (closest ? 110 : 51);
+		const marker = overlap ? Math.max(compassY + 69, y - 46) : p.y;
+		if (overlap) line(p.x, marker, p.x, marker + 21, tint, 1);
+		circle(p.x, marker, 12, '#0c1f29db');
+		circle(p.x, marker, 12, tint, 1.4);
+		text(letters[i] ?? '', p.x, marker, small, tint, 'center');
+		text(Math.floor(range(u, s)) + ' m', p.x, marker - 22, small - 1, tint, 'center');
+	}
 	if (isRig(u.kind)) turnTarget(g, view, u, depth, x, y);
 	const main = b.time - c.hitTime < .19 ? gold : '#edfff7';
 	if (aiming) {
@@ -302,7 +305,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 	const left = margin + 10;
 	text(u.name + '   /   ' + spec.name, left, y + panelH * .17, small + 2, white, 'left', width - 19);
 	const pace = u.kind === 'turret' ? 'Fixed' : Math.round(u.speed * 3.6) + ' km/h';
-	text((u.kind === 'soldier' ? 'Health  ' : 'Hull  ') + Math.ceil(100 * hp) + '%     ' + pace + (u.kind === 'heli' ? '   Alt ' + Math.round(u.y - ground(u.x, u.z)) + 'm' : ''),
+	text((u.kind === 'soldier' ? 'Health  ' : 'Hull  ') + Math.ceil(100 * hp) + '%     ' + pace + (u.kind === 'heli' ? '   Alt ' + Math.round(u.y - u.terrain.ground(u.x, u.z)) + 'm' : ''),
 		left, y + panelH * .42, small, hp < .3 ? red : cyan, 'left', width - 19);
 	rect(left, y + panelH * .56, width - 23, 4, '#2b434e');
 	rect(left, y + panelH * .56, (width - 23) * hp, 4, hp < .3 ? red : cyan);

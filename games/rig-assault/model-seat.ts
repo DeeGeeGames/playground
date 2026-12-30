@@ -1,4 +1,5 @@
 import { Object3D, Vector3, type Mesh, type Vector3Tuple } from 'three';
+import type { Terrain } from './terrain';
 import { obstruction } from './sim-space';
 
 // The eye follows the cab, cupola or helmet. Only the weapons (and the
@@ -8,7 +9,7 @@ export const pilotSeat = function (parent: Object3D, position: Vector3Tuple, par
 	eye.position.set(...position);
 	parent.add(eye);
 	const offset = new Vector3(), ray = new Vector3();
-	const place = function (frame: Object3D, camera: Vector3, muzzles: readonly (Object3D | undefined)[]) {
+	const place = function (frame: Object3D, camera: Vector3, muzzles: readonly (Object3D | undefined)[], terrain: Terrain) {
 		frame.scale.setScalar(1);
 		eye.getWorldPosition(offset);
 		// The gameplay sight can be lower than the seat. If a barrel would
@@ -18,7 +19,7 @@ export const pilotSeat = function (parent: Object3D, position: Vector3Tuple, par
 		for (const tip of muzzles) {
 			if (!tip) continue;
 			tip.getWorldPosition(ray).sub(offset).multiplyScalar(1.25);
-			const hit = obstruction(camera, ray.x, ray.y, ray.z);
+			const hit = obstruction(terrain, camera, ray.x, ray.y, ray.z);
 			if (hit > 0) scale = Math.min(scale, hit);
 		}
 		frame.scale.setScalar(scale);

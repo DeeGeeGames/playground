@@ -7,7 +7,7 @@ import { makeArmor, makeHeli } from './model-support';
 import { launchPath, shotPoint } from './shot-path';
 import { createBattle, gunOrigin, sightOrigin } from './sim';
 import { maxPitch, minPitch } from './sim-space';
-import { ground } from './terrain';
+import { createTerrain, kestrel } from './terrain';
 import type { Kind, Shot } from './types';
 
 test('a tracer stays on the muzzle-to-sight line across frames and continues smoothly past a miss', function () {
@@ -20,7 +20,7 @@ test('a tracer stays on the muzzle-to-sight line across frames and continues smo
 	};
 	const pod = new Object3D();
 	const start = pod.position.set(-.45, 49.81, -1).clone();
-	const path = launchPath(shot, pod, { vx: 0, vz: 0 });
+	const path = launchPath(createTerrain(kestrel), shot, pod, { vx: 0, vz: 0 });
 	pod.position.x += 2;
 	const at = function (t: number) { return shotPoint(new Vector3(), shot, path, t); };
 	const sight = new Vector3(0, 50, -16);
@@ -42,14 +42,14 @@ test('a close guided shot clears its tube on-axis and rejoins the missile before
 	const tube = new Object3D();
 	tube.position.set(-.45, 4.21, -1);
 	tube.rotation.x = .15;
-	const path = launchPath(shot, tube, { vx: 0, vz: 0 });
+	const path = launchPath(createTerrain(kestrel), shot, tube, { vx: 0, vz: 0 });
 	const exit = shotPoint(new Vector3(), shot, path, 1 / 60).sub(tube.position);
 	expect(exit.angleTo(new Vector3(0, 0, -1).applyQuaternion(tube.quaternion))).toBeLessThan(.001);
 	expect(shotPoint(new Vector3(), shot, path, .09).distanceTo(shot)).toBeLessThan(.001);
 });
 
 const pilot = async function (kind: Kind) {
-	const world = await createBattle({ seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+	const world = await createBattle({ map: kestrel, seed: 42, difficulty: 'Regular', formation: 'Balanced' });
 	try {
 		const unit = world.battle.units.find(u => u.team === 0 && u.kind === kind);
 		if (!unit) throw new Error('Missing ' + kind);
@@ -78,14 +78,14 @@ test('the Lancer launches overhead without dragging a trail across the windscree
 	};
 	const rig = makeRig('lancer', piece, livery(false));
 	rig.pose(unit, 0, 0);
-	rig.seat.place(new Object3D().add(rig.root), eye, rig.muzzles);
+	rig.seat.place(new Object3D().add(rig.root), eye, rig.muzzles, unit.terrain);
 	const tube = rig.muzzles[0];
 	if (!tube) throw new Error('Missing LRM launcher');
 	for (const { aspect, vx, range } of [{ aspect: 16 / 9, vx: 12, range: 8 }, { aspect: 9 / 16, vx: 0, range: 140 }]) {
 		const camera = new PerspectiveCamera(66 + Math.max(0, 1 - aspect) * 21, aspect);
 		camera.position.copy(eye);
 		camera.updateMatrixWorld();
-		const path = launchPath(round(1 / 60, range), tube, { vx, vz: 0 });
+		const path = launchPath(unit.terrain, round(1 / 60, range), tube, { vx, vz: 0 });
 		const tip = tube.getWorldPosition(new Vector3()).project(camera);
 		expect(tip.x).toBeGreaterThan(1);
 		expect(tip.y).toBeGreaterThan(0);
@@ -110,15 +110,15 @@ test('a depressed cannon stays above ground without shifting on screen', async f
 		unit.pitch = kind === 'tank' ? -.25 : minPitch;
 		const eye = new Vector3().copy(sightOrigin(unit));
 		const gun = gunOrigin(unit, 0);
-		expect(gun.y).toBeGreaterThan(ground(gun.x, gun.z));
+		expect(gun.y).toBeGreaterThan(unit.terrain.ground(gun.x, gun.z));
 		const armor = makeArmor(kind === 'turret', piece, livery(false));
 		armor.pose(unit, 0, 0);
 		const tip = armor.muzzles[0];
 		if (!tip) throw new Error('Missing cannon');
 		const bearing = tip.getWorldPosition(new Vector3()).sub(armor.seat.eye.getWorldPosition(new Vector3()));
-		armor.seat.place(new Object3D().add(armor.root), eye, armor.muzzles);
+		armor.seat.place(new Object3D().add(armor.root), eye, armor.muzzles, unit.terrain);
 		const rendered = tip.getWorldPosition(new Vector3());
-		expect(rendered.y).toBeGreaterThan(ground(rendered.x, rendered.z));
+		expect(rendered.y).toBeGreaterThan(unit.terrain.ground(rendered.x, rendered.z));
 		expect(rendered.sub(eye).angleTo(bearing)).toBeLessThan(.001);
 	}
 });
@@ -139,7 +139,7 @@ test('both infantry sights stay open and register their muzzles with the shot wh
 			unit.pitch = pitch;
 			frame.position.copy(unit);
 			soldier.pose(unit, 1, .12, true, true);
-			soldier.seat.place(frame, eye, [tip]);
+			soldier.seat.place(frame, eye, [tip], unit.terrain);
 			frame.updateMatrixWorld();
 			const ray = new Raycaster(eye, new Vector3(0, Math.sin(pitch), -Math.cos(pitch)));
 			expect(ray.intersectObjects(soldier.seat.parts.filter(p => p.visible))).toHaveLength(0);

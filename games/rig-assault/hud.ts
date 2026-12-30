@@ -58,10 +58,11 @@ const tactical = function(g: Graphics) {
 	const key = function(action: Action) { return bindingLabel('command', action, pad); };
 	const b = c.battle;
 	rect(0, 0, w, h, '#0b233a62');
-	const lo = c.project({ x: -600, z: -600 }), hi = c.project({ x: 600, z: 600 });
-	for (let i = 0; i <= 12; i++) {
-		const x = lo.x + c.scale * 100 * i, y = lo.y + c.scale * 100 * i;
-		const color = !i || i === 12 ? '#deecd4a1' : '#bdd6de30';
+	const edge = b.terrain.map.boundary;
+	const lo = c.project({ x: -edge, z: -edge }), hi = c.project({ x: edge, z: edge });
+	for (let metres = 0; metres <= edge * 2; metres += 100) {
+		const x = lo.x + c.scale * metres, y = lo.y + c.scale * metres;
+		const color = metres === 0 || metres === edge * 2 ? '#deecd4a1' : '#bdd6de30';
 		line(x, lo.y, x, hi.y, color);
 		line(lo.x, y, hi.x, y, color);
 	}
@@ -73,17 +74,27 @@ const tactical = function(g: Graphics) {
 		for (const gun of specs[c.lead.kind].guns) circle(from.x, from.y, gun.range * c.scale, '#ffd0786b', 1);
 		ctx.setLineDash([]);
 	}
+	c.markers();
 	for (const [i, s] of b.sectors.entries()) {
 		const p = c.project(s), tint = teamColor(s.owner), r = c.scale * 65;
 		circle(p.x, p.y, r, tint + '20');
 		circle(p.x, p.y, r, tint, 1.5);
-		circle(p.x, p.y, 16, ink);
-		text(letters[i] ?? '', p.x, p.y, 23, tint, 'center');
+		const badge = Math.min(16, Math.max(11, r - 2));
+		circle(p.x, p.y, badge, ink);
+		text(letters[i] ?? '', p.x, p.y, badge + 7, tint, 'center');
 		const size = h < 430 ? 62 : compact ? 78 : 102;
-		panel(p.x - size / 2, p.y - r - 29, size, 24, '#071523f2', tint);
-		text(s.contested ? 'Contested' : s.name, p.x, p.y - r - 17, small, s.contested ? gold : tint, 'center', size - 10);
+		// At full-map scale a guard can sit directly over the sector name.
+		const reach = Math.max(16, r) + 5;
+		const above = { x: p.x, y: p.y - reach - 12 };
+		const label = [above, { x: p.x, y: p.y + reach + 12 },
+			{ x: p.x + reach + size / 2, y: p.y }, { x: p.x - reach - size / 2, y: p.y }]
+			.find(at => at.x >= size / 2 && at.x <= w - size / 2 && at.y >= 12 && at.y <= h - 12 &&
+				!c.icons.some(o => Math.abs(o.x - at.x) < size / 2 + 11 && Math.abs(o.y - at.y) < 23));
+		if (!label) continue;
+		panel(label.x - size / 2, label.y - 12, size, 24, '#071523f2', tint);
+		text(s.contested ? 'Contested' : s.name, label.x, label.y, small, s.contested ? gold : tint, 'center', size - 10);
 	}
-	// Surface the exchange of fire even at the full 1.2 km scale.
+	// Surface the exchange of fire at full map scale.
 	for (const shot of b.shots) {
 		const p = c.project(shot);
 		const rocket = shot.kind === 'lrm' || shot.kind === 'missile';
@@ -92,7 +103,6 @@ const tactical = function(g: Graphics) {
 		line(p.x, p.y, tip.x, tip.y, teamColor(shot.team) + 'a4', rocket ? 2.1 : 1.4);
 		if (rocket) circle(p.x, p.y, 1.9, white);
 	}
-	c.markers();
 	for (const i of c.icons) {
 		const p = c.project(i.unit);
 		line(p.x, p.y, i.x, i.y, '#e7f4fb8a');

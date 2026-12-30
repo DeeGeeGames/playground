@@ -1,10 +1,11 @@
 import { MathUtils, Vector3, type Object3D } from 'three';
+import type { Terrain } from './terrain';
 import { obstruction } from './sim-space';
 import type { Shot, Unit } from './types';
 
 // Capture the posed muzzle once. A shot in flight must not follow subsequent
 // weapon recoil, turret movement, or changes in camera orientation.
-export const launchPath = function (shot: Shot, muzzle: Object3D, pilot?: Pick<Unit, 'vx' | 'vz'>) {
+export const launchPath = function (terrain: Terrain, shot: Shot, muzzle: Object3D, pilot?: Pick<Unit, 'vx' | 'vz'>) {
 	const cockpit = pilot !== undefined;
 	const start = muzzle.getWorldPosition(new Vector3());
 	if (shot.kind === 'missile' || shot.kind === 'lrm') {
@@ -19,7 +20,7 @@ export const launchPath = function (shot: Shot, muzzle: Object3D, pilot?: Pick<U
 	let time = shot.convergenceTime;
 	if (cockpit) {
 		// A wall or hillside can intercept the shot before the sight line.
-		const hit = obstruction(shot.launch, shot.vx * time, shot.vy * time, shot.vz * time);
+		const hit = obstruction(terrain, shot.launch, shot.vx * time, shot.vy * time, shot.vz * time);
 		time *= Math.min(1, hit);
 	}
 	return { cockpit, offset, time };

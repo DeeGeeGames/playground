@@ -1,3 +1,5 @@
+import type { Battlefield, Terrain } from './terrain';
+
 export type Kind = 'vanguard' | 'bastion' | 'lancer' | 'hound' | 'tank' | 'heli' | 'turret' | 'soldier';
 export type Team = 0 | 1;
 export type WeaponKind = 'cannon' | 'auto' | 'laser' | 'lrm' | 'rockets' | 'rifle' | 'missile';
@@ -39,6 +41,7 @@ type Loadout =
 // World axes are metres east (+x), up (+y) and south (+z).
 // Heading zero faces north and increases clockwise. Pitch increases upwards.
 export type Unit = Position & Loadout & {
+	readonly terrain: Terrain;
 	id: number;
 	team: Team;
 	name: string;
@@ -103,11 +106,13 @@ export type Effect = Position & {
 	target?: number;
 };
 export type Setup = {
+	map?: Battlefield;
 	seed: number;
 	difficulty: 'Recruit' | 'Regular' | 'Veteran';
 	formation: 'Balanced' | 'Siege' | 'Rapid';
 };
 export type Battle = {
+	readonly terrain: Terrain;
 	time: number;
 	units: Unit[];
 	sectors: Sector[];

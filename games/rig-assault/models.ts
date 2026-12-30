@@ -9,7 +9,6 @@ import { makeRig, rigFrame } from './model-rigs';
 import { makeDistantSoldier, makeSoldier } from './model-soldier';
 import { makeArmor, makeHeli } from './model-support';
 import { mounts } from './sim-space';
-import { ground } from './terrain';
 import type { Kind, Unit } from './types';
 
 type ModelView = { pilot: Unit | undefined; body: 'exterior' | 'hidden' | 'cockpit'; detailScale: number };
@@ -101,10 +100,10 @@ const makeContacts = function () {
 		if (mesh.count >= mesh.instanceMatrix.count) return;
 		const size = specs[u.kind].radius * 3;
 		stamp.scale.set(size, 1, size);
-		stamp.position.set(u.x, ground(u.x, u.z) + .15, u.z);
+		stamp.position.set(u.x, u.terrain.ground(u.x, u.z) + .15, u.z);
 		stamp.rotation.set(
-			(ground(u.x, u.z - 2) - ground(u.x, u.z + 2)) / 4, 0,
-			(ground(u.x + 2, u.z) - ground(u.x - 2, u.z)) / 4,
+			(u.terrain.ground(u.x, u.z - 2) - u.terrain.ground(u.x, u.z + 2)) / 4, 0,
+			(u.terrain.ground(u.x + 2, u.z) - u.terrain.ground(u.x - 2, u.z)) / 4,
 		);
 		stamp.updateMatrix();
 		mesh.setMatrixAt(mesh.count++, stamp.matrix);
@@ -206,7 +205,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 					frame.position.y -= drop * .54;
 				}
 			}
-			if (seat) seat.place(frame, eye, u.kind === 'soldier' ? [actor.muzzles[u.equipped]] : actor.muzzles);
+			if (seat) seat.place(frame, eye, u.kind === 'soldier' ? [actor.muzzles[u.equipped]] : actor.muzzles, u.terrain);
 			else if (frame.visible) contacts.place(u);
 		}
 		uploadInstances(contacts.mesh.instanceMatrix, contacts.mesh.count);

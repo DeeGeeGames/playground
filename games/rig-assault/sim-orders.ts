@@ -15,7 +15,7 @@ export const command = function (field: Field, ids: readonly number[], order: Or
 			const row = Math.floor(i / width);
 			const rows = Math.ceil(group.length / width);
 			const slot = Math.min(width, group.length - row * width);
-			const point = u.kind === 'turret' || order.type === 'hold' ? { x: u.x, z: u.z } : clearPoint({
+			const point = u.kind === 'turret' || order.type === 'hold' ? { x: u.x, z: u.z } : clearPoint(u.terrain, {
 				x: order.point.x + (i % width - (slot - 1) / 2) * 15,
 				z: order.point.z + (row - (rows - 1) / 2) * 15,
 			}, 10);
@@ -87,7 +87,7 @@ const destination = function (field: Field, d: Driver, priority: Unit | undefine
 			d.retreat = true;
 			const away = bearing(priority, u);
 			for (const offset of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
-				const point = clearPoint({
+				const point = clearPoint(u.terrain, {
 					x: priority.x + Math.sin(away + offset) * (clearance + 30),
 					z: priority.z - Math.cos(away + offset) * (clearance + 30),
 				}, 10);
@@ -131,7 +131,7 @@ const think = function (field: Field, d: Driver) {
 	if (target !== d.target) d.engageAt = field.battle.time + .38 + random(field) * .55;
 	d.target = target;
 	const point = destination(field, d, priority);
-	d.goal = waypoint(u, point, d.route);
+	d.goal = waypoint(field.grid, u, point, d.route);
 	d.thinkAt = field.battle.time + .33 + random(field) * .22;
 	// Predict motion with limited precision. A lead estimate lasts through a
 	// short burst, so changing course spoils an enemy's previous solution.
@@ -193,7 +193,10 @@ export const orders = function (field: Field, d: Driver) {
 		input.steer = Math.sin(error) * demand;
 		input.throttle = Math.cos(error) * demand;
 		if (!d.target && !halt) input.yaw = heading;
-		if (u.kind === 'heli') input.lift = clamp((51 + 14 * Math.sin(u.id + field.battle.time * .16) - u.y) * .13, -1, 1);
+		if (u.kind === 'heli') {
+			const altitude = u.y - u.terrain.ground(u.x, u.z);
+			input.lift = clamp((51 + 14 * Math.sin(u.id + field.battle.time * .16) - altitude) * .13, -1, 1);
+		}
 	} else {
 		// Pivot at the destination to bring contacts into the torso arc.
 		const reverse = d.retreat && Math.abs(error) > 2.1 && !halt;
