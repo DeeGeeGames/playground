@@ -8,10 +8,18 @@
   package scripts, build entry lists, server routes, or CI.
 - Keep reusable helpers in `shared/` and import them explicitly. Do not create
   a shared singleton ECS world or force physics/rendering choices on all games.
-- Use ECSpresso for new games unless there's a good reason to skip it. Consult
-  the ECSpresso skill before choosing the architecture. If you skip ECSpresso,
-  explain why in the PR description, including any framework limitations and
-  what changes would make ECSpresso a better fit.
+- Consult the ECSpresso skill before choosing a new game's architecture.
+  Prefer the parts that save meaningful implementation or maintenance work.
+  A small game can use plain TypeScript. Choose the simulation and renderer
+  per game and keep existing game-specific requirements.
+- Rig Assault keeps decisions and movement in roster order in one fixed-step
+  resource and calls standalone A* for routes. Dreadwake gives optional
+  passage traffic its own entity lifetime alongside the battle resource.
+  Power Up uses interacting input, physics, collision and combat plugins.
+  Mix these approaches as needed. Avoid proxy entities that only copy state.
+- When substantial custom infrastructure duplicates a framework capability
+  or exposes a reusable gap, describe the gap and a useful improvement in
+  the PR. Routine architecture choices need no report or upstream ticket.
 - Support mobile touch, keyboard and mouse, and game controllers in both menus
   and gameplay. Keep layouts usable on small screens.
 - Use strict TypeScript without `any`, non-null assertions, or unchecked casts.
