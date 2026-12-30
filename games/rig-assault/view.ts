@@ -5,6 +5,7 @@ import { finish } from './model-foundry';
 import { createModels } from './models';
 import { battlefieldEffects } from './effects';
 import { rigGait } from './model-rigs';
+import { soldierGait } from './model-soldier';
 import { specs, isRig } from './armory';
 import { options } from './menu';
 import { clamp, obstruction, sightOrigin } from './sim-space';
@@ -39,10 +40,8 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		eye.set(sight.x, sight.y, sight.z);
 		if (lastId !== u.id) stride = 0;
 		const delta = clamp(t - lastTime, 0, .15);
-		const { effort, cadence } = isRig(u.kind) ? rigGait(u) : {
-			effort: u.kind === 'soldier' ? Math.min(1, u.speed) : 0,
-			cadence: (u.speed + 2 * Math.min(1, u.speed)) * 1.95 / Math.PI,
-		};
+		const { effort, cadence } = isRig(u.kind) ? rigGait(u)
+			: u.kind === 'soldier' ? soldierGait(u) : { effort: 0, cadence: 0 };
 		if (effort > .003 && lastId === u.id) stride += delta * cadence * Math.PI;
 		const kick = Math.max(u.recoil[0], u.recoil[1] * .65) ** 2;
 		const shock = Math.max(0, 1 - (t - u.lastHit) * 2.5);

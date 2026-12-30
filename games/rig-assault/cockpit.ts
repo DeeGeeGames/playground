@@ -3,6 +3,7 @@ import { isRig, specs } from './armory';
 import { carbine, hardpoint, muzzleLights } from './cockpit-weapons';
 import { dark, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
 import { rigGait } from './model-rigs';
+import { soldierGait } from './model-soldier';
 import type { Kind, Unit } from './types';
 
 const black = 0x0b1014, frame = 0x303d42, slate = 0x465964, ice = 0x6ddddf;
@@ -170,13 +171,13 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		rifle.visible = u.kind === 'soldier';
 		if (rifle.visible) {
 			light(recoil);
-			const speed = Math.min(1, Math.abs(u.speed) / 4);
-			stride += dt * (Math.abs(u.speed) + speed * 2) * 1.95;
-			const sway = Math.sin(stride) * speed;
+			const { effort, cadence } = soldierGait(u);
+			stride += dt * cadence * Math.PI;
+			const sway = Math.sin(stride) * effort;
 			const scale = Math.min(1.66, 1.64 / camera.aspect);
 			rifle.scale.x = scale;
 			rifle.position.set((.218 + .017 * sway + u.slewRate * .005) * scale,
-				-.522 + speed * Math.cos(2 * stride) * .018 - recoil * .022, -.903 + recoil * .083);
+				-.522 + effort * Math.cos(2 * stride) * .018 - recoil * .022, -.903 + recoil * .083);
 			rifle.rotation.set(.068 + recoil * .14, .126 + sway * .016, -.113 + sway * .037);
 			return;
 		}
