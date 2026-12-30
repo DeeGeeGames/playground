@@ -1,5 +1,6 @@
 import { isRig, specs } from './armory';
 import { rigGait } from './model-rigs';
+import { createScore, type Cue } from './score';
 import type { Battle, Effect, Unit } from './types';
 
 const tau = Math.PI * 2;
@@ -214,11 +215,13 @@ export const createAudio = function () {
 	let ctx: AudioContext | undefined;
 	let level = .6;
 	let output: ReturnType<typeof mixer> | undefined;
+	let score: ReturnType<typeof createScore> | undefined;
 	const unlock = function () {
 		if (!window.AudioContext) return;
 		if (!ctx) {
 			try { ctx = new AudioContext(); } catch { return; }
 			output = mixer(ctx, level);
+			score = createScore(ctx);
 		}
 		if (ctx.state !== 'running') void ctx.resume().catch(() => {});
 	};
@@ -228,6 +231,9 @@ export const createAudio = function () {
 	};
 	return {
 		unlock, update,
+		music(cue: Cue, amount: number) {
+			if (ctx?.state === 'running') score?.(cue, amount);
+		},
 		click() { if (ctx?.state === 'running') output?.click(); },
 		get locked() { return ctx?.state !== 'running'; },
 	};

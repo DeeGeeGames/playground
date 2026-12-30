@@ -3,6 +3,7 @@ import { Command } from './command';
 import { createHud } from './hud';
 import { createInput } from './input';
 import { createMenu, options } from './menu';
+import { musicCue } from './score';
 import { createBattle } from './sim';
 import { createView, type View } from './view';
 import type { Setup } from './types';
@@ -40,7 +41,7 @@ const start = async function(setup: Setup) {
 		view.draw(command);
 		menu.hide();
 		input.reset();
-		if (audio.locked && options.volume && input.device === 'pad') {
+		if (audio.locked && (options.volume || options.music) && input.device === 'pad') {
 			command.say('Press a key or click for audio');
 		}
 	} catch (error) {
@@ -86,6 +87,8 @@ const frame = function(now: number) {
 			leave();
 		}
 	} else audio.update(undefined, volume, dt);
+	const intensity = !command ? 1 : menu.active ? .35 : command.paused && !command.planning ? .5 : .78;
+	audio.music(musicCue(command, menu.outcome), options.music / 10 * .72 * intensity);
 	requestAnimationFrame(frame);
 };
 requestAnimationFrame(frame);

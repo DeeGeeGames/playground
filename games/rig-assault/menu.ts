@@ -1,4 +1,4 @@
-import type { Battle, Setup } from './types';
+import type { Battle, Setup, Team } from './types';
 
 export type Device = 'pad' | 'keys' | 'touch';
 type Page = 'title' | 'brief' | 'guide' | 'settings' | 'pause' | 'abandon' | 'result' | 'loading' | 'failure';
@@ -11,8 +11,10 @@ const read = function(key: string, fallback: number, max: number): number {
 	} catch { return fallback; }
 };
 
+const volume = read('volume', 6, 10);
 export const options = {
-	volume: read('volume', 6, 10),
+	volume,
+	music: read('music', volume ? 5 : 0, 10),
 	sensitivity: read('sensitivity', 4, 8),
 	invert: read('invert', 0, 1),
 	detail: read('detail', 1, 1),
@@ -40,6 +42,7 @@ export const createMenu = function(
 	let difficulty: Setup['difficulty'] = 'Regular';
 	let formation: Setup['formation'] = 'Balanced';
 	let report = '';
+	let winner: Team | null = null;
 	let chapter = 0;
 	const focus = function(next: number, scroll = true) {
 		if (!rows.length) return;
@@ -130,6 +133,7 @@ export const createMenu = function(
 					choice(label, value, function(d) { options[key] = (options[key] + d + size) % size; });
 				};
 				setting('volume', 'Battle audio', options.volume * 10 + '%', 11);
+				setting('music', 'Music', options.music * 10 + '%', 11);
 				setting('sensitivity', 'Aim speed', (60 + 10 * options.sensitivity) + '%', 9);
 				setting('invert', 'Vertical aim', options.invert ? 'Inverted' : 'Normal', 2);
 				setting('detail', 'Graphics', options.detail ? 'High' : 'Performance', 2);
@@ -201,6 +205,7 @@ export const createMenu = function(
 	return {
 		open,
 		get active() { return !element.hidden; },
+		get outcome() { return page === 'result' ? winner : null; },
 		hide() { element.hidden = true; },
 		device(next: Device, repaint: boolean) {
 			if (device === next) return;
@@ -216,6 +221,7 @@ export const createMenu = function(
 			tick();
 		},
 		result(b: Battle, kills: number, orders: number) {
+			winner = b.winner;
 			report = '<div class="tag">Kestrel Pass   /   After action</div><h2>' + (b.winner === 0 ? 'Victory' : 'Defeat') +
 				'</h2><p>Sector points   <strong>' + b.scores.map(Math.floor).join(' — ') + '</strong><br>Friendly losses   ' + b.losses[0] +
 				'   /   Enemy losses   ' + b.losses[1] + '<br>Orders issued   ' + orders + '   /   Personal kills   ' + kills + '</p>';
