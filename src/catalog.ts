@@ -13,6 +13,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: 'Rig Assault: Combined Arms',
+		thumbnail: './games/rig-assault/cover.webp',
+		thumbnailAlt: 'A slate-blue Rig pushes through a mountain pass alongside infantry, tanks and gunships.',
+		href: './games/rig-assault/',
+		description: 'Command a battalion in real time, pause to redirect a flank, then pilot any Rig, gunship, tank, turret or soldier in the same battle.',
+		controls: 'Gamepad · Keyboard + Mouse · Touch',
+		category: '3D strategy & action',
+		status: 'Prototype',
+	},
+	{
 		title: 'Breakiron',
 		thumbnail: './games/breakiron/cover.webp',
 		thumbnailAlt: 'Redline, a weathered armored walker, in the mining canyons of Copper Wash.',
