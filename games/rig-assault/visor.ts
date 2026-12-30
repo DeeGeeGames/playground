@@ -87,6 +87,48 @@ const turnTarget = function(g: Graphics, view: View, u: Unit, depth: number, x: 
 	ctx.restore();
 };
 
+const lockRadius = 29;
+const lockTravel = 26;
+
+const lockReticle = function(ctx: CanvasRenderingContext2D, x: number, y: number, progress: number) {
+	const locked = progress === 1;
+	const box = 32;
+	// Translate both ends equally so each side keeps its final length.
+	const offset = lockTravel * (1 - progress);
+	const edge = lockRadius + offset;
+	const stroke = function(color: string, width: number) {
+		ctx.strokeStyle = ink;
+		ctx.lineWidth = width + 2;
+		ctx.stroke();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = width;
+		ctx.stroke();
+	};
+
+	ctx.save();
+	ctx.translate(x, y);
+	ctx.lineJoin = 'round';
+	ctx.beginPath();
+	for (let i = 0; i < 4; i++) {
+		ctx.moveTo(box - 13, -box);
+		ctx.lineTo(box, -box);
+		ctx.lineTo(box, -box + 13);
+		ctx.rotate(Math.PI / 2);
+	}
+	stroke('#fff', 2);
+
+	ctx.beginPath();
+	if (locked) ctx.moveTo(0, -lockRadius);
+	for (let i = 0; i < 4; i++) {
+		if (!locked) ctx.moveTo(offset, -edge);
+		ctx.lineTo(edge, -offset);
+		ctx.rotate(Math.PI / 2);
+	}
+	if (locked) ctx.closePath();
+	stroke('#ff3939', locked ? 3 : 2);
+	ctx.restore();
+};
+
 const sight = function(g: Graphics, u: Unit, view: View) {
 	const { w, h, c, text, ctx, small, compact, line, circle, rect } = g;
 	const b = c.battle, eye = sightOrigin(u);
@@ -123,6 +165,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		text(letters[i] ?? '', p.x, p.y, small, tint, 'center');
 		text(Math.floor(range(u, s)) + ' m', p.x, p.y - 22, small - 1, tint, 'center');
 	}
+	let lockPoint: { x: number, y: number } | undefined;
 	let closest: Unit | undefined, error = .1, depth = 200;
 	for (const other of b.units) {
 		if (other === u || other.hp <= 0) continue;
@@ -130,15 +173,18 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		const p = view.project(center(other));
 		if (!p || p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
 		const gap = Math.hypot(angle(bearing(u, other) - u.yaw), Math.atan2(center(other).y - eye.y, d) - u.pitch);
-		const locked = other.id === u.lockId;
-		const identified = locked || visible(eye, other);
-		if (other.team && identified && (locked || gap < error && closest?.id !== u.lockId)) {
+		const tracking = other.id === u.lockId;
+		const identified = tracking || visible(eye, other);
+		if (other.team && identified && (tracking || gap < error && closest?.id !== u.lockId)) {
 			error = gap;
 			depth = Math.max(3, d * Math.cos(bearing(u, other) - u.yaw));
 			closest = other;
 		}
-		if (!locked && at !== other && (d > (u.kind === 'lancer' ? 850 : 510) || !identified)) continue;
-		if (locked) circle(p.x, p.y, 18, gold, 2);
+		if (!tracking && at !== other && (d > (u.kind === 'lancer' ? 850 : 510) || !identified)) continue;
+		if (tracking) {
+			lockPoint = p;
+			continue;
+		}
 		const point = view.project({ ...other, y: other.y + specs[other.kind].height }, p.scoped);
 		if (!point) continue;
 		const y = point.y - 8;
@@ -147,7 +193,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 			line(point.x, y, point.x + 4, y - 4, cyan, 2);
 			continue;
 		}
-		const color = locked || at === other ? gold : red;
+		const color = at === other ? gold : red;
 		line(point.x - 5, y - 4, point.x, y + 1, color, 2);
 		line(point.x, y + 1, point.x + 5, y - 4, color, 2);
 	}
@@ -172,18 +218,16 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	circle(x, y, 2, main);
 	if (b.time - c.hitTime < .2) for (const a of [-1, 1]) for (const d of [-1, 1]) line(x + a * 6, y + d * 6, x + a * 12, y + d * 12, gold, 2);
 	if (closest) {
+		const labelY = lockPoint ? Math.max(y + 39, lockPoint.y + lockRadius + lockTravel + 4 + small / 2) : y + 39;
 		const distance = Math.round(range(u, closest));
-		text(specs[closest.kind].name + '   ' + distance + ' m', x, y + 39, small, white, 'center');
-		rect(x - 42, y + 50, 84, 4, ink);
-		rect(x - 42, y + 50, closest.hp / specs[closest.kind].hp * 84, 4, red);
+		text(specs[closest.kind].name + '   ' + distance + ' m', x, labelY, small, white, 'center');
+		rect(x - 42, labelY + 11, 84, 4, ink);
+		rect(x - 42, labelY + 11, closest.hp / specs[closest.kind].hp * 84, 4, red);
 		if (specs[u.kind].guns.every(weapon => weapon.range < distance)) {
-			text('Out of range', x, y + 68, small, gold, 'center');
+			text('Out of range', x, labelY + 29, small, gold, 'center');
 		}
 	}
-	if (u.lockId !== null) {
-		text(u.lock === 1 ? 'Locked' : 'Tracking  ' + Math.floor(u.lock * 100) + '%', x, y - 46, small, gold, 'center');
-		rect(x - 38, y - 34, 76 * u.lock, 2, gold);
-	}
+	if (lockPoint) lockReticle(ctx, lockPoint.x, lockPoint.y, u.lock);
 	if (u.overheated || Math.abs(twist) > specs[u.kind].arc - .04 && isRig(u.kind)) {
 		text(u.overheated ? 'Heat trip   /   Cooling' : 'Traverse limit   /   Turn legs', middle, h * .33, small + 2, gold, 'center');
 	}
