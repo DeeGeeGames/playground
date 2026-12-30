@@ -1,4 +1,5 @@
 import { isRig, specs } from './armory';
+import { bindingLabel, movementKeys, type Action } from './bindings';
 import { letters, orderInfo } from './command';
 import { cyan, dim, gold, ink, red, teamColor, white, type Graphics } from './instruments';
 import { angle, bearing, center, clamp, range, sightOrigin, visible } from './sim-space';
@@ -168,6 +169,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 
 export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 	const { c, ctx, w, h, touch, compact, small, pad, text, rect, panel, button, circle, input } = g;
+	const key = function(action: Action) { return bindingLabel('pilot', action, pad); };
 	vignette(g);
 	if (c.battle.time - u.lastHit < .5) {
 		const shade = ctx.createRadialGradient(w / 2, h / 2, 50, w / 2, h / 2, Math.hypot(w, h) / 2);
@@ -211,7 +213,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 	text(c.orderText(u), left, y + panelH * .8, small, gold, 'left', width - 18);
 	for (const [i, gun] of spec.guns.entries()) {
 		const cooling = u.cool[i] ?? 0;
-		const label = (touch ? i + 1 : pad ? i ? 'LT' : 'RT' : i ? 'RMB' : 'LMB') + '   ' + gun.name;
+		const label = (touch ? i + 1 : key(i ? 'secondary' : 'primary')) + '   ' + gun.name;
 		const status = cooling ? cooling.toFixed(1) + ' s' : (gun.kind === 'lrm' || gun.kind === 'missile') && u.lock < 1 ? 'Lock' : gun.range + ' m';
 		const row = y + panelH * (.17 + i * .3);
 		text(label, right + 10, row, small, cooling ? dim : white, 'left', width * .69 - 25);
@@ -240,11 +242,12 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 			circle(drive?.last.x ?? p.x, drive?.last.y ?? p.y, 17, '#e0f1ff80');
 		}
 	} else if (!compact) {
-		const drive = u.kind === 'heli' ? pad ? 'A / B   Altitude' : 'E / Q   Altitude' :
-			isRig(u.kind) || u.kind === 'tank' ? pad ? 'A   Align     B   Center' : 'E   Align     Q   Center' : '';
+		const movement = pad ? 'LS' : movementKeys('pilot');
+		const drive = u.kind === 'heli' ? key('align') + ' / ' + key('center') + '   Altitude' :
+			isRig(u.kind) || u.kind === 'tank' ? key('align') + '   Align     ' + key('center') + '   Center' : '';
 		panel(margin, y - 29, width, 25);
-		text((u.kind === 'turret' ? 'Fixed position' : u.kind === 'soldier' ? pad ? 'LS   Move' : 'WASD   Move' : pad ? 'LS   Drive' : 'WASD   Drive') + '     ' + drive, left, y - 17, small - 1, dim, 'left', width - 18);
+		text((u.kind === 'turret' ? 'Fixed position' : movement + (u.kind === 'soldier' ? '   Move' : '   Drive')) + '     ' + drive, left, y - 17, small - 1, dim, 'left', width - 18);
 		panel(right, y - 29, width, 25);
-		text(pad ? 'RS   Aim      RB   Optics      X   View' : 'Mouse   Aim     Shift   Optics     V   View', right + 10, y - 17, small - 1, dim, 'left', width - 18);
+		text((pad ? 'RS' : 'Mouse') + '   Aim     ' + key('optics') + '   Optics     ' + key('view') + '   View', right + 10, y - 17, small - 1, dim, 'left', width - 18);
 	}
 };
