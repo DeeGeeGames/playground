@@ -118,6 +118,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 	const build = function (unit: Unit, far: boolean) {
 		const { kind, team } = unit;
 		const coat = livery(team === 1);
+		const pieces: Mesh[] = [];
 		const part: Piece = function (name, make) {
 			const key = kind + '-' + team + '-' + name;
 			let geo = geometry.get(key);
@@ -129,21 +130,27 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			}
 			const mesh = new Mesh(geo, paint);
 			mesh.castShadow = mesh.receiveShadow = !far;
+			pieces.push(mesh);
 			return mesh;
 		};
-		const asset = far ? distant(kind, part, coat)
-			: rigFrame(kind) ? makeRig(kind, part, coat)
+		const rig = !far && rigFrame(kind) ? makeRig(kind, part, coat) : undefined;
+		const asset = rig ?? (far ? distant(kind, part, coat)
 			: kind === 'heli' ? makeHeli(part, coat)
 			: kind === 'soldier' ? makeSoldier(part, coat)
-			: makeArmor(kind === 'turret', part, coat);
+			: makeArmor(kind === 'turret', part, coat));
 		const frame = new Group();
 		frame.add(asset.root);
 		scene.add(frame);
-		return { ...asset, frame, far, kind, team, death: Infinity, wreck: false, seen: 0 };
+		let collapse: ((age: number) => void) | undefined;
+		const fall = function (u: Unit, age: number) {
+			collapse ??= rig?.beginCollapse(u);
+			collapse?.(age);
+		};
+		return { ...asset, rig, pieces, fall, frame, far, kind, team, death: Infinity, wreck: false, seen: 0 };
 	};
 	const pool = new Map<number, ReturnType<typeof build>>();
 	let last = 0, generation = 0;
-	const update = function (units: readonly Unit[], eye: Vector3, time: number, hiddenId: number | null, detailScale: number) {
+	const update = function (units: readonly Unit[], eye: Vector3, time: number, hiddenId: number | null, detailScale: number, tactical: boolean) {
 		const dt = Math.max(0, time - last);
 		generation++;
 		contacts.mesh.count = 0;
@@ -152,7 +159,8 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			const distance = (eye.x - u.x) ** 2 + (eye.y - u.y) ** 2 + (eye.z - u.z) ** 2;
 			// Preserve silhouette detail at the same apparent size through zoom optics.
 			const threshold = (u.kind === 'soldier' ? 67 : 178) * detailScale * (actor?.far ? .92 : 1);
-			const far = distance > threshold ** 2;
+			// Keep the same joints throughout the fall and when zooming into a wreck.
+			const far = distance > threshold ** 2 && !(u.hp <= 0 && rigFrame(u.kind));
 			if (!actor || actor.far !== far || actor.kind !== u.kind || actor.team !== u.team || last > time) {
 				actor?.frame.removeFromParent();
 				const dead = last <= time ? actor?.death : undefined;
@@ -167,17 +175,21 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			frame.rotation.set(0, -u.hull, 0, 'YXZ');
 			if (u.hp > 0) actor.pose(u, time, dt);
 			else {
-				if (!Number.isFinite(actor.death)) actor.death = time;
-				if (!actor.wreck) {
-					actor.pose(u, time, 0);
+				if (!Number.isFinite(actor.death)) actor.death = actor.rig ? u.lastHit : time;
+				// The tactical map caches static shadows between camera changes.
+				if (actor.rig) for (const piece of actor.pieces) piece.castShadow = !tactical;
+				const age = time - actor.death;
+				if (actor.rig) actor.fall(u, age);
+				if (!actor.wreck && (!actor.rig || age >= .84)) {
+					if (!actor.rig) actor.pose(u, time, 0);
 					actor.wreck = true;
-					frame.traverse(function (node) { if (node instanceof Mesh) node.material = charred; });
+					for (const piece of actor.pieces) piece.material = charred;
 				}
 				const drop = Math.min(1, (time - actor.death) / (u.kind === 'soldier' ? .4 : 1.18)) ** 2;
-				if (rigFrame(u.kind) || u.kind === 'soldier') {
+				if (u.kind === 'soldier') {
 					frame.rotation.x = drop * 1.59;
 					frame.position.y += drop * specs[u.kind].height * .095;
-				} else {
+				} else if (!actor.rig) {
 					frame.rotation.z = drop * (u.kind === 'heli' ? 1.34 : -.19);
 					frame.position.y -= drop * .54;
 				}
@@ -211,5 +223,6 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 	const muzzle = function (id: number, slot: 0 | 1) {
 		return pool.get(id)?.muzzles[slot];
 	};
-	return { update, dispose, muzzle, setVisible };
+	const torso = function (id: number) { return pool.get(id)?.rig?.torso; };
+	return { update, dispose, muzzle, torso, setVisible };
 };

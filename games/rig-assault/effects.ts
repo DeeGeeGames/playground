@@ -6,6 +6,14 @@ import { clamp } from './sim-space';
 import { ground } from './terrain';
 import { specs } from './armory';
 
+// Seconds after the fatal hit, torso-local coordinates and blast diameter.
+const armorBursts = [
+	[.24, -2.8, 0, -1, 3.6],
+	[.58, 2.2, 1, 0, 4.7],
+	[.91, -1.8, 1.4, 0, 3.8],
+	[1.32, 0, 0, -1.6, 6.4],
+] as const;
+
 type Cloud = Position & { time: number; life: number; size: number; hot: boolean; dx: number; dy: number; dz: number };
 const missile = function(kind: string) { return kind === 'lrm' || kind === 'missile' || kind === 'rockets'; };
 
@@ -73,6 +81,9 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		if (own && e.type === 'fire') return;
 		const kill = e.type === 'kill', firing = e.type === 'fire';
 		const size = kill ? 11 : (e.kind === 'cannon' || missile(e.kind) ? 4 : e.kind === 'rifle' ? .65 : 2) * (firing ? .52 : 1);
+		particles(time, from, size, kill, firing);
+	};
+	const particles = function (time: number, from: Position, size: number, kill = false, firing = false) {
 		if (kill || !firing && size > 1) {
 			for (let i = 0; i < (kill ? 22 : 5); i++) {
 				const velocity = kill ? 42 : 23;
@@ -95,7 +106,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	const tip = new T.Vector3();
 	const paths = new WeakMap<Shot, ShotPath>();
 	const tail = new T.Vector3(), head = new T.Vector3();
-	const update = function(b: Battle, hidden: number | null, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
+	const update = function(b: Battle, hidden: number | null, torso: (id: number) => T.Group | undefined, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
 		// Resolve after posing the camera and models. Never move the simulated hit.
 		const origin = function (e: Effect) {
 			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
@@ -108,6 +119,16 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		};
 		const t = b.time;
 		if (last > t || t === 0) { clouds.length = sparks.length = streaks.length = 0; next = 0; }
+		// Sample the moving armor once per ignition, even at tactical speed.
+		for (const u of b.units) {
+			if (u.hp > 0 || t - u.lastHit > 2) continue;
+			const body = torso(u.id);
+			if (!body) continue;
+			for (const [delay, x, y, z, size] of armorBursts) {
+				const at = u.lastHit + delay;
+				if (last < at && at <= t) particles(t, body.localToWorld(tip.set(x, y, z)), size * specs[u.kind].height / 12);
+			}
+		}
 		last = t;
 		bolts.count = points.instanceCount = 0;
 		for (const e of b.effects) {
@@ -116,7 +137,8 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			if (e.end && e.x === e.end.x && e.y === e.end.y && e.z === e.end.z) continue;
 			const from = origin(e);
 			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e ? .08 : 1);
-			burst(t, e, from, own || e.unit === scopedPilot);
+			if (e.type === 'kill' && e.target !== undefined && torso(e.target)) particles(t, from, 4);
+			else burst(t, e, from, own || e.unit === scopedPilot);
 		}
 		let alive = 0;
 		for (const s of sparks) {
@@ -162,7 +184,8 @@ export const battlefieldEffects = function(scene: T.Scene) {
 				const size = specs[u.kind].height;
 				if (u.kind === 'soldier' || u.kind === 'heli' || u.hp > 0 && Math.abs(u.speed) < 6) continue;
 				if (Math.random() > .34) continue;
-				clouds.push({ x: u.x, y: ground(u.x, u.z) + 1, z: u.z, time: t,
+				const vent = u.hp <= 0 ? torso(u.id)?.getWorldPosition(tip) : undefined;
+				clouds.push({ x: vent?.x ?? u.x, y: vent?.y ?? ground(u.x, u.z) + 1, z: vent?.z ?? u.z, time: t,
 					hot: false, size: Math.max(1.6, size * .28), life: u.hp ? .8 : 4, dx: 2, dy: u.hp ? 1.8 : 6, dz: 0 });
 			}
 		}

@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Group, MathUtils, Vector3 } from 'three';
 import { specs } from './armory';
 import {
 	dark, glass, iron, muzzle, orange, rubber, sides, steel, type Foundry, type Paint, type Piece,
@@ -236,6 +236,25 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 		limb.scale.y = reach.length() / 3;
 		limb.quaternion.setFromUnitVectors(down, reach.normalize());
 	};
+	const stance = (kind === 'hound' ? 1.67 : 1.49) * mass;
+	const poseLegs = function (spread: number) {
+		for (const { s, boot, thigh, calf } of feet) {
+			hip.copy(pelvis.position);
+			hip.x += s * stance;
+			ankle.copy(boot.position);
+			ankle.y += .8;
+			reach.subVectors(ankle, hip);
+			const offset = Math.sqrt(Math.max(.04, 9 - reach.lengthSq() / 4));
+			reach.normalize();
+			// As the hips slide back, release the knees outwards instead of
+			// driving a trailing knee through the ground.
+			bend.set(s * spread, .65 * spread, knee * (1 - spread));
+			bend.addScaledVector(reach, -bend.dot(reach)).normalize().multiplyScalar(offset);
+			bend.addScaledVector(hip, .5).addScaledVector(ankle, .5);
+			segment(thigh, hip, bend);
+			segment(calf, bend, ankle);
+		}
+	};
 	let phase = 0, initialized = false;
 	const pose = function (u: Unit, _time: number, dt: number) {
 		const { effort, cadence } = rigGait(u);
@@ -251,7 +270,6 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 			barrel.rotation.x = u.pitch + elevation;
 			barrel.position.z = u.recoil[slot] * (slot ? .18 : .35);
 		}
-		const stance = (kind === 'hound' ? 1.67 : 1.49) * mass;
 		for (const foot of feet) {
 			const { s, planted, from, boot } = foot;
 			const t = (phase + (s === 1 ? 1 : 0)) % 2;
@@ -289,20 +307,51 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 			pelvis.position.y = Math.min(pelvis.position.y, drop + boot.position.y + .8);
 		}
 		torso.position.set(.12 * swing, 8.4 + (pelvis.position.y - 5.68) * .59, 0);
-		for (const { s, boot, thigh, calf } of feet) {
-			hip.copy(pelvis.position);
-			hip.x += s * stance;
-			ankle.copy(boot.position);
-			ankle.y += .8;
-			reach.subVectors(ankle, hip);
-			const offset = Math.sqrt(Math.max(.04, 9 - reach.lengthSq() / 4));
-			reach.normalize();
-			bend.set(0, 0, knee).addScaledVector(reach, -knee * reach.z).normalize().multiplyScalar(offset);
-			bend.addScaledVector(hip, .5).addScaledVector(ankle, .5);
-			segment(thigh, hip, bend);
-			segment(calf, bend, ankle);
-		}
+		poseLegs(0);
 		initialized = true;
 	};
-	return { root, pose, muzzles: guns.map(gun => gun.tip) };
+	// Capture the last rendered stride, including a boot still in the air.
+	const beginCollapse = function (u: Unit) {
+		if (!initialized) pose(u, 0, 0);
+		const hips = pelvis.position.clone(), chest = torso.position.clone();
+		const aim = angle(torso.rotation.y);
+		const side = Math.sin((u.incoming?.yaw ?? u.hull) - u.hull) >= 0 ? 1 : -1;
+		const boots = feet.map(({ boot }) => ({ boot, height: boot.position.y, pitch: boot.rotation.x }));
+		const weapons = guns.map(({ barrel, slot }) => ({ barrel, pitch: barrel.rotation.x, slot }));
+		const floor = function (x: number, z: number) {
+			const c = Math.cos(u.hull), s = Math.sin(u.hull);
+			return (ground(u.x + scale * (x * c - z * s), u.z + scale * (z * c + x * s)) - u.y) / scale;
+		};
+		let settled = false;
+		return function (age: number) {
+			if (settled) return;
+			const ease = (start: number, end: number) => MathUtils.smoothstep(age, start, end);
+			const give = ease(0, .23), buckle = ease(.16, .83), slide = ease(.38, 1.23);
+			const fall = ease(.46, 1.31), impact = ease(1.28, 1.41) - ease(1.41, 1.67);
+			const tilt = side * (.19 * give + .13 * buckle - .21 * fall - .08 * impact);
+			const pitch = -.13 * give + .39 * buckle + 1.16 * fall - .12 * impact;
+			pelvis.position.copy(hips).lerp(bend.set(-side * .59, 1.54 + floor(-side * .59, 2.9), 2.9), buckle);
+			pelvis.position.y += .22 * impact;
+			pelvis.rotation.set(.53 * slide, 0, tilt * .55);
+			torso.rotation.set(pitch, aim * (1 - slide) - side * .14 * slide, tilt, 'ZXY');
+			torso.position.set(0, 2.72, 0).applyQuaternion(torso.quaternion).add(pelvis.position);
+			torso.position.lerp(chest, 1 - give);
+			// The rear deck and low shoulder arrest the fall on the local slope.
+			const deck = floor(torso.position.x, torso.position.z) + 2.62;
+			torso.position.y += (deck - torso.position.y) * ease(.97, 1.31) + .35 * impact;
+			for (const { boot, height, pitch } of boots) {
+				boot.position.y = MathUtils.lerp(height, floor(boot.position.x, boot.position.z), give);
+				const { x, z } = boot.position;
+				boot.rotation.x = MathUtils.lerp(pitch, (floor(x, z - 1) - floor(x, z + 1)) / 2, give);
+			}
+			poseLegs(ease(.22, .86));
+			for (const { barrel, pitch, slot } of weapons) {
+				const lag = slot * .14;
+				barrel.rotation.x = MathUtils.lerp(pitch, -.63, ease(.17 + lag, 1.23 + lag)) - .17 * impact;
+				barrel.rotation.z = (slot ? -1 : 1) * .24 * buckle;
+			}
+			settled = age >= 1.67;
+		};
+	};
+	return { root, pose, beginCollapse, torso, muzzles: guns.map(gun => gun.tip) };
 };
