@@ -29,10 +29,11 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const vector = new T.Vector3();
 	const up = new T.Vector3(0, 1, 0);
 	const forward = new T.Vector3();
-	const project = function(p: Position, scoped?: boolean) {
+	const project = function(p: Position, scoped?: boolean | 'sight') {
 		if (inset && scoped !== false) {
 			vector.set(p.x, p.y, p.z).project(scope);
-			if (vector.z >= -1 && vector.z <= 1 && Math.abs(vector.x) <= 1 && Math.abs(vector.y) <= 1) {
+			if (vector.z >= -1 && vector.z <= 1 &&
+				(scoped === 'sight' || Math.abs(vector.x) <= 1 && Math.abs(vector.y) <= 1)) {
 				return {
 					x: inset.x + (1 + vector.x) * inset.width / 2,
 					y: inset.y + (1 - vector.y) * inset.height / 2,

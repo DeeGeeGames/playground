@@ -46,6 +46,47 @@ const radar = function(g: Graphics, u: Unit) {
 	if (!compact) text('360 m', x, y + r - 11, 12, dim, 'center');
 };
 
+const turnTarget = function(g: Graphics, view: View, u: Unit, depth: number, x: number, y: number) {
+	const { ctx, c, w, h } = g;
+	const { yaw, pitch } = c.battle.control;
+	const eye = sightOrigin(u);
+	// Use the same convergence distance as the gun in chase view. Keep the
+	// target in the sight's projection even when it leaves the zoom window.
+	const target = view.project({
+		x: eye.x + depth * Math.sin(yaw), y: eye.y + depth * Math.tan(pitch), z: eye.z - depth * Math.cos(yaw),
+	}, 'sight');
+	const dx = target ? target.x - x : angle(yaw - u.yaw) * w;
+	const dy = target ? target.y - y : (u.pitch - pitch) * h;
+	const bounds = view.inset ?? { x: 0, y: 0, width: w, height: h };
+	const left = bounds.x + 16, top = bounds.y + 16;
+	const tx = clamp(x + dx, left, bounds.x + bounds.width - 16);
+	const ty = clamp(y + dy, top, bounds.y + bounds.height - 16);
+	// Stop the dots just outside the clipped diamond, including on diagonals.
+	const distance = Math.hypot(tx - x, ty - y);
+	ctx.save();
+	ctx.translate(tx, ty);
+	if (distance > 0) {
+		const ux = (x - tx) / distance, uy = (y - ty) / distance;
+		const edge = Math.min(13 / Math.max(Math.abs(ux), Math.abs(uy)), 16 / (Math.abs(ux) + Math.abs(uy)));
+		for (let d = edge + 5; d < distance - 2; d += 7) {
+			g.circle(ux * d, uy * d, 1.4, '#fff');
+		}
+	}
+	ctx.beginPath();
+	for (let i = 0; i < 4; i++) {
+		ctx.moveTo(3, -13);
+		ctx.lineTo(13, -3);
+		ctx.rotate(Math.PI / 2);
+	}
+	ctx.strokeStyle = ink;
+	ctx.lineWidth = 4;
+	ctx.stroke();
+	ctx.strokeStyle = '#fff';
+	ctx.lineWidth = 2;
+	ctx.stroke();
+	ctx.restore();
+};
+
 const sight = function(g: Graphics, u: Unit, view: View) {
 	const { w, h, c, text, ctx, small, compact, line, circle, rect } = g;
 	const b = c.battle, eye = sightOrigin(u);
@@ -122,6 +163,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		x: eye.x + depth * Math.sin(u.yaw), y: eye.y + depth * Math.tan(u.pitch), z: eye.z - depth * Math.cos(u.yaw),
 	});
 	const x = gun?.x ?? middle, y = gun?.y ?? h * .5;
+	if (isRig(u.kind)) turnTarget(g, view, u, depth, x, y);
 	const main = b.time - c.hitTime < .19 ? gold : '#edfff7';
 	for (const i of [-1, 1]) {
 		line(x + 9 * i, y, x + 25 * i, y, main, 2);
