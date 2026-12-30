@@ -116,8 +116,8 @@ const advance = function (field: Field, dt: number) {
 	reinforce(field, dt);
 	for (const d of crew) {
 		if (d.unit.hp <= 0) continue;
-		const input = d.unit.id === battle.pilot ? battle.control : orders(field, d);
-		drive(d, input, dt);
+		const piloted = d.unit.id === battle.pilot;
+		drive(d, piloted ? battle.control : orders(field, d), dt, piloted);
 	}
 	settle(crew, dt);
 	for (const d of crew) {

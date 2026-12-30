@@ -2,7 +2,19 @@ import { specs } from './armory';
 import { ground } from './terrain';
 import { angle, clamp, covers, maxPitch, minPitch } from './sim-space';
 import type { Driver } from './sim-state';
-import type { Control, Unit } from './types';
+import type { Control, Kind, Unit } from './types';
+
+// Seconds from rest to full rotation under continuous pilot input.
+// Crew steering keeps its existing tuning for navigation and targeting.
+const pilotWindup: Partial<Record<Kind, { hull: number; aim: number }>> = {
+	bastion: { hull: 1, aim: .75 },
+	lancer: { hull: .9, aim: .68 },
+	vanguard: { hull: .85, aim: .62 },
+	hound: { hull: .65, aim: .48 },
+	tank: { hull: .75, aim: .55 },
+	heli: { hull: .62, aim: .46 },
+	turret: { hull: 0, aim: .5 },
+};
 
 // Integrate the drive rate, braking before reversing. Windup and coast are
 // distinct from angular limits, so even an about-face takes time to develop.
@@ -20,13 +32,14 @@ const seekRate = function (rate: number, error: number, max: number, accel: numb
 	return Math.abs(rate) < braking * dt * 2 && Math.abs(error) < Math.abs(next * dt) ? error / dt : next;
 };
 
-const rotate = function (driver: Driver, input: Control, dt: number) {
+const rotate = function (driver: Driver, input: Control, dt: number, piloted: boolean) {
 	const u = driver.unit;
 	const spec = specs[u.kind];
 	const infantry = u.kind === 'soldier';
 	const flying = u.kind === 'heli';
 	const turn = spec.turn * (1 - .28 * Math.abs(u.speed) / Math.max(1, spec.speed));
-	const friction = spec.turn * (infantry ? 9 : 2.1);
+	const windup = piloted ? pilotWindup[u.kind] : undefined;
+	const friction = windup?.hull ? spec.turn / windup.hull : spec.turn * (infantry ? 9 : 2.1);
 	u.turnRate = infantry || flying
 		? seekRate(u.turnRate, angle(input.yaw - u.hull), turn, friction, dt)
 		: motor(u.turnRate, input.steer * turn, friction * dt);
@@ -37,7 +50,7 @@ const rotate = function (driver: Driver, input: Control, dt: number) {
 	input.yaw = angle(u.hull + desired);
 	input.pitch = clamp(input.pitch, minPitch, maxPitch);
 	const error = spec.arc === Math.PI ? angle(desired - twist) : desired - twist;
-	const accel = spec.slew * (infantry ? 15 : 2.8);
+	const accel = windup ? spec.slew / windup.aim : spec.slew * (infantry ? 15 : 2.8);
 	u.slewRate = seekRate(u.slewRate, error, spec.slew, accel, dt);
 	u.yaw = angle(u.yaw + u.slewRate * dt);
 	if (Math.abs(angle(u.yaw - u.hull)) > spec.arc) {
@@ -48,10 +61,10 @@ const rotate = function (driver: Driver, input: Control, dt: number) {
 	u.pitch = clamp(u.pitch + driver.pitchRate * dt, minPitch, maxPitch);
 };
 
-export const drive = function (driver: Driver, input: Control, dt: number) {
+export const drive = function (driver: Driver, input: Control, dt: number, piloted: boolean) {
 	const u = driver.unit;
 	const spec = specs[u.kind];
-	rotate(driver, input, dt);
+	rotate(driver, input, dt, piloted);
 	if (u.kind === 'turret') return;
 	const stride = input.brake ? 0 : input.throttle;
 	const step = spec.accel * dt * (input.brake ? 2 : 1);
