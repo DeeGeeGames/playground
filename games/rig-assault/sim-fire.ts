@@ -1,6 +1,6 @@
 import { isRig, specs } from './armory';
 import { canEngage } from './sim-orders';
-import { angle, bearing, center, clamp, columnHit, gunOrigin, obstruction, range, sightOrigin } from './sim-space';
+import { angle, bearing, center, clamp, columnHit, gunOrigin, infantrySights, obstruction, range, sightOrigin } from './sim-space';
 import { random, type Driver, type Field, type Round } from './sim-state';
 import type { Control, InfantryAim, Position, Unit, Weapon } from './types';
 
@@ -147,9 +147,13 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	}
 	const aim = target ? center(target) : convergence(field, u, weapon);
 	const spread = kind === 'rockets' ? .042 : kind === 'lrm' ? .27 : kind === 'auto' || kind === 'rifle' ? .007 : 0;
-	const yaw = bearing(from, aim) + (random(field) - .5) * spread;
-	const pitch = Math.atan2(aim.y - from.y, range(from, aim)) + (random(field) - .5) * spread
-		+ (kind === 'lrm' ? .93 : kind === 'missile' ? .16 : 0);
+	// An off-center lock steers the missile only once it has cleared the tube.
+	const shouldered = u.kind === 'soldier' && kind === 'missile';
+	const yaw = (shouldered ? u.yaw : bearing(from, aim)) + (random(field) - .5) * spread;
+	const pitchError = (random(field) - .5) * spread;
+	const loft = kind === 'lrm' ? .93 : kind === 'missile' ? .16 : 0;
+	const pitch = shouldered ? u.pitch + infantrySights[1].elevation
+		: Math.atan2(aim.y - from.y, range(from, aim)) + pitchError + loft;
 	const x = Math.sin(yaw) * Math.cos(pitch);
 	const z = -Math.cos(yaw) * Math.cos(pitch);
 	const y = Math.sin(pitch);
@@ -205,6 +209,8 @@ export const weapons = function (field: Field, driver: Driver, input: Control, d
 };
 
 const home = function (shot: Round, target: Unit, dt: number) {
+	const shouldered = shot.shooter.kind === 'soldier';
+	if (shouldered && shot.remaining === shot.initial) return;
 	const aim = center(target);
 	const loft = shot.kind === 'lrm';
 	const speed = shot.weapon.speed;
@@ -218,7 +224,10 @@ const home = function (shot: Round, target: Unit, dt: number) {
 	// defeat guidance by moving behind cover or forcing a late turn.
 	const rise = loft ? clamp((distance - 60) * .48, 0, 115) * clamp(1 - age / 2, 0, 1) : 0;
 	const length = Math.max(.01, Math.hypot(dx, dy + rise, dz));
-	const blend = Math.min(1, dt * (age < .35 && loft ? 1 : 8));
+	// At short range the shoulder launcher has only a few ticks left to
+	// correct for the angle between the tube and an off-center lock.
+	const response = shouldered ? Math.max(8, 3 / shot.convergenceTime) : age < .35 && loft ? 1 : 8;
+	const blend = Math.min(1, dt * response);
 	shot.vx += (dx * speed / length - shot.vx) * blend;
 	shot.vy += ((dy + rise) * speed / length - shot.vy) * blend;
 	shot.vz += (dz * speed / length - shot.vz) * blend;

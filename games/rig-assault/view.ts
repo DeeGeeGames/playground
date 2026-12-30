@@ -185,7 +185,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			const body = entry > 0 ? 'cockpit' : hideHull ? 'hidden' : 'exterior';
 			models.update(b.units, eye.position, b.time, { pilot, body, detailScale });
 			cockpit(entry > 0 ? pilot : undefined, b.time, entry);
-			effects(b, hideHull ? pilot : undefined, models.torso, models.muzzle, inset ? pilot?.id : undefined);
+			effects(b, hideHull ? pilot : undefined, models.torso, models.muzzle, inset ? pilot : undefined);
 		}
 		renderer.render(scene, eye);
 		if (pilot && inset) {

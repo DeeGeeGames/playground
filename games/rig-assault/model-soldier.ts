@@ -130,6 +130,9 @@ const launcher = function (b: Foundry, p: Paint) {
 	b.tube(rubber, [0, 0, -length], .052, .009, 'z');
 	b.tube(dark, [0, 0, .376], .056, .01, 'z');
 	b.box(rubber, [0, -.093, -.349], [.052, .118, .083], 'grate', [.18]);
+};
+
+const launcherSight = function (b: Foundry) {
 	const { left, height } = infantrySights[1];
 	b.hull(iron, [-.108, 0, -.502], [[-.022, .17, .093], [.017, .2, .093], [.046, .09, .075, 0, -.06]]);
 	b.box(dark, [-.11, .002, -.455], [.148, .025, .009], 'grate');
@@ -234,6 +237,9 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 	const head = part('helmet', b => helmet(b, p));
 	const gun = part('rifle', b => rifle(b, p), 16);
 	const tube = part('launcher', b => launcher(b, p), 16);
+	const sight = part('launcher-sight', launcherSight, 16);
+	sight.rotation.x = -infantrySights[1].elevation;
+	tube.add(sight);
 	const hands = part('gloves', gloves);
 	upper.add(torso, head, gun, tube, hands);
 	root.add(upper);
@@ -268,7 +274,7 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		segment(second, joint, end, length);
 	};
 
-	const seat = pilotSeat(head, [0, .139, 0], [gun, tube, hands, ...limbs.flatMap(({ arm, wrist }) => [arm, wrist])]);
+	const seat = pilotSeat(head, [0, .139, 0], [gun, tube, sight, hands, ...limbs.flatMap(({ arm, wrist }) => [arm, wrist])]);
 	let phase = 0, ready = 0;
 	const pose = function (u: Unit, time: number, dt: number, piloted: boolean, seated = false) {
 		if (u.kind !== 'soldier') return;
@@ -308,11 +314,11 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		spare.translateZ(u.equipped ? .58 : .213);
 
 		// Pose in eye space so the sight stays centered at every pitch and
-		// through the whole stride. Recoil travels along the barrel axis.
+		// through the whole stride. Slide back along the sight line on recoil.
 		const lower = 1 - ready;
 		const dip = 1 - MathUtils.smoothstep(u.raised, 0, 1);
 		const hip = 1 - u.sights;
-		const { right, up, stock } = carry(u.equipped, u.sights);
+		const { right, up, stock, elevation } = carry(u.equipped, u.sights);
 		const recoil = u.recoil[u.equipped];
 		held.rotation.set(u.pitch, 0, 0);
 		held.position.set(right + sway * .33 * hip, up + hip * (breath + .24 * rise) - dip * .37, stock)
@@ -321,6 +327,7 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		held.rotateX(-lower * (.18 + .13 * run) - dip * .52);
 		held.rotateZ(hip * (.066 + swing * .022) + dip * .36);
 		held.translateZ(.12 * recoil * (1 - recoil));
+		held.rotateX(elevation);
 		hands.position.copy(held.position);
 		hands.quaternion.copy(held.quaternion);
 
