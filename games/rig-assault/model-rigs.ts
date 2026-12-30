@@ -8,7 +8,7 @@ import { ground } from './terrain';
 import type { Kind, Unit } from './types';
 
 // The Lancer's tubes point up before the missiles begin their guided climb.
-export const lrmElevation = .55;
+const lrmElevation = .55;
 
 // Relative to a 12 m reference frame. The Hound and Lancer have trailing knees,
 // forward cabs and low hips. The Bastion's short stride carries a deeper glacis.

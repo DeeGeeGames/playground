@@ -172,7 +172,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			const detailFov = inset?.fullFov ?? camera.fov;
 			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(detailFov * Math.PI / 360) : 1;
 			models.update(b.units, eye.position, b.time, hidden, magnification * (options.detail ? 1.67 : 1), !pilot);
-			effects(b, hidden, models.torso, (id, slot) => id === hidden ? muzzles?.[slot] : models.muzzle(id, slot), inset ? pilot?.id : undefined);
+			effects(b, hidden === null ? undefined : pilot, models.torso, (id, slot) => id === hidden ? muzzles?.[slot] : models.muzzle(id, slot), inset ? pilot?.id : undefined);
 		}
 		renderer.render(scene, eye);
 		if (pilot && inset) {
