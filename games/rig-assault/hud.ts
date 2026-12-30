@@ -213,8 +213,8 @@ const status = function(g: Graphics) {
 	}
 	if (unit && !touch) {
 		const size = Math.min(152, w * .3);
-		const x = c.chase && !c.optics && !compact ? 20 : mid - size / 2;
-		const y = c.chase && !c.optics && !compact ? 64 : h - 42;
+		const x = c.chase && !compact ? 20 : mid - size / 2;
+		const y = c.chase && !compact ? 64 : h - 42;
 		button('toggle', (pad ? 'Y' : 'Tab') + '   Command', x, y, size, 34);
 	}
 };

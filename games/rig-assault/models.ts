@@ -204,8 +204,12 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 		contacts.mesh.material.dispose();
 		contacts.mesh.dispose();
 	};
+	const setVisible = function(id: number, visible: boolean) {
+		const actor = pool.get(id);
+		if (actor) actor.frame.visible = visible;
+	};
 	const muzzle = function (id: number, slot: 0 | 1) {
 		return pool.get(id)?.muzzles[slot];
 	};
-	return { update, dispose, muzzle };
+	return { update, dispose, muzzle, setVisible };
 };

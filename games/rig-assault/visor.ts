@@ -7,10 +7,10 @@ import type { Unit } from './types';
 import type { View } from './view';
 
 const vignette = function(g: Graphics) {
-	const { ctx, w, h, c } = g;
+	const { ctx, w, h } = g;
 	const shade = ctx.createRadialGradient(w * .5, h * .47, h * .21, w * .5, h * .47, Math.hypot(w, h) * .54);
 	shade.addColorStop(0, '#000b1500');
-	shade.addColorStop(1, c.optics ? '#00070cff' : '#000a1280');
+	shade.addColorStop(1, '#000a1280');
 	ctx.fillStyle = shade;
 	ctx.fillRect(0, 0, w, h);
 };
@@ -19,7 +19,7 @@ const radar = function(g: Graphics, u: Unit) {
 	const { c, ctx, w, h, circle, line, rect, compact, touch, text } = g;
 	if (touch && compact || w < 650) return;
 	const r = compact ? 37 : Math.min(77, h * .089);
-	const chase = c.chase && !c.optics;
+	const chase = c.chase;
 	const x = chase ? w - 20 - r : w * .5, y = chase ? 62 + r : h - 53 - r;
 	const yaw = u.yaw;
 	circle(x, y, r, '#071722df');
@@ -96,18 +96,18 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 			closest = other;
 		}
 		if (!locked && at !== other && (d > (u.kind === 'lancer' ? 850 : 510) || !identified)) continue;
-		const point = view.project({ ...other, y: other.y + specs[other.kind].height });
+		if (locked) circle(p.x, p.y, 18, gold, 2);
+		const point = view.project({ ...other, y: other.y + specs[other.kind].height }, p.scoped);
 		if (!point) continue;
 		const y = point.y - 8;
 		if (!other.team) {
-			line(p.x - 4, y - 4, p.x, y, cyan, 2);
-			line(p.x, y, p.x + 4, y - 4, cyan, 2);
+			line(point.x - 4, y - 4, point.x, y, cyan, 2);
+			line(point.x, y, point.x + 4, y - 4, cyan, 2);
 			continue;
 		}
 		const color = locked || at === other ? gold : red;
-		line(p.x - 5, y - 4, p.x, y + 1, color, 2);
-		line(p.x, y + 1, p.x + 5, y - 4, color, 2);
-		if (locked) circle(p.x, p.y, 18, gold, 2);
+		line(point.x - 5, y - 4, point.x, y + 1, color, 2);
+		line(point.x, y + 1, point.x + 5, y - 4, color, 2);
 	}
 	if (at && (u.order.type === 'hold' || u.order.type === 'move')) {
 		const p = view.project({ ...at, y: ground(at.x, at.z) + 1 });
@@ -149,7 +149,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	if (sector && u.kind !== 'turret') {
 		const state = sector.contested ? 'Contested' : sector.owner === 0 ? 'Holding' : sector.progress < 0 ? 'Neutralizing' : 'Capturing';
 		const value = state + '   /   ' + letters[site];
-		const chase = c.chase && !c.optics;
+		const chase = c.chase;
 		const pos = chase && !g.touch && !compact ? h - 33 : compact ? h * .7 : Math.min(h * .706, h - Math.min(154, h * .178) - 72);
 		g.panel(middle - 70, pos - 12, 140, 24);
 		text(value, middle, pos, small, sector.contested ? gold : cyan, 'center', 126);
@@ -174,6 +174,22 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 		shade.addColorStop(0, '#f0310d00'); shade.addColorStop(1, 'rgba(247,61,21,' + (.5 - c.battle.time + u.lastHit) + ')');
 		ctx.fillStyle = shade;
 		ctx.fillRect(0, 0, w, h);
+	}
+	if (view.inset) {
+		const { x, y, width, height } = view.inset;
+		ctx.strokeStyle = ink;
+		ctx.lineWidth = 6;
+		ctx.strokeRect(x, y, width, height);
+		ctx.strokeStyle = '#80c8da';
+		ctx.lineWidth = 1;
+		ctx.strokeRect(x, y, width, height);
+		for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+			const a = (w + width * dx) / 2, b = (h + height * dy) / 2;
+			g.line(a, b, a - dx * 20, b, cyan, 3);
+			g.line(a, b, a, b - dy * 13, cyan, 3);
+		}
+		rect(x + 3, y + 3, 53, 18, ink);
+		text('OPTICS', x + 29, y + 12, 12, cyan, 'center');
 	}
 	sight(g, u, view);
 	radar(g, u);

@@ -92,7 +92,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	let last = 0;
 	let next = 0;
 	const tip = new T.Vector3();
-	const update = function(b: Battle, hidden: number | null, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined) {
+	const update = function(b: Battle, hidden: number | null, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
 		// Resolve after posing the camera and models. Never move the simulated hit.
 		const origin = function (e: Effect) {
 			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
@@ -113,7 +113,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			if (e.end && e.x === e.end.x && e.y === e.end.y && e.z === e.end.z) continue;
 			const from = origin(e);
 			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e);
-			burst(t, e, from, own);
+			burst(t, e, from, own || e.unit === scopedPilot);
 		}
 		let alive = 0;
 		for (const s of sparks) {
