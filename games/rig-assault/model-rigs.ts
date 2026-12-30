@@ -7,6 +7,9 @@ import { angle, mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Kind, Unit } from './types';
 
+// The Lancer's tubes point up before the missiles begin their guided climb.
+export const lrmElevation = .55;
+
 // Relative to a 12 m reference frame. The Hound and Lancer have trailing knees,
 // forward cabs and low hips. The Bastion's short stride carries a deeper glacis.
 const frames = {
@@ -224,7 +227,7 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 			: weapon === 'rockets' ? muzzle(barrel, .305, 0, front - .157)
 			: weapon === 'lrm' ? muzzle(barrel, 0, .305, front - .157)
 			: muzzle(barrel, kind === 'bastion' ? .34 : 0, 0, front - .055);
-		return { barrel, slot, tip };
+		return { barrel, slot, tip, elevation: weapon === 'lrm' ? lrmElevation : 0 };
 	});
 	const ankle = new Vector3(), hip = new Vector3(), bend = new Vector3(), reach = new Vector3();
 	const segment = function (limb: typeof pelvis, start: Vector3, end: Vector3) {
@@ -244,8 +247,8 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 		torso.rotation.y = u.hull - u.yaw;
 		cab.rotation.set(.26 * u.pitch - .084 * u.speed / specs[kind].speed + u.recoil[0] * .055, 0, -.028 * swing);
 		cab.position.z = u.recoil[0] * .13;
-		for (const { barrel, slot } of guns) {
-			barrel.rotation.x = u.pitch;
+		for (const { barrel, slot, elevation } of guns) {
+			barrel.rotation.x = u.pitch + elevation;
 			barrel.position.z = u.recoil[slot] * (slot ? .18 : .35);
 		}
 		const stance = (kind === 'hound' ? 1.67 : 1.49) * mass;

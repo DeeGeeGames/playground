@@ -1,4 +1,4 @@
-import { Group, Mesh, type Material, type PerspectiveCamera } from 'three';
+import { Group, Mesh, Quaternion, Vector3, type Material, type PerspectiveCamera } from 'three';
 import { isRig, specs } from './armory';
 import { carbine, hardpoint, muzzleLights } from './cockpit-weapons';
 import { dark, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
@@ -132,7 +132,7 @@ const cockpit = function (kind: Kind, material: Material, lights: ReturnType<typ
 		root.add(gun.anchor);
 		return [{ gun, slot }];
 	});
-	const pose = function (u: Unit, motion: number, recoil: number, aspect: number) {
+	const pose = function (u: Unit, motion: number, recoil: number, aspect: number, aim: Quaternion) {
 		root.position.y = motion * .005 - recoil * .011;
 		root.rotation.z = -.009 * u.turnRate;
 		for (const { needle, dial, side } of gauges) {
@@ -141,7 +141,7 @@ const cockpit = function (kind: Kind, material: Material, lights: ReturnType<typ
 			const level = side > 0 ? u.heat / 100 : spec.speed ? Math.abs(u.speed) / spec.speed : u.hp / spec.hp;
 			needle.rotation.z = 2.15 - 4.3 * level;
 		}
-		for (const { slot, gun } of guns) gun.pose(u.recoil[slot], motion * .021 + u.pitch * .088, u.slewRate * .034);
+		for (const { slot, gun } of guns) gun.pose(u.recoil[slot], motion * .021 + u.pitch * .088, u.slewRate * .034, aim);
 	};
 	return { root, pose, muzzles: ([0, 1] as const).map(slot => guns.find(g => g.slot === slot)?.gun.glow) };
 };
@@ -160,6 +160,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 	const lights = muzzleLights();
 	const { root: rifle, light, glow } = carbine(material, lights);
 	mount(rifle);
+	const bore = new Vector3(0, 0, -1), direction = new Vector3(), aim = new Quaternion();
 	let station: ReturnType<typeof cockpit> | undefined;
 	let lastId = -1, lastTime = 0, stride = 0;
 	return function (u: Unit | undefined, time: number) {
@@ -174,6 +175,10 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		// Local coordinates span the viewport at z = -1. This keeps the frame
 		// clear of the sights when the display changes orientation in combat.
 		frame.scale.set(.41 * half * camera.aspect, .41 * half, .41);
+		// Convert the sight line through camera kick, roll and the cockpit's
+		// non-uniform viewport scaling before posing the barrels.
+		direction.set(Math.sin(u.yaw) * Math.cos(u.pitch), Math.sin(u.pitch), -Math.cos(u.yaw) * Math.cos(u.pitch));
+		direction.applyQuaternion(aim.copy(camera.quaternion).invert()).divide(frame.scale).normalize();
 		if (station) station.root.visible = false;
 		rifle.visible = u.kind === 'soldier';
 		if (rifle.visible) {
@@ -185,7 +190,11 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 			rifle.scale.x = scale;
 			rifle.position.set((.218 + .017 * sway + u.slewRate * .005) * scale,
 				-.522 + effort * Math.cos(2 * stride) * .018 - recoil * .022, -.903 + recoil * .083);
-			rifle.rotation.set(.068 + recoil * .14, .126 + sway * .016, -.113 + sway * .037);
+			// Let the rifle kick up within the plane of the eye and sight line.
+			// Its projected barrel still runs straight through the reticle.
+			direction.addScaledVector(rifle.position, -.14 - .14 * recoil).normalize();
+			rifle.quaternion.setFromUnitVectors(bore, direction);
+			rifle.rotateZ(-.113 + sway * .037);
 			return [glow];
 		}
 		station = variants.get(u.kind);
@@ -198,7 +207,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		const gait = rigGait(u);
 		if (isRig(u.kind) && gait.effort > .003) stride += dt * gait.cadence;
 		const movement = isRig(u.kind) ? Math.cos(stride * Math.PI * 2) * gait.effort : .17 * Math.sin(time * 18);
-		station.pose(u, movement, recoil, camera.aspect);
+		station.pose(u, movement, recoil, camera.aspect, aim.setFromUnitVectors(bore, direction));
 		return station.muzzles;
 	};
 };
