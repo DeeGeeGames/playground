@@ -149,6 +149,7 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	const duration = weapon.range / weapon.speed * (target ? 1.32 : 1);
 	field.rounds.push({
 		...from, launch: effect, kind, team: u.team, owner: u.id, shooter: u, weapon, target, remaining: duration, initial: duration,
+		convergenceTime: Math.hypot(aim.x - from.x, aim.y - from.y, aim.z - from.z) / weapon.speed,
 		vx: x * weapon.speed, vy: y * weapon.speed, vz: z * weapon.speed,
 	});
 };

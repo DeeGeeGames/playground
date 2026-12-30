@@ -77,6 +77,7 @@ export type Sector = Point & {
 };
 export type Shot = Position & {
 	launch: Effect;
+	convergenceTime: number;
 	initial: number;
 	remaining: number;
 	kind: WeaponKind;

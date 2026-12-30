@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { uploadInstances } from './instances';
-import type { Battle, Effect, Position, WeaponKind } from './types';
+import { launchPath, shotPoint, type ShotPath } from './shot-path';
+import type { Battle, Effect, Position, Shot, WeaponKind } from './types';
 import { clamp } from './sim-space';
 import { ground } from './terrain';
 import { specs } from './armory';
@@ -92,15 +93,17 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	let last = 0;
 	let next = 0;
 	const tip = new T.Vector3();
+	const paths = new WeakMap<Shot, ShotPath>();
+	const tail = new T.Vector3(), head = new T.Vector3();
 	const update = function(b: Battle, hidden: number | null, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
 		// Resolve after posing the camera and models. Never move the simulated hit.
 		const origin = function (e: Effect) {
 			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
 		};
-		const tracer = function (kind: WeaponKind, from: Position, to: Position, cockpit: boolean) {
+		const tracer = function (kind: WeaponKind, from: Position, to: Position, scale: number) {
 			const rocket = missile(kind);
 			const radius = rocket ? .205 : kind === 'cannon' ? .17 : .088;
-			beam(from, to.x - from.x, to.y - from.y, to.z - from.z, cockpit ? radius * .08 : radius,
+			beam(from, to.x - from.x, to.y - from.y, to.z - from.z, radius * scale,
 				rocket ? 0xff6824 : 0xff9e39, 1.65);
 		};
 		const t = b.time;
@@ -112,7 +115,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			// A blocked muzzle has a zero-length segment at the obstruction.
 			if (e.end && e.x === e.end.x && e.y === e.end.y && e.z === e.end.z) continue;
 			const from = origin(e);
-			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e);
+			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e ? .08 : 1);
 			burst(t, e, from, own || e.unit === scopedPilot);
 		}
 		let alive = 0;
@@ -126,15 +129,32 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		}
 		sparks.length = alive;
 		for (const s of b.shots) {
-			const rocket = missile(s.kind);
-			// Include the launch even when several fixed steps ran between frames.
-			if (s.initial - s.remaining <= .025 || b.effects.includes(s.launch)) {
-				const from = origin(s.launch);
-				tracer(s.kind, from, s, s.owner === hidden && from !== s.launch);
-			} else {
-				tracer(s.kind, s, { x: s.x - s.vx * .025, y: s.y - s.vy * .025, z: s.z - s.vz * .025 }, false);
+			const age = s.initial - s.remaining;
+			const firing = b.effects.includes(s.launch);
+			let path = paths.get(s);
+			if (firing && !path && s.launch.slot !== undefined) {
+				const mount = muzzle(s.owner, s.launch.slot);
+				if (mount) {
+					path = launchPath(s, mount, s.owner === hidden);
+					paths.set(s, path);
+				}
 			}
-			if (rocket && t > next) clouds.push({ x: s.x, y: s.y, z: s.z, time: t, hot: false, size: 2.3, life: 1.65, dx: 2, dy: 1, dz: 0 });
+			if (path?.cockpit && s.owner !== hidden) path = undefined;
+			// A slow frame may contain both a tube launch and the start of the climb.
+			const start = firing ? 0 : Math.max(0, age - .025);
+			const segments = firing && path?.velocity ? Math.max(1, Math.round(age * 60)) : 1;
+			const scale = path?.cockpit ? Math.min(1, .08 + start * 8) : 1;
+			shotPoint(tail, s, path, start);
+			for (let i = 1; i <= segments; i++) {
+				const end = start + (age - start) * i / segments;
+				shotPoint(head, s, path, end);
+				tracer(s.kind, tail, head, scale);
+				tail.copy(head);
+			}
+			if (missile(s.kind) && t > next) {
+				const size = path?.cockpit ? Math.min(2.3, .25 + age * 12) : 2.3;
+				clouds.push({ x: head.x, y: head.y, z: head.z, time: t, hot: false, size, life: 1.65, dx: 2, dy: 1, dz: 0 });
+			}
 		}
 		if (t > next) {
 			next = t + .033;

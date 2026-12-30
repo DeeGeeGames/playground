@@ -1,5 +1,6 @@
-import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Material } from 'three';
+import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Material, type Quaternion } from 'three';
 import { dark, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
+import { lrmElevation } from './model-rigs';
 import type { Kind, WeaponKind } from './types';
 
 const slate = 0x496273;
@@ -45,6 +46,7 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 	const loader = weapon === 'rockets' || weapon === 'lrm' || weapon === 'missile';
 	const beam = weapon === 'laser';
 	const heavy = unit === 'bastion';
+	const tubeX = .092, tubeY = .178, tubeZ = -.944;
 	const anchor = new Group();
 	const assembly = new Group();
 	const sled = new Foundry();
@@ -56,13 +58,18 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 	}
 	anchor.add(new Mesh(sled.geometry(), material), assembly);
 	if (loader) {
-		const size = weapon === 'lrm' ? .43 : .365;
+		const size = weapon === 'lrm' ? .49 : .42;
 		b.hull(slate, [0, .08, -.244], [[-.155, size * .82, .86], [-.11, size, .92], [.15, size, .92], [.185, size * .9, .89]]);
 		b.box(iron, [0, .269, -.344], [size * .64, .016, .49], 'grate');
+		b.box(orange, [0, .269, -.626], [size * .94, .019, .063], 'hazard');
 		b.box(ivory, [0, .269, -.031], [size * .66, .016, .052]);
 		b.box(orange, [-side * size * .5, .116, -.32], [.009, .08, .36], 'hazard');
 		for (const sign of sides) {
-			b.tube(iron, [sign * .083, .126, -.754], .075, .15, 'z');
+			// Expose the upper pair beyond the shroud so the inboard launch
+			// tube and its flash are visible on either side of the cockpit.
+			b.tube(iron, [sign * tubeX, tubeY, tubeZ + .156], .084, .312, 'z');
+			b.tube(steel, [sign * tubeX, tubeY, tubeZ + .034], .09, .068, 'z');
+			b.tube(orange, [sign * tubeX, tubeY, tubeZ + .094], .086, .027, 'z');
 			b.tube(iron, [sign * .083, -.002, -.754], .062, .15, 'z');
 			b.box(steel, [sign * .103, .206, -.69], [.049, .057, .092]);
 		}
@@ -86,15 +93,16 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 		}
 	}
 	assembly.add(new Mesh(b.geometry(), material));
-	const { glow, light } = lights(loader ? .083 : heavy && !beam ? .085 : 0, loader ? .126 : .08, loader ? -.83 : beam ? -1 : -1.35, .69, beam);
+	const { glow, light } = loader ? lights(-side * tubeX, tubeY, tubeZ, .69)
+		: lights(heavy && !beam ? .085 : 0, .08, beam ? -1 : -1.35, .69, beam);
 	assembly.add(glow);
 	const base = unit === 'tank' ? .71 : unit === 'heli' ? 1.14 : loader ? 1.137 : 1.25;
-	anchor.position.set(side * base, unit === 'tank' ? -.915 : loader ? -.963 : -.987, -1.44);
-	const pose = function (recoil: number, shift: number, sway: number) {
+	const height = unit === 'tank' ? -.915 : loader ? -.963 : -.987;
+	const pose = function (recoil: number, shift: number, sway: number, aim: Quaternion) {
 		assembly.position.z = recoil * (loader ? .056 : .143);
-		assembly.rotation.x = .043 * recoil;
-		anchor.rotation.x = shift;
-		anchor.rotation.y = side * .057 + sway;
+		anchor.position.set(side * (base - .065) - sway, height + shift, -1.44);
+		anchor.quaternion.copy(aim);
+		if (weapon === 'lrm') anchor.rotateX(lrmElevation);
 		light(recoil);
 	};
 	return { anchor, pose, glow };
