@@ -199,5 +199,9 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 		contacts.mesh.material.dispose();
 		contacts.mesh.dispose();
 	};
-	return { update, dispose };
+	const setVisible = function(id: number, visible: boolean) {
+		const actor = pool.get(id);
+		if (actor) actor.frame.visible = visible;
+	};
+	return { update, dispose, setVisible };
 };

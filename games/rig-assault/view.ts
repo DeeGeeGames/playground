@@ -19,6 +19,8 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const map = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3300);
 	const camera = new T.PerspectiveCamera(68, 1, .13, 3400);
 	scene.add(camera);
+	const scope = new T.PerspectiveCamera(10, 1, camera.near, camera.far);
+	let inset: { x: number; y: number; width: number; height: number; fullFov: number } | undefined;
 	const terrain = buildLandscape(scene);
 	const { paint, charred, interior } = finish(terrain.noise);
 	const cockpit = createCockpit(camera, interior);
@@ -27,10 +29,24 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const vector = new T.Vector3();
 	const up = new T.Vector3(0, 1, 0);
 	const forward = new T.Vector3();
-	const project = function(p: Position) {
+	const project = function(p: Position, scoped?: boolean) {
+		if (inset && scoped !== false) {
+			vector.set(p.x, p.y, p.z).project(scope);
+			if (vector.z >= -1 && vector.z <= 1 && Math.abs(vector.x) <= 1 && Math.abs(vector.y) <= 1) {
+				return {
+					x: inset.x + (1 + vector.x) * inset.width / 2,
+					y: inset.y + (1 - vector.y) * inset.height / 2,
+					scoped: true,
+				};
+			}
+			if (scoped) return;
+		}
 		vector.set(p.x, p.y, p.z).project(camera);
 		if (vector.z > 1 || vector.z < -1) return;
-		return screen((1 + vector.x) * innerWidth / 2, (1 - vector.y) * innerHeight / 2);
+		const point = screen((1 + vector.x) * innerWidth / 2, (1 - vector.y) * innerHeight / 2);
+		if (inset && point.x >= inset.x && point.x <= inset.x + inset.width &&
+			point.y >= inset.y && point.y <= inset.y + inset.height) return;
+		return { ...point, scoped: false };
 	};
 	let stride = 0, lastTime = 0, lastId: number | null = null;
 	const pilotView = function(c: Command, u: Unit) {
@@ -47,7 +63,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		const shock = Math.max(0, 1 - (t - u.lastHit) * 2.5);
 		const pitch = u.pitch + (kick * .009 + Math.sin(t * 72) * shock * .012) * (c.optics ? .4 : 1);
 		forward.set(Math.sin(u.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(u.yaw) * Math.cos(pitch));
-		const chase = c.chase && !c.optics;
+		const chase = c.chase;
 		const magnitude = chase ? Math.max(6, spec.height * 2.85, spec.radius * 6.3) : 0;
 		if (chase) {
 			vector.copy(forward).multiplyScalar(-magnitude).addScaledVector(up, magnitude * .32);
@@ -56,9 +72,22 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		}
 		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 + Math.sin(t * 49) * shock * .08;
 		camera.aspect = c.width / c.height;
-		camera.fov = (c.optics ? 25 : chase ? 57 : 66) + Math.max(0, 1 - camera.aspect) * 21;
+		camera.fov = (chase ? 57 : 66) + Math.max(0, 1 - camera.aspect) * 21;
 		camera.rotation.set(pitch - (chase ? .145 : 0), -u.yaw, effort * Math.sin(stride) * .008 - u.turnRate * .014, 'YXZ');
 		camera.updateProjectionMatrix();
+		inset = undefined;
+		if (c.optics) {
+			const height = Math.min(c.height * .41, c.width * .56);
+			const width = Math.min(height * 1.7, c.width * .68);
+			// Match the former sight magnification in pixels despite the smaller viewport.
+			const fullFov = 25 + Math.max(0, 1 - camera.aspect) * 21;
+			inset = { x: (c.width - width) / 2, y: (c.height - height) / 2, width, height, fullFov };
+			scope.fov = Math.atan(Math.tan(fullFov * Math.PI / 360) * height / c.height) * 360 / Math.PI;
+			scope.aspect = width / height;
+			scope.position.copy(sight);
+			scope.rotation.set(pitch, -u.yaw, camera.rotation.z, 'YXZ');
+			scope.updateProjectionMatrix();
+		}
 		const hide = !chase || eye.distanceTo(sight) < magnitude * .44;
 		return hide ? u.id : null;
 	};
@@ -87,6 +116,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		let hidden: number | null = null;
 		if (pilot) hidden = pilotView(c, pilot);
 		else {
+			inset = undefined;
 			map.right = c.width / (2 * c.scale);
 			map.left = -map.right;
 			map.top = c.height * .48 / c.scale;
@@ -98,13 +128,28 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		const eye = pilot ? camera : map;
 		// Panning or zooming the overhead camera never changes the distant unit models.
 		if (pilot || !sameStep) {
-			cockpit(pilot && !c.chase && !c.optics ? pilot : undefined, b.time);
+			cockpit(pilot && !c.chase ? pilot : undefined, b.time);
 			terrain.update(eye.position, b.time);
-			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(camera.fov * Math.PI / 360) : 1;
+			const detailFov = inset?.fullFov ?? camera.fov;
+			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(detailFov * Math.PI / 360) : 1;
 			models.update(b.units, eye.position, b.time, hidden, magnification * (options.detail ? 1.67 : 1));
-			effects(b, hidden);
+			effects(b, inset && pilot ? pilot.id : hidden);
 		}
 		renderer.render(scene, eye);
+		if (pilot && inset) {
+			const x = Math.round(inset.x * w / c.width), y = Math.round(inset.y * h / c.height);
+			renderer.setViewport(x, y, w - 2 * x, h - 2 * y);
+			renderer.setScissor(x, y, w - 2 * x, h - 2 * y);
+			renderer.setScissorTest(true);
+			renderer.shadowMap.autoUpdate = false;
+			camera.visible = false; // The cockpit is mounted to the main camera.
+			models.setVisible(pilot.id, false);
+			renderer.render(scene, scope);
+			models.setVisible(pilot.id, hidden === null);
+			camera.visible = true;
+			renderer.setScissorTest(false);
+			renderer.setViewport(0, 0, w, h);
+		}
 		previousCamera = state;
 		previousBattle = b;
 		lastId = b.pilot;
@@ -117,6 +162,6 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			});
 		}
 	};
-	return { draw, project };
+	return { draw, project, get inset() { return inset; } };
 };
 export type View = ReturnType<typeof createView>;
