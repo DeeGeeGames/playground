@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { uploadInstances } from './instances';
 import { launchPath, shotPoint, type ShotPath } from './shot-path';
-import type { Battle, Effect, Position, Shot, WeaponKind } from './types';
+import type { Battle, Effect, Position, Shot, Unit, WeaponKind } from './types';
 import { clamp } from './sim-space';
 import { ground } from './terrain';
 import { specs } from './armory';
@@ -106,7 +106,8 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	const tip = new T.Vector3();
 	const paths = new WeakMap<Shot, ShotPath>();
 	const tail = new T.Vector3(), head = new T.Vector3();
-	const update = function(b: Battle, hidden: number | null, torso: (id: number) => T.Group | undefined, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
+	const update = function(b: Battle, cockpit: Unit | undefined, torso: (id: number) => T.Group | undefined, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
+		const hidden = cockpit?.id;
 		// Resolve after posing the camera and models. Never move the simulated hit.
 		const origin = function (e: Effect) {
 			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
@@ -157,7 +158,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			if (firing && !path && s.launch.slot !== undefined) {
 				const mount = muzzle(s.owner, s.launch.slot);
 				if (mount) {
-					path = launchPath(s, mount, s.owner === hidden);
+					path = launchPath(s, mount, s.owner === hidden ? cockpit : undefined);
 					paths.set(s, path);
 				}
 			}

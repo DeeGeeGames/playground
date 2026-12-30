@@ -1,6 +1,5 @@
 import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Material, type Quaternion } from 'three';
 import { dark, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
-import { lrmElevation } from './model-rigs';
 import type { Kind, WeaponKind } from './types';
 
 const slate = 0x496273;
@@ -100,9 +99,17 @@ export const hardpoint = function (unit: Kind, weapon: WeaponKind, side: number,
 	const height = unit === 'tank' ? -.915 : loader ? -.963 : -.987;
 	const pose = function (recoil: number, shift: number, sway: number, aim: Quaternion) {
 		assembly.position.z = recoil * (loader ? .056 : .143);
-		anchor.position.set(side * (base - .065) - sway, height + shift, -1.44);
-		anchor.quaternion.copy(aim);
-		if (weapon === 'lrm') anchor.rotateX(lrmElevation);
+		if (weapon === 'lrm') {
+			// Center the firing tube in a vertical plane through the eye, then
+			// swing the whole plane out to the side window. The projected bore
+			// stays vertical through recoil and clears the canopy before guidance.
+			anchor.rotation.set(0, -side * .44 + sway, 0);
+			anchor.position.set(side * tubeX, height + shift, -1.7).applyQuaternion(anchor.quaternion);
+			anchor.rotateX(.92);
+		} else {
+			anchor.position.set(side * (base - .065) - sway, height + shift, -1.44);
+			anchor.quaternion.copy(aim);
+		}
 		light(recoil);
 	};
 	return { anchor, pose, glow };

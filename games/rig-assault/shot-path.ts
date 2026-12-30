@@ -1,15 +1,19 @@
 import { MathUtils, Vector3, type Object3D } from 'three';
 import { obstruction } from './sim-space';
-import type { Shot } from './types';
+import type { Shot, Unit } from './types';
 
 // Capture the posed muzzle once. A shot in flight must not follow subsequent
 // weapon recoil, turret movement, or changes in camera orientation.
-export const launchPath = function (shot: Shot, muzzle: Object3D, cockpit: boolean) {
+export const launchPath = function (shot: Shot, muzzle: Object3D, pilot?: Pick<Unit, 'vx' | 'vz'>) {
+	const cockpit = pilot !== undefined;
 	const start = muzzle.getWorldPosition(new Vector3());
 	if (shot.kind === 'missile' || shot.kind === 'lrm') {
 		const velocity = new Vector3(0, 0, -1).transformDirection(muzzle.matrixWorld);
 		velocity.multiplyScalar(Math.hypot(shot.vx, shot.vy, shot.vz));
-		return { cockpit, start, velocity };
+		const rigMotion = pilot && shot.kind === 'lrm'
+			? { velocity: new Vector3(pilot.vx, 0, pilot.vz), remaining: shot.remaining }
+			: undefined;
+		return { cockpit, start, velocity, rigMotion };
 	}
 	const offset = start.sub(shot.launch);
 	let time = shot.convergenceTime;
@@ -36,9 +40,14 @@ export const shotPoint = function (out: Vector3, shot: Shot, path: ShotPath | un
 		const weight = (1 - progress) * Math.min(1, 2 - progress) ** 2;
 		return out.addScaledVector(path.offset, weight);
 	}
-	// Leave along the tube axis, then join the guided climb. Close locks
-	// need to rejoin before the missile reaches the target's near face.
-	const join = Math.min(.28, shot.convergenceTime * .65);
-	const climb = MathUtils.smoothstep(age, Math.min(.035, join / 3), join);
-	return out.lerp(path.start, 1 - climb).addScaledVector(path.velocity, age * (1 - climb));
+	// Join early for close locks. A cockpit LRM needs two full ticks on
+	// the tube axis to clear the view, even when the target is adjacent.
+	const join = MathUtils.clamp(shot.convergenceTime * .65, path.rigMotion ? .05 : 0, .28);
+	const straight = path.rigMotion ? .035 : Math.min(.035, join / 3);
+	const lift = 1 - MathUtils.smoothstep(age, straight, join);
+	out.lerp(path.start, lift).addScaledVector(path.velocity, age * lift);
+	// The cockpit muzzle was posed on the first rendered frame. Carry both
+	// ends of the launch trail with the rig's velocity from that instant.
+	if (path.rigMotion) out.addScaledVector(path.rigMotion.velocity, (path.rigMotion.remaining - shot.remaining) * lift);
+	return out;
 };
