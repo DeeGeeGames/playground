@@ -322,4 +322,4 @@ export class Foundry {
 	}
 }
 
-export type Piece = (name: string, build: (batch: Foundry) => void) => Mesh;
+export type Piece = (name: string, build: (batch: Foundry) => void, minSegments?: number) => Mesh;

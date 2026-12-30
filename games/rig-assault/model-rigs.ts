@@ -3,6 +3,7 @@ import { specs } from './armory';
 import {
 	dark, glass, iron, muzzle, orange, rubber, sides, steel, type Foundry, type Paint, type Piece,
 } from './model-foundry';
+import { pilotSeat } from './model-seat';
 import { angle, mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Kind, Unit } from './types';
@@ -13,19 +14,17 @@ const lrmElevation = .55;
 // Relative to a 12 m reference frame. The Hound and Lancer have trailing knees,
 // forward cabs and low hips. The Bastion's short stride carries a deeper glacis.
 const frames = {
-	vanguard: { serial: '72', mass: 1, knee: -1 },
-	bastion: { serial: '04', mass: 1.16, knee: -1 },
-	lancer: { serial: '13', mass: .93, knee: 1 },
-	hound: { serial: '39', mass: .81, knee: 1 },
+	vanguard: { serial: '72', mass: 1, knee: -1, nose: -1.52, cab: 1.38 },
+	bastion: { serial: '04', mass: 1.16, knee: -1, nose: -1.33, cab: 1.02 },
+	lancer: { serial: '13', mass: .93, knee: 1, nose: -1.85, cab: 1.38 },
+	hound: { serial: '39', mass: .81, knee: 1, nose: -2.1, cab: .76 },
 } as const;
 type Rig = keyof typeof frames;
 export const rigFrame = function (kind: Kind): kind is Rig { return kind in frames; };
 
 const body = function (b: Foundry, kind: Rig, { paint, trim, band, light }: Paint) {
-	const { mass, knee, serial } = frames[kind];
+	const { mass, knee, serial, nose, cab } = frames[kind];
 	const scout = kind === 'hound', siege = kind === 'lancer', heavy = kind === 'bastion';
-	const nose = scout ? -2.1 : siege ? -1.85 : heavy ? -1.33 : -1.52;
-	const cab = heavy ? 1.02 : scout ? .76 : 1.38;
 	b.hull(iron, [0, 0, 0], [[-1.85, 1.68, 1.76], [-1, 3.1, 2.73], [1.34, 3.53, 3.42], [1.95, 2.19, 2.25]]);
 	b.hull(paint, [0, 0, 0], [
 		[-1.39, 2.35, 2.2], [-.63, 3.19, 3.28, -.23], [.83, 3.95, 3.82, -.16], [1.59, 3, 3.25],
@@ -353,5 +352,7 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 			settled = age >= 1.67;
 		};
 	};
-	return { root, pose, beginCollapse, torso, muzzles: guns.map(gun => gun.tip) };
+	const frame = frames[kind];
+	const seat = pilotSeat(cab, [0, frame.cab - .04, frame.nose + .9], guns.map(gun => gun.barrel));
+	return { root, pose, beginCollapse, torso, seat, muzzles: guns.map(gun => gun.tip) };
 };
