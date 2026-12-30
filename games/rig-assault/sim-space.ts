@@ -154,16 +154,16 @@ export const mounts: Record<Kind, readonly [Mount, Mount]> = {
 };
 
 const eyeHeight = 1.7;
-// The stock sits behind the eye. The launcher has a sight on the left
-// of the tube, so it stays on the right shoulder even when fully sighted.
+// The stock sits behind the eye. The launcher's offset optic looks straight
+// along the sight line while the tube points six degrees above it.
 export const infantrySights = [
-	{ left: 0, height: .126, stock: .065 },
-	{ left: .168, height: .106, stock: .075 },
+	{ left: 0, height: .126, stock: .065, elevation: 0 },
+	{ left: .168, height: .106, stock: .075, elevation: Math.PI / 30 },
 ] as const;
 export const carry = function (slot: 0 | 1, sights: number) {
 	const [x, y] = mounts.soldier[slot];
-	const { left, height, stock } = infantrySights[slot];
-	return { right: x + (left - x) * sights, up: (y - eyeHeight) * (1 - sights) - height * sights, stock };
+	const { left, height, stock, elevation } = infantrySights[slot];
+	return { right: x + (left - x) * sights, up: (y - eyeHeight) * (1 - sights) - height * sights, stock, elevation };
 };
 
 export const sightOrigin = function (unit: Unit): Position {
@@ -173,12 +173,12 @@ export const gunOrigin = function (unit: Unit, slot: 0 | 1): Position {
 	const mount = mounts[unit.kind][slot];
 	const offset = unit.kind === 'soldier' ? carry(slot, unit.sights) : undefined;
 	const right = offset?.right ?? mount[0];
-	const up = offset ? eyeHeight + offset.up * Math.cos(unit.pitch) : mount[1];
-	const front = mount[2] - (offset?.stock ?? 0);
-	const forward = Math.cos(unit.pitch) * front - Math.sin(unit.pitch) * (offset?.up ?? 0);
+	const up = offset ? offset.up + mount[2] * Math.sin(offset.elevation) : 0;
+	const front = offset ? mount[2] * Math.cos(offset.elevation) - offset.stock : mount[2];
+	const forward = Math.cos(unit.pitch) * front - Math.sin(unit.pitch) * up;
 	return {
 		x: unit.x + Math.sin(unit.yaw) * forward + Math.cos(unit.yaw) * right,
-		y: unit.y + up + Math.sin(unit.pitch) * front,
+		y: unit.y + (offset ? eyeHeight : mount[1]) + Math.cos(unit.pitch) * up + Math.sin(unit.pitch) * front,
 		z: unit.z - Math.cos(unit.yaw) * forward + Math.sin(unit.yaw) * right,
 	};
 };

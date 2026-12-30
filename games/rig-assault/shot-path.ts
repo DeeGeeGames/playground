@@ -30,7 +30,8 @@ export type ShotPath = ReturnType<typeof launchPath>;
 // Sample the same path for both ends of the tracer and the exhaust plume.
 // The simulation owns the actual round, its guidance, and all impacts.
 export const shotPoint = function (out: Vector3, shot: Shot, path: ShotPath | undefined, age: number) {
-	const back = shot.initial - shot.remaining - age;
+	const elapsed = shot.initial - shot.remaining;
+	const back = elapsed - age;
 	out.set(shot.x - shot.vx * back, shot.y - shot.vy * back, shot.z - shot.vz * back);
 	if (!path) return out;
 	if (path.offset) {
@@ -40,6 +41,15 @@ export const shotPoint = function (out: Vector3, shot: Shot, path: ShotPath | un
 		const progress = age / path.time;
 		const weight = (1 - progress) * Math.min(1, 2 - progress) ** 2;
 		return out.addScaledVector(path.offset, weight);
+	}
+	if (shot.shooter.kind === 'soldier') {
+		// A slow frame can span several guidance steps. A cubic Hermite curve
+		// preserves the tube direction at launch and the guided velocity at the
+		// head, without extrapolating that last turn back to the muzzle.
+		const t = elapsed > 0 ? age / elapsed : 0;
+		return out.lerpVectors(path.start, shot, t * t * (3 - 2 * t))
+			.addScaledVector(path.velocity, age * (1 - t) ** 2)
+			.addScaledVector({ x: shot.vx, y: shot.vy, z: shot.vz }, -back * t * t);
 	}
 	// Join early for close locks. A cockpit LRM needs two full ticks on
 	// the tube axis to clear the view, even when the target is adjacent.

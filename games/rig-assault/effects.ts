@@ -105,8 +105,12 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	const tip = new T.Vector3();
 	const paths = new WeakMap<Shot, ShotPath>();
 	const tail = new T.Vector3(), head = new T.Vector3();
-	const update = function(b: Battle, cockpit: Unit | undefined, torso: (id: number) => T.Group | undefined, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: number) {
+	const update = function(b: Battle, cockpit: Unit | undefined, torso: (id: number) => T.Group | undefined, muzzle: (id: number, slot: 0 | 1) => T.Object3D | undefined, scopedPilot?: Unit) {
 		const hidden = cockpit?.id;
+		// The chase-view optic also looks from the soldier's eye, right beside the tube.
+		const scopedLauncher = function (e: Effect) {
+			return scopedPilot?.kind === 'soldier' && e.unit === scopedPilot.id && e.kind === 'missile';
+		};
 		// Resolve after posing the camera and models. Never move the simulated hit.
 		const origin = function (e: Effect) {
 			return e.slot === undefined ? e : muzzle(e.unit, e.slot)?.getWorldPosition(tip) ?? e;
@@ -136,9 +140,9 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			// A blocked muzzle has a zero-length segment at the obstruction.
 			if (e.end && e.x === e.end.x && e.y === e.end.y && e.z === e.end.z) continue;
 			const from = origin(e);
-			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, own && from !== e ? .08 : 1);
+			if (e.tracerEnd) tracer(e.kind, from, e.tracerEnd, (own || scopedLauncher(e)) && from !== e ? .08 : 1);
 			if (e.type === 'kill' && e.target !== undefined && torso(e.target)) particles(t, from, 4);
-			else burst(t, e, from, own || e.unit === scopedPilot);
+			else burst(t, e, from, own || e.unit === scopedPilot?.id);
 		}
 		let alive = 0;
 		for (const s of sparks) {
@@ -165,7 +169,8 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			// A slow frame may contain both a tube launch and the start of the climb.
 			const start = firing ? 0 : Math.max(0, age - .025);
 			const segments = firing && path?.velocity ? Math.max(1, Math.round(age * 60)) : 1;
-			const scale = path?.cockpit ? Math.min(1, .08 + start * 8) : 1;
+			const close = path?.cockpit || scopedLauncher(s.launch);
+			const scale = close ? Math.min(1, .08 + start * 8) : 1;
 			shotPoint(tail, s, path, start);
 			for (let i = 1; i <= segments; i++) {
 				const end = start + (age - start) * i / segments;
@@ -174,7 +179,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 				tail.copy(head);
 			}
 			if (missile(s.kind) && t > next) {
-				const size = path?.cockpit ? Math.min(2.3, .25 + age * 12) : 2.3;
+				const size = close ? Math.min(2.3, .25 + age * 12) : 2.3;
 				clouds.push({ x: head.x, y: head.y, z: head.z, time: t, hot: false, size, life: 1.65, dx: 2, dy: 1, dz: 0 });
 			}
 		}

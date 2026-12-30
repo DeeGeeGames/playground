@@ -85,6 +85,7 @@ export type Sector = Point & {
 };
 export type Shot = Position & {
 	launch: Effect;
+	shooter: Pick<Unit, 'kind'>;
 	convergenceTime: number;
 	initial: number;
 	remaining: number;
