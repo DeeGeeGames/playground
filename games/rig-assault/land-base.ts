@@ -1,25 +1,22 @@
 import * as T from 'three';
-import { ground, obstacles } from './terrain';
+import type { Terrain } from './terrain';
 
 const steel = 0x526066, iron = 0x293339, cement = 0x868680, enamel = 0xc6c6b6;
 const rust = 0xa74621, paint = 0xe48b2c, glass = 0x17292e;
 
 // Static compounds are assembled once, then sent as a single indexed draw.
 // World coordinates let panel seams and weathering span adjacent parts.
-export const installations = function (noise: T.Texture, random: () => number) {
+export const installations = function (noise: T.Texture, { covers, ground }: Terrain) {
 	const positions: number[] = [], colours: number[] = [], indices: number[] = [];
 	const cube = new T.BoxGeometry(), drum = new T.CylinderGeometry(1, 1, 1, 16);
-	const stone = new T.DodecahedronGeometry(1, 0);
-	const point = new T.Vector3(), tilt = new T.Euler(), tint = new T.Color();
-	const part = function (shape: T.BufferGeometry, colour: number, x: number, y: number, z: number,
-		w: number, h: number, d: number, pitch = 0, yaw = 0, bank = 0) {
+	const point = new T.Vector3(), matrix = new T.Matrix4(), tilt = new T.Euler(), tint = new T.Color();
+	const append = function (shape: T.BufferGeometry, colour: number, transform: T.Matrix4) {
 		const attr = shape.getAttribute('position');
 		const first = positions.length / 3;
-		tilt.set(pitch, yaw, bank);
 		tint.setHex(colour);
 		for (let i = 0; i < attr.count; i++) {
-			point.set(attr.getX(i) * w, attr.getY(i) * h, attr.getZ(i) * d).applyEuler(tilt);
-			positions.push(point.x + x, point.y + y, point.z + z);
+			point.fromBufferAttribute(attr, i).applyMatrix4(transform);
+			positions.push(point.x, point.y, point.z);
 			colours.push(tint.r, tint.g, tint.b);
 		}
 		if (shape.index) {
@@ -27,16 +24,16 @@ export const installations = function (noise: T.Texture, random: () => number) {
 		} else for (let i = 0; i < attr.count; i++) indices.push(first + i);
 	};
 
-	for (const { site, x, z, r, h } of obstacles) {
+	const part = function (shape: T.BufferGeometry, colour: number, x: number, y: number, z: number,
+		w: number, h: number, d: number, pitch = 0, yaw = 0, bank = 0) {
+		matrix.makeRotationFromEuler(tilt.set(pitch, yaw, bank)).scale(point.set(w, h, d)).setPosition(x, y, z);
+		append(shape, colour, matrix);
+	};
+
+	for (const { site, x, z, r, h, rock } of covers) {
 		const y = ground(x, z), top = y + h;
-		if (site === 'bluff') {
-			part(stone, 0x615f5a, x, y, z, r, h * 1.09, r, .14, x, .18);
-			for (let i = 0; i < 17; i++) {
-				const a = i * 2.4, offset = r * (.49 + random() * .44);
-				const size = (r - offset) * .94 + 2;
-				part(stone, random() > .55 ? 0x777467 : 0x555859, x + offset * Math.sin(a), y, z + offset * Math.cos(a),
-					size * 1.14, size * (.74 + random()), size, .32, a, .21);
-			}
+		if (rock) {
+			for (const { mesh, colour } of rock.pieces) append(mesh.geometry, colour, mesh.matrixWorld);
 			continue;
 		}
 
@@ -137,12 +134,13 @@ export const installations = function (noise: T.Texture, random: () => number) {
 				vec3 patina = texture2D(noiseMap, uv*vec2(.072,.019)).rgb;
 				vec3 grit = texture2D(noiseMap, uv*.213).rgb;
 				vec3 strata = texture2D(noiseMap, uv*vec2(.022,.13) + .041*patina.r).rgb;
+				float bed = texture2D(noiseMap, vec2((world.x+world.z)*.002, world.y*.023 + .008*strata.r)).r;
 				float seam = min(fract(uv.x*.36), fract(uv.y*.36));
 				float runoff = smoothstep(.74,.95,patina.r + grit.g*.22);
 				float plate = .36 + .79*patina.r + .41*grit.g - (1.-smoothstep(.0,.016,seam))*.26;
 				float rock = .19 + strata.r*.87 + grit.g*.54 - .24*smoothstep(.41,.5,strata.g);
 				float metal = smoothstep(.93,.98,max(face.y,max(face.x,face.z)));
-				diffuseColor.rgb *= mix(rock,plate,metal);
+				diffuseColor.rgb *= mix(rock * (.48 + bed),plate,metal);
 				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.15,.065,.025),metal*runoff*.54);
 			`);
 	};

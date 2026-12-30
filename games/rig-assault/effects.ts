@@ -3,7 +3,6 @@ import { uploadInstances } from './instances';
 import { launchPath, shotPoint, type ShotPath } from './shot-path';
 import type { Battle, Effect, Position, Shot, Unit, WeaponKind } from './types';
 import { clamp } from './sim-space';
-import { ground } from './terrain';
 import { specs } from './armory';
 
 // Seconds after the fatal hit, torso-local coordinates and blast diameter.
@@ -146,7 +145,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			const age = t - s.at;
 			if (age > .54) continue;
 			const pos = { x: s.x + s.vx * age, y: s.y + s.vy * age - 16 * age * age, z: s.z + s.vz * age };
-			if (pos.y < ground(pos.x, pos.z)) continue;
+			if (pos.y < b.terrain.ground(pos.x, pos.z)) continue;
 			beam(pos, -s.vx * .057, (32 * age - s.vy) * .057, -s.vz * .057, .076, 0xff7817, 2 - age * 3);
 			sparks[alive++] = s;
 		}
@@ -158,7 +157,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			if (firing && !path && s.launch.slot !== undefined) {
 				const mount = muzzle(s.owner, s.launch.slot);
 				if (mount) {
-					path = launchPath(s, mount, s.owner === hidden ? cockpit : undefined);
+					path = launchPath(b.terrain, s, mount, s.owner === hidden ? cockpit : undefined);
 					paths.set(s, path);
 				}
 			}
@@ -186,7 +185,7 @@ export const battlefieldEffects = function(scene: T.Scene) {
 				if (u.kind === 'soldier' || u.kind === 'heli' || u.hp > 0 && Math.abs(u.speed) < 6) continue;
 				if (Math.random() > .34) continue;
 				const vent = u.hp <= 0 ? torso(u.id)?.getWorldPosition(tip) : undefined;
-				clouds.push({ x: vent?.x ?? u.x, y: vent?.y ?? ground(u.x, u.z) + 1, z: vent?.z ?? u.z, time: t,
+				clouds.push({ x: vent?.x ?? u.x, y: vent?.y ?? b.terrain.ground(u.x, u.z) + 1, z: vent?.z ?? u.z, time: t,
 					hot: false, size: Math.max(1.6, size * .28), life: u.hp ? .8 : 4, dx: 2, dy: u.hp ? 1.8 : 6, dz: 0 });
 			}
 		}

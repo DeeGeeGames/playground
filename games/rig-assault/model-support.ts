@@ -1,7 +1,6 @@
 import { Group, Quaternion } from 'three';
 import { dark, glass, iron, muzzle, orange, rubber, sides, steel, type Paint, type Piece } from './model-foundry';
 import { pilotSeat } from './model-seat';
-import { ground } from './terrain';
 import type { Unit } from './types';
 
 export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
@@ -114,8 +113,8 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 		if (fixed) return;
 		const cos = Math.cos(u.hull), sin = Math.sin(u.hull);
 		// The tracks take the slope while the stabilized gun stays on the sight line.
-		chassis.rotation.x = (ground(u.x + sin * 3, u.z - cos * 3) - ground(u.x - sin * 3, u.z + cos * 3)) / 6;
-		chassis.rotation.z = (ground(u.x + cos * 2, u.z + sin * 2) - ground(u.x - cos * 2, u.z - sin * 2)) / 4;
+		chassis.rotation.x = (u.terrain.ground(u.x + sin * 3, u.z - cos * 3) - u.terrain.ground(u.x - sin * 3, u.z + cos * 3)) / 6;
+		chassis.rotation.z = (u.terrain.ground(u.x + cos * 2, u.z + sin * 2) - u.terrain.ground(u.x - cos * 2, u.z - sin * 2)) / 4;
 		for (const { track, s } of tracks) track.position.z = (track.position.z + dt * (u.speed - s * 1.94 * u.turnRate)) % .351;
 	};
 	const muzzles = fixed

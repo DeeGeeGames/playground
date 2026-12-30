@@ -1,6 +1,5 @@
 import { specs } from './armory';
-import { ground } from './terrain';
-import { angle, clamp, covers, maxPitch, minPitch } from './sim-space';
+import { angle, clamp, maxPitch, minPitch } from './sim-space';
 import type { Driver } from './sim-state';
 import type { Control, Kind, Unit } from './types';
 
@@ -118,7 +117,8 @@ const separate = function (a: Unit, b: Unit) {
 const constrain = function (driver: Driver, dt: number) {
 	const u = driver.unit;
 	const radius = specs[u.kind].radius;
-	const boundary = 600 - radius;
+	const { ground, covers, map } = u.terrain;
+	const boundary = map.boundary - radius;
 	const x = u.x;
 	const z = u.z;
 	u.x = clamp(u.x, -boundary, boundary);

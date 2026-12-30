@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { buildLandscape } from './landscape';
+import { buildLandscape, surfaceNoise } from './landscape';
 import { createCockpit } from './cockpit';
 import { finish } from './model-foundry';
 import { createModels } from './models';
@@ -17,12 +17,13 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	renderer.shadowMap.type = T.PCFShadowMap;
 	const scene = new T.Scene();
 	const map = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3300);
-	const camera = new T.PerspectiveCamera(68, 1, .13, 3400);
+	const camera = new T.PerspectiveCamera(68, 1, .13, 5200);
 	scene.add(camera);
 	const scope = new T.PerspectiveCamera(10, 1, camera.near, camera.far);
 	let inset: { x: number; y: number; width: number; height: number; fullFov: number } | undefined;
-	const terrain = buildLandscape(scene);
-	const { paint, charred, interior } = finish(terrain.noise);
+	const noise = surfaceNoise();
+	let terrain: ReturnType<typeof buildLandscape> | undefined;
+	const { paint, charred, interior } = finish(noise);
 	const models = createModels(scene, paint, charred);
 	const cockpit = createCockpit(camera, interior, models.muzzle);
 	const effects = battlefieldEffects(scene);
@@ -69,7 +70,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		const magnitude = chase ? Math.max(6, spec.height * 2.85, spec.radius * 6.3) : 0;
 		if (chase) {
 			vector.copy(forward).multiplyScalar(-magnitude).addScaledVector(up, magnitude * .32);
-			const stop = obstruction(sight, vector.x, vector.y, vector.z);
+			const stop = obstruction(u.terrain, sight, vector.x, vector.y, vector.z);
 			eye.addScaledVector(vector, clamp(stop - .08, 0, 1) * chase);
 		}
 		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 * (1 - sights) + Math.sin(t * 49) * shock * .08;
@@ -113,7 +114,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		camera.translateZ(distance);
 
 		// Blend clip coordinates at the unit's depth so map zoom and the
-		// off-centre tactical framing carry through the change of projection.
+		// tactical framing carry through the change of projection.
 		const blend = smoothstep(t, 0, .54);
 		if (blend < 1) {
 			const projection = camera.projectionMatrix;
@@ -135,6 +136,11 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	});
 	const draw = function(c: Command) {
 		const b = c.battle;
+		if (terrain?.map !== b.terrain.map) {
+			terrain?.dispose();
+			terrain = buildLandscape(scene, noise, b.terrain);
+			preparedDetail = undefined;
+		}
 		// Slow motion and high refresh rates can present the same fixed step more than once.
 		const sameStep = previousBattle === b && lastTime === b.time && lastId === (c.cameraUnit?.id ?? null) && !b.effects.length;
 		const state = [c.descent, c.boarding, c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail];
@@ -153,8 +159,8 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			inset = undefined;
 			map.right = c.width / (2 * c.scale);
 			map.left = -map.right;
-			map.top = c.height * .48 / c.scale;
-			map.bottom = -c.height * .52 / c.scale;
+			map.top = c.height / (2 * c.scale);
+			map.bottom = -map.top;
 			map.position.set(c.center.x, 1300, c.center.z);
 			map.rotation.x = -Math.PI / 2;
 			map.updateProjectionMatrix();

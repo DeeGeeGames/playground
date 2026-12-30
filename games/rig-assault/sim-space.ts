@@ -1,6 +1,6 @@
-import { createNavGrid, findPath } from 'ecspresso/plugins/ai/pathfinding';
+import { createNavGrid, findPath, type NavGrid } from 'ecspresso/plugins/ai/pathfinding';
 import { specs } from './armory';
-import { ground, obstacles } from './terrain';
+import type { Terrain } from './terrain';
 import type { Kind, Point, Position, Unit } from './types';
 
 export const minPitch = -.82;
@@ -18,8 +18,6 @@ export const range = function (a: Point, b: Point) {
 export const bearing = function (a: Point, b: Point) {
 	return Math.atan2(b.x - a.x, a.z - b.z);
 };
-
-export const covers = obstacles.map(o => ({ ...o, top: ground(o.x, o.z) + o.h }));
 
 // First intersection along a segment, including steep shots through the roof.
 // Time is a fraction of the segment, Infinity denotes a miss.
@@ -45,18 +43,19 @@ export const columnHit = function (
 	return start <= end ? start : Infinity;
 };
 
-export const obstruction = function (from: Position, dx: number, dy: number, dz: number) {
+export const obstruction = function ({ ground, covers }: Terrain, from: Position, dx: number, dy: number, dz: number) {
 	let time = Infinity;
 	for (const cover of covers) {
-		const hit = columnHit(from, dx, dy, dz, cover, cover.r, -20, cover.top);
-		if (hit < time) time = hit;
+		const entry = columnHit(from, dx, dy, dz, cover, cover.rock?.radius ?? cover.r, -Infinity, cover.top);
+		if (entry >= time) continue;
+		time = cover.rock ? Math.min(time, cover.rock.trace(from, dx, dy, dz)) : entry;
 	}
 	// Single sample for most moving projectiles, multiple samples for beams.
 	const steps = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dz * dz) / 8));
 	for (let i = 1; i <= steps && i / steps < time; i++) {
 		const t = i / steps;
 		const y = from.y + dy * t;
-		if (y > 11 || y > ground(from.x + dx * t, from.z + dz * t)) continue;
+		if (y > ground(from.x + dx * t, from.z + dz * t)) continue;
 		let low = (i - 1) / steps;
 		time = t;
 		for (let j = 0; j < 5; j++) {
@@ -69,15 +68,20 @@ export const obstruction = function (from: Position, dx: number, dy: number, dz:
 	return time;
 };
 
-const grid = createNavGrid({ width: 120, height: 120, cellSize: 10, originX: -600, originY: -600 });
-for (let cell = 0; cell < grid.cells.length; cell++) {
-	const { x, y } = grid.cellToWorld(cell);
-	if (covers.some(o => (o.x - x) ** 2 + (o.z - y) ** 2 < (o.r + 7) ** 2)) grid.cells[cell] = 0;
-}
+export const navigation = function ({ map, covers }: Terrain) {
+	const edge = map.boundary, cells = edge * 2 / 10;
+	const grid = createNavGrid({ width: cells, height: cells, cellSize: 10, originX: -edge, originY: -edge });
+	for (let cell = 0; cell < grid.cells.length; cell++) {
+		const { x, y } = grid.cellToWorld(cell);
+		if (covers.some(o => (o.x - x) ** 2 + (o.z - y) ** 2 < (o.r + 7) ** 2)) grid.cells[cell] = 0;
+	}
+	return grid;
+};
 
-export const clearPoint = function (point: Point, radius: number): Point {
-	let x = clamp(point.x, -600 + radius, 600 - radius);
-	let z = clamp(point.z, -600 + radius, 600 - radius);
+export const clearPoint = function ({ map, covers }: Terrain, point: Point, radius: number): Point {
+	const edge = map.boundary - radius;
+	let x = clamp(point.x, -edge, edge);
+	let z = clamp(point.z, -edge, edge);
 	for (const o of covers) {
 		const dx = x - o.x;
 		const dz = z - o.z;
@@ -94,7 +98,8 @@ const clearRoute = function (unit: Unit, goal: Point) {
 	const dx = goal.x - unit.x;
 	const dz = goal.z - unit.z;
 	const padding = specs[unit.kind].radius + 2;
-	for (const o of covers) {
+	for (const o of unit.terrain.covers) {
+		if (unit.kind === 'heli' && unit.y > o.top + 5) continue;
 		const dot = (o.x - unit.x) * dx + (o.z - unit.z) * dz;
 		// Let a unit that has brushed a wall drive away from it.
 		if (dot <= 0) continue;
@@ -108,8 +113,8 @@ export type Route = { destination: Point; via: Point[] };
 
 // Cut across clear terrain, and use ECSpresso's A* only when a direct
 // approach is blocked. A cached corridor can serve a moving attack target.
-export const waypoint = function (unit: Unit, goal: Point, route: Route) {
-	if (unit.kind === 'heli' || clearRoute(unit, goal)) {
+export const waypoint = function (grid: NavGrid, unit: Unit, goal: Point, route: Route) {
+	if (clearRoute(unit, goal)) {
 		route.via.length = 0;
 		return goal;
 	}
@@ -117,7 +122,11 @@ export const waypoint = function (unit: Unit, goal: Point, route: Route) {
 		route.destination = { x: goal.x, z: goal.z };
 		const from = grid.worldToCell(unit.x, unit.z);
 		const to = grid.worldToCell(goal.x, goal.z);
-		const path = findPath(grid, from, to, { goalTolerance: grid.cells[to] ? 0 : 2 });
+		// Long diagonal moves can exhaust the default 10,000-node limit.
+		const path = findPath(grid, from, to, {
+			maxNodesExpanded: grid.cells.length,
+			goalTolerance: grid.cells[to] ? 0 : 2,
+		});
 		route.via = path?.slice(1).map(function (cell) {
 			const p = grid.cellToWorld(cell);
 			return { x: p.x, z: p.y };
@@ -180,5 +189,5 @@ export const center = function (unit: Unit): Position {
 
 export const visible = function (from: Position, unit: Unit) {
 	const target = center(unit);
-	return obstruction(from, target.x - from.x, target.y - from.y, target.z - from.z) === Infinity;
+	return obstruction(unit.terrain, from, target.x - from.x, target.y - from.y, target.z - from.z) === Infinity;
 };

@@ -69,7 +69,11 @@ export class Command {
 	get pilot() { return this.battle.units.find(u => u.id === this.battle.pilot); }
 	get friendlies() { return this.battle.units.filter(u => !u.team && u.hp > 0); }
 	get lead() { return this.battle.units.find(u => u.id === this.selected[0]); }
-	get scale() { return Math.min(this.width / 1080, this.height / 1300) * this.zoom; }
+	get scale() {
+		// Leave room for the planning banner and action strip above and below the front.
+		const height = Math.max(this.height * .7, this.height - (this.height < 435 ? 112 : 152));
+		return Math.min(this.width - 16, height) * this.zoom / (2 * this.battle.terrain.map.boundary);
+	}
 	get rate() { return this.paused ? 0 : this.slow ? .25 : 1; }
 	get hover() {
 		const cursor = this.cursor;
@@ -85,18 +89,19 @@ export class Command {
 		return this.battle.sectors.findIndex(s => distance(this.project(s), this.cursor) < Math.max(19, 65 * this.scale));
 	}
 	project(p: Point) {
-		return screen(this.width * .5 + (p.x - this.center.x) * this.scale, this.height * .48 + (p.z - this.center.z) * this.scale);
+		return screen(this.width * .5 + (p.x - this.center.x) * this.scale, this.height * .5 + (p.z - this.center.z) * this.scale);
 	}
 	unproject(p: Screen) {
-		return { x: this.center.x + (p.x - this.width * .5) / this.scale, z: this.center.z + (p.y - this.height * .48) / this.scale };
+		return { x: this.center.x + (p.x - this.width * .5) / this.scale, z: this.center.z + (p.y - this.height * .5) / this.scale };
 	}
 	pan(x: number, y: number) {
-		this.center.x = clamp(this.center.x + x / this.scale, -600, 600);
-		this.center.z = clamp(this.center.z + y / this.scale, -600, 600);
+		const edge = this.battle.terrain.map.boundary;
+		this.center.x = clamp(this.center.x + x / this.scale, -edge, edge);
+		this.center.z = clamp(this.center.z + y / this.scale, -edge, edge);
 	}
 	magnify(factor: number, anchor = this.cursor) {
 		const before = this.unproject(anchor);
-		this.zoom = clamp(this.zoom * factor, .83, 7);
+		this.zoom = clamp(this.zoom * factor, .83, 7 * this.battle.terrain.map.boundary / 600);
 		const after = this.project(before);
 		this.pan(after.x - anchor.x, after.y - anchor.y);
 	}
@@ -171,7 +176,7 @@ export class Command {
 		else if (this.sector >= 0) this.issue({ type: 'capture', sector: this.sector });
 		else {
 			const point = this.unproject(this.cursor);
-			if (Math.max(Math.abs(point.x), Math.abs(point.z)) > 600) this.say('Outside combat area');
+			if (Math.max(Math.abs(point.x), Math.abs(point.z)) > this.battle.terrain.map.boundary) this.say('Outside combat area');
 			else this.issue({ type: 'move', point });
 		}
 		this.sound();

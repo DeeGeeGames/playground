@@ -1,5 +1,7 @@
+import { battlefields, redMesa } from './battlefields';
 import { createControls } from './controls';
 import { briefing, chapters } from './guide';
+import { drawSurvey } from './survey';
 import type { Battle, Setup, Team } from './types';
 
 export type Device = 'pad' | 'keys' | 'touch';
@@ -43,6 +45,7 @@ export const createMenu = function(
 	let index = 0;
 	let rows: Item[] = [];
 	let difficulty: Setup['difficulty'] = 'Regular';
+	let map = redMesa;
 	let formation: Setup['formation'] = 'Balanced';
 	let report = '';
 	let winner: Team | null = null;
@@ -76,7 +79,7 @@ export const createMenu = function(
 	};
 	const launch = function() {
 		open('loading');
-		start({ difficulty, formation, seed: Math.floor(Math.random() * 1000000) });
+		start({ map, difficulty, formation, seed: Math.floor(Math.random() * 1000000) });
 	};
 	const render = function() {
 		if (page === 'controls') {
@@ -107,8 +110,11 @@ export const createMenu = function(
 				button('Experiments', function() { location.href = '../../'; }, '↗');
 				break;
 			case 'brief':
-				heading('Instant action   /   Sector control', 'Kestrel Pass', briefing(device));
+				heading('Instant action   /   Sector control', map.name,
+					'<canvas class="survey" width="384" height="384"></canvas>' +
+					'<span class="terrain">' + (map.boundary / 500).toFixed(1) + ' km across   /   ' + map.description + '</span>' + briefing(device));
 				button('Deploy', launch, '30 vs 30');
+				choice('Map', map.name, function(d) { map = rotate(battlefields, map, d); });
 				choice('Task force', formation, function(d) { formation = rotate(formations, formation, d); });
 				choice('Enemy', difficulty, function(d) { difficulty = rotate(difficulties, difficulty, d); });
 				button('Back', back);
@@ -117,7 +123,7 @@ export const createMenu = function(
 					: 'A second Hound replaces each Bastion. Reach the flanks early at the cost of armor.';
 				break;
 			case 'pause':
-				heading('Kestrel Pass', 'Battle paused');
+				heading(map.name, 'Battle paused');
 				button('Resume', resume);
 				button('Field manual', function() { more('guide'); });
 				button('Settings', function() { more('settings'); });
@@ -162,7 +168,7 @@ export const createMenu = function(
 				button('Main menu', back);
 				break;
 			case 'loading':
-				heading('Kestrel Pass', 'Deploying…', 'Establishing tactical link');
+				heading(map.name, 'Deploying…', 'Establishing tactical link');
 				break;
 			case 'failure':
 				heading('Deployment failed', 'Link offline', 'The battlefield could not load. Check that WebGL 2 and hardware acceleration are available, then reload.');
@@ -171,13 +177,16 @@ export const createMenu = function(
 				break;
 		}
 		const home = page === 'title';
+		const brief = page === 'brief';
 		const overlay = page === 'pause' || page === 'abandon' || (page === 'settings' || page === 'guide') && returnTo === 'pause';
 		element.className = overlay ? 'overlay' : home ? '' : 'sub';
 		const prompts = touch || !rows.length ? '' : '<kbd>' + (pad ? 'D-pad' : '↑ ↓') + '</kbd> Navigate <kbd>' +
 			(pad ? 'A' : 'Enter') + '</kbd> Select' + (home ? '' : '<kbd>' + (pad ? 'B' : 'Esc') + '</kbd> Back');
 		element.innerHTML = '<header><i class="insignia"></i> 7th Armored Division</header><article class="' +
-			(home ? 'title' : '') + '">' + text + '<nav></nav>' + (note ? '<p class="note">' + note + '</p>' : '') +
+			(home ? 'title' : brief ? 'brief' : '') + '">' + text + '<nav></nav>' + (note ? '<p class="note">' + note + '</p>' : '') +
 			'</article><footer>' + prompts + '</footer>';
+		const survey = element.querySelector('canvas.survey');
+		if (survey instanceof HTMLCanvasElement) drawSurvey(survey, map);
 		const nav = element.querySelector('nav');
 		rows.forEach(function([label, run, value, change], i) {
 			const item = document.createElement('button');
@@ -185,7 +194,10 @@ export const createMenu = function(
 			item.onpointermove = function(e) { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) focus(i, false); };
 			item.onclick = function(e) {
 				focus(i, false);
-				if (change && e.clientX < item.getBoundingClientRect().left + item.offsetWidth * .52) change(-1);
+				const bounds = item.lastElementChild?.getBoundingClientRect();
+				const split = bounds && e.clientX >= bounds.left ? bounds.left + bounds.width / 2
+					: item.getBoundingClientRect().left + item.offsetWidth * .52;
+				if (change && e.clientX < split) change(-1);
 				else run();
 				tick();
 			};
@@ -217,7 +229,7 @@ export const createMenu = function(
 		},
 		result(b: Battle, kills: number, orders: number) {
 			winner = b.winner;
-			report = '<div class="tag">Kestrel Pass   /   After action</div><h2>' + (b.winner === 0 ? 'Victory' : 'Defeat') +
+			report = '<div class="tag">' + b.terrain.map.name + '   /   After action</div><h2>' + (b.winner === 0 ? 'Victory' : 'Defeat') +
 				'</h2><p>Sector points   <strong>' + b.scores.map(Math.floor).join(' — ') + '</strong><br>Friendly losses   ' + b.losses[0] +
 				'   /   Enemy losses   ' + b.losses[1] + '<br>Orders issued   ' + orders + '   /   Personal kills   ' + kills + '</p>';
 			open('result');

@@ -79,7 +79,7 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 		if (distance >= radius) continue;
 		const height = center(nearby).y - p.y;
 		const fraction = 1 - Math.hypot(distance, height) / radius;
-		if (fraction > 0 && obstruction(p, nearby.x - p.x, height, nearby.z - p.z) === Infinity) {
+		if (fraction > 0 && obstruction(field.battle.terrain, p, nearby.x - p.x, height, nearby.z - p.z) === Infinity) {
 			hurt(field, u, weapon, nearby, damage * .7 * fraction);
 		}
 	}
@@ -88,7 +88,7 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 // All projectiles use a swept segment, including beam weapons for their
 // entire reach. Impact location and damage come from the same nearest hit.
 const trace = function (field: Field, u: Unit, weapon: Weapon, from: Position, dx: number, dy: number, dz: number) {
-	let time = obstruction(from, dx, dy, dz);
+	let time = obstruction(field.battle.terrain, from, dx, dy, dz);
 	let hit: Unit | undefined;
 	for (const target of field.battle.units) {
 		if (target.team === u.team || target.hp <= 0) continue;
@@ -138,7 +138,7 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	const effect = { ...from, type: 'fire', slot, kind, unit: u.id, team: u.team } as const;
 	u.recoil[slot] = 1;
 	// Don't allow projecting the muzzle through a building or hillside.
-	const wall = obstruction(eye, from.x - eye.x, from.y - eye.y, from.z - eye.z);
+	const wall = obstruction(field.battle.terrain, eye, from.x - eye.x, from.y - eye.y, from.z - eye.z);
 	if (wall <= 1) {
 		const p = { x: eye.x + (from.x - eye.x) * wall, y: eye.y + (from.y - eye.y) * wall, z: eye.z + (from.z - eye.z) * wall };
 		field.battle.effects.push({ ...effect, ...p, end: p });

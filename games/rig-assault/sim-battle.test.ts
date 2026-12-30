@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test';
+import { frostline, redMesa } from './battlefields';
 import { specs } from './armory';
 import { createBattle, sightOrigin } from './sim';
-import { center, range } from './sim-space';
-import { ground } from './terrain';
+import { center, obstruction, range } from './sim-space';
+import { createTerrain, kestrel } from './terrain';
 import type { Battle, Kind, Team, Unit } from './types';
 
 type World = Awaited<ReturnType<typeof createBattle>>;
 
-const exercise = async function (run: (world: World) => void) {
-	const world = await createBattle({ seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+const exercise = async function (run: (world: World) => void, map = kestrel) {
+	const world = await createBattle({ map, seed: 42, difficulty: 'Regular', formation: 'Balanced' });
 	try {
 		run(world);
 	} finally {
@@ -22,7 +23,7 @@ const getUnit = function (battle: Battle, kind: Kind, team: Team = 0) {
 };
 const place = function (unit: Unit, x: number, z: number) {
 	unit.x = x;
-	unit.y = ground(x, z);
+	unit.y = unit.terrain.ground(x, z);
 	unit.z = z;
 };
 const advance = function (world: World, frames: number) {
@@ -211,4 +212,37 @@ test('a gunship above the elevation stop cannot distract a turret, and a mobile 
 		expect(range(tank, heli)).toBeGreaterThan(90);
 		expect(heli.hp).toBeLessThan(specs.heli.hp);
 	});
+});
+
+test('the high spine blocks fire between the ice fields while the same line clears the desert wash', function () {
+	const ridge = createTerrain(frostline);
+	const wash = createTerrain(redMesa);
+	const sight = { x: -450, y: 70, z: 0 };
+	const hit = obstruction(ridge, sight, 800, 0, 0);
+	expect(hit).toBeGreaterThan(0);
+	expect(hit).toBeLessThan(1);
+	expect(obstruction(wash, sight, 800, 0, 0)).toBe(Infinity);
+	expect(obstruction(ridge, { ...sight, y: 120 }, 800, 0, 0)).toBe(Infinity);
+});
+
+test('a gunship ordered across Red Mesa can reach the refinery past the tall buttes', async function () {
+	await exercise(function (world) {
+		const heli = getUnit(world.battle, 'heli');
+		const refinery = world.battle.sectors[0];
+		if (!refinery) throw new Error('Missing refinery');
+		world.issue([heli.id], { type: 'capture', sector: 0 });
+		for (let i = 0; i < 60 * 35 && range(heli, refinery) > 65; i++) world.step(1 / 60);
+		expect(range(heli, refinery)).toBeLessThanOrEqual(65);
+	}, redMesa);
+});
+
+test('a cross-map order beyond the old perimeter takes the rig around the blocking mesa', async function () {
+	await exercise(function (world) {
+		const rig = getUnit(world.battle, 'vanguard');
+		for (const unit of world.battle.units) unit.cool = [150, 150];
+		const goal = { x: -984, z: -984 };
+		world.issue([rig.id], { type: 'move', point: goal });
+		advance(world, 120 * 60);
+		expect(range(rig, goal)).toBeLessThan(10);
+	}, redMesa);
 });

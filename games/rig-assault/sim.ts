@@ -1,7 +1,8 @@
 import ECSpresso from 'ecspresso';
 import { specs } from './armory';
-import { ground } from './terrain';
-import { clamp, clearPoint, range } from './sim-space';
+import { redMesa } from './battlefields';
+import { createTerrain, kestrel } from './terrain';
+import { bearing, clamp, clearPoint, navigation, range } from './sim-space';
 import { controls, type Driver, type Field, type Lane, type Round } from './sim-state';
 import { command, orders } from './sim-orders';
 import { drive, settle } from './sim-motor';
@@ -10,7 +11,7 @@ import type { Battle, Kind, Order, Point, Sector, Setup, Team, Unit } from './ty
 
 export { sightOrigin, gunOrigin } from './sim-space';
 
-const sector = function (name: string, x: number, z: number): Sector {
+const sector = function (name: string, { x, z }: Point): Sector {
 	return { name, x, z, progress: 0, owner: null, contested: false };
 };
 
@@ -22,14 +23,15 @@ const roster = function (formation: Setup['formation']): readonly Kind[] {
 const deploy = function (
 	field: Field, kind: Kind, team: Team, lane: Lane, index: number, spawn: Point,
 ): Driver {
-	const yaw = team === 0 ? 0 : Math.PI;
+	const { terrain } = field.battle;
+	const yaw = terrain.map === kestrel ? (team === 0 ? 0 : Math.PI) : bearing(spawn, terrain.map.fronts[lane]);
 	const squad = kind === 'turret' ? 3 : lane;
 	const prefix = (['Alpha', 'Bravo', 'Charlie', 'Guard'] as const)[squad];
 	const name = prefix + ' ' + (kind === 'turret' ? lane + 1 : index + 1);
 	const unit: Unit = {
-		id: ++field.serial, team, name, squad,
+		terrain, id: ++field.serial, team, name, squad,
 		...(kind === 'soldier' ? { kind, equipped: 0, raised: 1, sights: 0 } : { kind }),
-		...spawn, y: ground(spawn.x, spawn.z) + (kind === 'heli' ? 47 : 0),
+		...spawn, y: terrain.ground(spawn.x, spawn.z) + (kind === 'heli' ? 47 : 0),
 		yaw, hull: yaw, pitch: 0, speed: 0, turnRate: 0, slewRate: 0, vx: 0, vz: 0,
 		hp: specs[kind].hp, heat: 0, overheated: false, cool: [0, 0], recoil: [0, 0], lockId: null,
 		lock: 0, lastHit: -100, order: { type: 'auto' }, kills: 0,
@@ -43,22 +45,30 @@ const deploy = function (
 
 const mobilize = function (setup: Setup) {
 	const rounds: Round[] = [];
+	const map = setup.map ?? redMesa;
+	const terrain = createTerrain(map);
 	const battle: Battle = {
+		terrain,
 		time: 0, units: [], scores: [0, 0], losses: [0, 0], winner: null, pilot: null, control: controls(),
 		shots: rounds, effects: [],
-		sectors: [sector('Refinery', -330, -65), sector('Relay', 0, 0), sector('Depot', 330, 65)],
+		sectors: [sector('Refinery', map.fronts[0]), sector('Relay', map.fronts[1]), sector('Depot', map.fronts[2])],
 	};
-	const field: Field = { battle, setup, crew: [], rounds, seed: setup.seed, serial: 0 };
-	// Mirrored deployment, with a clear sightline in front of the lead Rig.
-	const positions = [[0, 355], [-36, 407], [35, 432], [36, 337], [-41, 353],
-		[52, 387], [-18, 382], [12, 398], [5, 434], [-26, 223]] as const;
+	const field: Field = { battle, grid: navigation(terrain), setup, crew: [], rounds, seed: setup.seed, serial: 0 };
+	// Offsets from each squad leader. Keep the fixed guards in range of the front.
+	const positions = [[0, 0], [-36, 52], [35, 77], [36, -18], [-41, -2],
+		[52, 32], [-18, 27], [12, 43], [5, 79], [-26, -132]] as const;
 	for (const team of [0, 1] as const) {
 		const side = team === 0 ? 1 : -1;
 		for (const lane of [1, 0, 2] as const) {
+			const front = map.fronts[lane];
+			const base = team === 0 ? front.south : front.north;
 			for (const [index, kind] of roster(team ? 'Balanced' : setup.formation).entries()) {
 				const pos = positions[index];
 				if (!pos) continue;
-				const spawn = clearPoint({ x: (lane - 1) * 330 + pos[0] * side, z: pos[1] * side }, specs[kind].radius + 2);
+				const point = kind === 'turret' && map !== kestrel
+					? { x: (front.x + base.x) / 2 - side * 38, z: front.z + side * 290 }
+					: { x: base.x + pos[0] * side, z: base.z + pos[1] * side };
+				const spawn = clearPoint(terrain, point, specs[kind].radius + 2);
 				const driver = deploy(field, kind, team, lane, index, spawn);
 				field.crew.push(driver);
 				battle.units.push(driver.unit);
@@ -73,7 +83,7 @@ const reinforce = function (field: Field, dt: number) {
 	for (const [i, d] of field.crew.entries()) {
 		const u = d.unit;
 		if (u.hp > 0 || u.kind === 'turret') continue;
-		if (u.kind === 'heli') u.y = Math.max(ground(u.x, u.z), u.y - dt * 28);
+		if (u.kind === 'heli') u.y = Math.max(b.terrain.ground(u.x, u.z), u.y - dt * 28);
 		if (!d.replaceAt) d.replaceAt = Math.ceil((b.time + 20) / 18) * 18;
 		if (b.time < d.replaceAt) continue;
 		const replacement = deploy(field, u.kind, u.team, d.lane, d.index, d.spawn);
@@ -100,7 +110,7 @@ const controlSectors = function (battle: Battle, dt: number) {
 		if (captor && s.owner !== captor.team) {
 			s.owner = captor.team;
 			battle.effects.push({ type: 'capture', kind: 'rifle', unit: captor.id, team: captor.team,
-				x: s.x, y: ground(s.x, s.z), z: s.z });
+				x: s.x, y: battle.terrain.ground(s.x, s.z), z: s.z });
 		}
 		if (s.owner !== null) battle.scores[s.owner] = Math.min(500, battle.scores[s.owner] + dt);
 	}

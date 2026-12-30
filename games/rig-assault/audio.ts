@@ -149,7 +149,7 @@ const mixer = function (ctx: AudioContext, initial: number) {
 			}
 			const own = e.type === 'fire' && e.unit === pilot?.id;
 			const loudness = own ? .91 : Math.min(1, weight * (pilot ? .89 : .48));
-			const pan = own ? 0 : pilot ? side(e, pilot) * .79 : clamp(e.x / 542);
+			const pan = own ? 0 : pilot ? side(e, pilot) * .79 : clamp(e.x / (b.terrain.map.boundary * .9));
 			const rate = key === 'impact' && e.kind === 'rifle' ? 1.35 : key === 'impact' && e.kind === 'cannon' ? .63 : 1;
 			play(key, loudness, pan, rate, own ? 0 : far);
 		}
