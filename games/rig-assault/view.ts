@@ -59,23 +59,31 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		camera.fov = (c.optics ? 25 : chase ? 57 : 66) + Math.max(0, 1 - camera.aspect) * 21;
 		camera.rotation.set(pitch - (chase ? .145 : 0), -u.yaw, effort * Math.sin(stride) * .008 - u.turnRate * .014, 'YXZ');
 		camera.updateProjectionMatrix();
-		camera.updateMatrixWorld();
 		const hide = !chase || eye.distanceTo(sight) < magnitude * .44;
 		return hide ? u.id : null;
 	};
-	let previousCamera = '';
+	let previousCamera: (number | boolean)[] = [];
 	let previousBattle: Command['battle'] | undefined;
+	let preparedDetail: number | undefined;
+	canvas.addEventListener('webglcontextrestored', function() {
+		previousBattle = undefined;
+		preparedDetail = undefined;
+	});
 	const draw = function(c: Command) {
-		const b = c.battle, pilot = c.pilot;
-		// Only the overlay changes while issuing orders on a stationary paused map.
-		const state = c.paused ? [b.time, b.pilot, c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail].join('/') : '';
-		if (c.paused && previousBattle === b && previousCamera === state && !b.effects.length) return;
-		previousCamera = state;
-		previousBattle = b;
+		const b = c.battle;
+		// Slow motion and high refresh rates can present the same fixed step more than once.
+		const sameStep = previousBattle === b && lastTime === b.time && lastId === b.pilot && !b.effects.length;
+		const state = [c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail];
+		if (sameStep && state.every((value, i) => value === previousCamera[i])) return;
+		const pilot = c.pilot;
 		const ratio = Math.min(devicePixelRatio, options.detail ? 1.55 : 1, (options.detail ? 1800 : 1080) / Math.max(c.width, c.height));
 		const w = Math.round(c.width * ratio), h = Math.round(c.height * ratio);
 		if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
-		renderer.shadowMap.enabled = Boolean(options.detail);
+		// Only the static installations cast shadows under the map's fixed sun.
+		// The pilot shares the shadow texture, so refresh it when returning to command.
+		renderer.shadowMap.autoUpdate = !!pilot || lastId !== null || previousBattle !== b || !renderer.shadowMap.enabled;
+		// The light's shadow count tells Three to refresh existing material programs on a quality switch.
+		terrain.sun.castShadow = renderer.shadowMap.enabled = Boolean(options.detail);
 		let hidden: number | null = null;
 		if (pilot) hidden = pilotView(c, pilot);
 		else {
@@ -88,14 +96,26 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			map.updateProjectionMatrix();
 		}
 		const eye = pilot ? camera : map;
-		cockpit(pilot && !c.chase && !c.optics ? pilot : undefined, b.time);
-		terrain.update(eye.position, b.time);
-		const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(camera.fov * Math.PI / 360) : 1;
-		models.update(b.units, eye.position, b.time, hidden, magnification * (options.detail ? 1.67 : 1));
-		effects(b, hidden);
+		// Panning or zooming the overhead camera never changes the distant unit models.
+		if (pilot || !sameStep) {
+			cockpit(pilot && !c.chase && !c.optics ? pilot : undefined, b.time);
+			terrain.update(eye.position, b.time);
+			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(camera.fov * Math.PI / 360) : 1;
+			models.update(b.units, eye.position, b.time, hidden, magnification * (options.detail ? 1.67 : 1));
+			effects(b, hidden);
+		}
 		renderer.render(scene, eye);
+		previousCamera = state;
+		previousBattle = b;
 		lastId = b.pilot;
 		lastTime = b.time;
+		// Compile the hidden ground-level materials after presenting the planning map.
+		if (!pilot && preparedDetail !== options.detail) {
+			preparedDetail = options.detail;
+			requestAnimationFrame(function() {
+				void renderer.compileAsync(scene, camera).catch(error => console.warn('Shader warmup failed', error));
+			});
+		}
 	};
 	return { draw, project };
 };

@@ -149,10 +149,17 @@ const cockpit = function (kind: Kind, material: Material, lights: ReturnType<typ
 export const createCockpit = function (camera: PerspectiveCamera, material: Material) {
 	const frame = new Group();
 	camera.add(frame);
+	const mount = function (root: Group) {
+		// Write cockpit depth before shading the valley behind it. Muzzle glows stay transparent.
+		root.traverse(function (part) {
+			if (part instanceof Mesh && part.material === material) part.renderOrder = -1;
+		});
+		frame.add(root);
+	};
 	const variants = new Map<Kind, ReturnType<typeof cockpit>>();
 	const lights = muzzleLights();
 	const { root: rifle, light } = carbine(material, lights);
-	frame.add(rifle);
+	mount(rifle);
 	let station: ReturnType<typeof cockpit> | undefined;
 	let lastId = -1, lastTime = 0, stride = 0;
 	return function (u: Unit | undefined, time: number) {
@@ -185,7 +192,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		if (!station) {
 			station = cockpit(u.kind, material, lights);
 			variants.set(u.kind, station);
-			frame.add(station.root);
+			mount(station.root);
 		}
 		station.root.visible = true;
 		const gait = rigGait(u);

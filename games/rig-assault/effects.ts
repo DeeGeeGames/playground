@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { uploadInstances } from './instances';
 import type { Battle, Effect, Position } from './types';
 import { clamp } from './sim-space';
 import { ground } from './terrain';
@@ -20,8 +21,12 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false,
 	}), 1200);
 	bolts.frustumCulled = false;
+	bolts.instanceMatrix.setUsage(T.DynamicDrawUsage);
+	// Use the colored shader from the start, before the first round is fired.
+	bolts.setColorAt(0, color);
+	bolts.instanceColor?.setUsage(T.DynamicDrawUsage);
 	const beam = function(p: Position, dx: number, dy: number, dz: number, r: number, tint: number, power: number) {
-		if (bolts.count >= 1200) return;
+		if (bolts.count >= bolts.instanceMatrix.count) return;
 		toward.set(dx, dy, dz);
 		body.position.set(p.x + dx * .5, p.y + dy * .5, p.z + dz * .5);
 		body.scale.set(r, toward.length(), r);
@@ -34,8 +39,8 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	const quad = new T.PlaneGeometry(2, 2);
 	points.setAttribute('position', quad.getAttribute('position'));
 	points.setIndex(quad.index);
-	const centers = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-	const colors = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+	const centers = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(T.DynamicDrawUsage);
+	const colors = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(T.DynamicDrawUsage);
 	points.setAttribute('place', centers);
 	points.setAttribute('tint', colors);
 	const smoke = new T.Mesh(points, new T.ShaderMaterial({
@@ -138,8 +143,10 @@ export const battlefieldEffects = function(scene: T.Scene) {
 			n++;
 		}
 		points.instanceCount = clouds.length = n;
-		centers.needsUpdate = colors.needsUpdate = bolts.instanceMatrix.needsUpdate = true;
-		if (bolts.instanceColor) bolts.instanceColor.needsUpdate = true;
+		uploadInstances(centers, n);
+		uploadInstances(colors, n);
+		uploadInstances(bolts.instanceMatrix, bolts.count);
+		uploadInstances(bolts.instanceColor, bolts.count);
 	};
 	return update;
 };

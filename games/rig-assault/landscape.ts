@@ -67,7 +67,6 @@ export const buildLandscape = function (scene: T.Scene) {
 	scene.add(grass.mesh);
 
 	const sun = new T.DirectionalLight(0xffe2b1, 3.45);
-	sun.castShadow = true;
 	const shadow = sun.shadow;
 	shadow.mapSize.set(1536, 1536);
 	shadow.normalBias = .16;
@@ -97,5 +96,5 @@ export const buildLandscape = function (scene: T.Scene) {
 		sun.position.copy(sun.target.position).addScaledVector(sunlight, 850);
 	};
 	update(new T.Vector3(), 0);
-	return { update, noise };
+	return { update, noise, sun };
 };
