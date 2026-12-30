@@ -1,8 +1,9 @@
 import {
-	CanvasTexture, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry,
+	CanvasTexture, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry,
 	type BufferGeometry, type Material, type Scene, type Vector3,
 } from 'three';
 import { specs } from './armory';
+import { uploadInstances } from './instances';
 import { dark, Foundry, iron, livery, sides, type Paint, type Piece } from './model-foundry';
 import { makeRig, rigFrame } from './model-rigs';
 import { makeDistantSoldier, makeSoldier } from './model-soldier';
@@ -87,6 +88,7 @@ const makeContacts = function () {
 	material.addEventListener('dispose', function () { map.dispose(); });
 	const mesh = new InstancedMesh(new PlaneGeometry().rotateX(-Math.PI / 2), material, 128);
 	mesh.frustumCulled = false;
+	mesh.instanceMatrix.setUsage(DynamicDrawUsage);
 	const stamp = new Object3D();
 	const place = function (u: Unit) {
 		if (mesh.count >= mesh.instanceMatrix.count) return;
@@ -177,7 +179,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			}
 			if (frame.visible) contacts.place(u);
 		}
-		contacts.mesh.instanceMatrix.needsUpdate = true;
+		uploadInstances(contacts.mesh.instanceMatrix, contacts.mesh.count);
 		for (const [id, actor] of pool) {
 			if (actor.seen === generation) continue;
 			actor.frame.removeFromParent();

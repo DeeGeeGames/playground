@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { uploadInstances } from './instances';
 import { ground, obstacles } from './terrain';
 import { halfSize } from './land-air';
 
@@ -257,8 +258,8 @@ export const verge = function (random: () => number, clock: { value: number }) {
 			}
 		}
 		mesh.count = index;
-		mesh.instanceMatrix.needsUpdate = true;
-		if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+		uploadInstances(mesh.instanceMatrix, index);
+		uploadInstances(mesh.instanceColor, index);
 	};
 	return { mesh, update };
 };
