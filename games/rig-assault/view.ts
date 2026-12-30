@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { buildLandscape } from './landscape';
 import { createCockpit } from './cockpit';
+import { finish } from './model-foundry';
 import { createModels } from './models';
 import { battlefieldEffects } from './effects';
 import { rigGait } from './model-rigs';
@@ -17,9 +18,10 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const map = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3300);
 	const camera = new T.PerspectiveCamera(68, 1, .13, 3400);
 	scene.add(camera);
-	const cockpit = createCockpit(camera);
 	const terrain = buildLandscape(scene);
-	const models = createModels(scene);
+	const { paint, charred, interior } = finish(terrain.noise);
+	const cockpit = createCockpit(camera, interior);
+	const models = createModels(scene, paint, charred);
 	const effects = battlefieldEffects(scene);
 	const vector = new T.Vector3();
 	const up = new T.Vector3(0, 1, 0);

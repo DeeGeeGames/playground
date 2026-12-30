@@ -1,7 +1,8 @@
 import {
-	BufferGeometry, CanvasTexture, Color, Euler, Float32BufferAttribute, MeshPhongMaterial,
-	SRGBColorSpace, Vector3, type Mesh,
+	BufferGeometry, CanvasTexture, Color, Euler, Float32BufferAttribute,
+	SRGBColorSpace, Vector3, type Mesh, type Texture,
 } from 'three';
+import { weatheredPaint } from './model-wear';
 
 export const iron = 0x454c50, dark = 0x252b2f, rubber = 0x141b20, steel = 0x8b9290;
 export const ivory = 0xe1deca, orange = 0xff8f29, glass = 0x5dbacf;
@@ -15,13 +16,13 @@ export type Paint = ReturnType<typeof livery>;
 
 const surfaces = [
 	'metal', 'armor', 'grate', 'glass', 'signal', 'stripe', 'tread', 'fan',
-	'roundel', 'hazard', 'bore', 'plate', '72', '13', '04', '39',
+	'roundel', 'hazard', 'indicator', 'hub', '72', '13', '04', '39',
 ] as const;
-type Surface = typeof surfaces[number];
+type Surface = typeof surfaces[number] | 'plate';
 
 // Texture coordinates follow each individual plate, including moving armor and joints.
 // Draw the wear, inspection covers, and unit stencils once for the whole motor pool.
-export const finish = function () {
+export const finish = function (noise: Texture) {
 	const sheet = document.createElement('canvas');
 	sheet.width = sheet.height = 1024;
 	const ctx = sheet.getContext('2d');
@@ -53,12 +54,7 @@ export const finish = function () {
 		highlight.addColorStop(1, '#b8b5ae');
 		ctx.fillStyle = highlight;
 		ctx.fillRect(0, 0, 256, 256);
-		if (face === 'armor' || face === 'plate' || face === 'stripe') {
-			if (face !== 'plate') {
-				for (let n = 0; n < 16; n++) {
-					fill('#16181319', rand() * 290 - 60, rand() * 290 - 60, rand() * 98 + 10, rand() * 80 + 12);
-				}
-			}
+		if (face === 'armor' || face === 'stripe') {
 			if (face === 'stripe') {
 				fill('#323232', 0, 82, 256, 4);
 				fill('#525252', 0, 105, 256, 63);
@@ -67,6 +63,11 @@ export const finish = function () {
 			ctx.lineWidth = 3;
 			ctx.strokeRect(14, 14, 228, 228);
 			for (const x of [27, 229]) for (const y of [27, 229]) {
+				const runoff = ctx.createLinearGradient(x, y, x + 1, y + 72);
+				runoff.addColorStop(0, '#2e1b10af');
+				runoff.addColorStop(1, '#58351300');
+				ctx.fillStyle = runoff;
+				ctx.fillRect(x - 4, y, 8, 72);
 				disc('#333432', x, y, 7);
 				disc('#c3c4bf', x, y + 1, 4);
 				fill('#5c5c5a', x - 3, y, 6, 2);
@@ -92,28 +93,49 @@ export const finish = function () {
 			fill('#ffffff5c', 3, 0, 46, 256);
 			fill('#ffffff36', 55, 0, 7, 256);
 			ctx.restore();
-		} else if (face === 'fan' || face === 'bore') {
+		} else if (face === 'hub') {
+			// Recessed bearing cap with a ring of fasteners around the axle.
+			disc('#484542', 128, 128, 109);
+			disc('#cbc9bf', 128, 131, 98);
+			disc('#8e8983', 128, 128, 94);
+			disc('#403d39', 128, 128, 52);
+			disc('#bcbab3', 128, 125, 43);
+			for (let j = 0; j < 8; j++) {
+				const x = 128 + 74 * Math.cos(j * Math.PI / 4), y = 128 + 74 * Math.sin(j * Math.PI / 4);
+				disc('#302d29', x, y, 13);
+				disc('#e8e5dd', x, y - 2, 8);
+			}
+		} else if (face === 'fan') {
 			for (const r of [124, 112, 103, 87]) disc(r === 124 || r === 103 ? '#333538' : '#979998', 128, 128, r);
 			disc('#0c0d11', 128, 128, 93);
-			if (face === 'fan') {
-				ctx.save();
-				ctx.translate(128, 128);
-				for (let j = 0; j < 10; j++) {
-					ctx.rotate(Math.PI / 5);
-					fill('#676967', 7, 0, 79, 15);
-					fill('#979995', 7, 0, 79, 3);
-				}
-				disc('#454445', 0, 0, 34);
-				disc('#bbbbbb', 0, 0, 20);
-				ctx.restore();
+			ctx.save();
+			ctx.translate(128, 128);
+			for (let j = 0; j < 10; j++) {
+				ctx.rotate(Math.PI / 5);
+				fill('#676967', 7, 0, 79, 15);
+				fill('#979995', 7, 0, 79, 3);
 			}
+			disc('#454445', 0, 0, 34);
+			disc('#bbbbbb', 0, 0, 20);
+			ctx.restore();
 		} else if (face === 'roundel' || face === 'hazard') {
 			ctx.save();
 			ctx.transform(1, 0, -.42, 1, 56, 0);
 			const step = face === 'hazard' ? 64 : 86;
 			for (let j = -step; j < 352; j += step) fill('#1e252b', j, 0, step * .55, 256);
 			ctx.restore();
-		} else if (face !== 'metal' && face !== 'signal') {
+		} else if (face === 'signal') {
+			// Inset lenses with a bright core and a recessed rim.
+			fill('#303437', 0, 0, 256, 256);
+			const lens = ctx.createLinearGradient(0, 17, 0, 239);
+			lens.addColorStop(0, '#969a99');
+			lens.addColorStop(.35, '#ffffff');
+			lens.addColorStop(.72, '#e4e7e6');
+			lens.addColorStop(1, '#6c7478');
+			ctx.fillStyle = lens;
+			ctx.fillRect(15, 17, 226, 222);
+			for (let j = 28; j < 238; j += 24) fill('#1416184a', j, 18, 3, 220);
+		} else if (face !== 'metal' && face !== 'indicator') {
 			fill('#20262a', 0, 0, 256, 256);
 			ctx.fillStyle = '#fff';
 			ctx.font = '900 194px sans-serif';
@@ -122,7 +144,7 @@ export const finish = function () {
 			fill('#20262a', 0, 125, 256, 6);
 			fill('#fff', 32, 211, 192, 6);
 		}
-		if (face !== 'signal') {
+		if (face !== 'signal' && face !== 'indicator') {
 			// Oil trails pool along seams. Use the same atlas at every distance so
 			// the fine damage resolves to a quiet, mottled finish in the map view.
 			for (let j = 0; j < 84; j++) {
@@ -144,9 +166,14 @@ export const finish = function () {
 	const map = new CanvasTexture(sheet);
 	map.colorSpace = SRGBColorSpace;
 	map.anisotropy = 4;
-	const material = new MeshPhongMaterial({ vertexColors: true, map, shininess: 38, specular: 0x454e56 });
-	material.addEventListener('dispose', function () { map.dispose(); });
-	return material;
+	const paint = weatheredPaint(map, noise, 1);
+	const charred = weatheredPaint(map, noise, 1);
+	charred.color.setHex(0x675d56);
+	charred.specular.setHex(0x151312);
+	const interior = weatheredPaint(map, noise, 12);
+	interior.emissive.setHex(0x050709);
+	paint.addEventListener('dispose', function () { map.dispose(); });
+	return { paint, charred, interior };
 };
 
 type Point = [x: number, y: number, z: number];
@@ -160,12 +187,27 @@ export class Foundry {
 	private readonly colors: number[] = [];
 	private readonly uv: number[] = [];
 	private readonly indices: number[] = [];
+	private readonly finish: number[] = [];
 	private readonly tint = new Color();
+	private dust = { bottom: 0, top: 0 };
+	wearOffset = 0;
+
+	constructor(private readonly minSegments = 6) {}
+
+	// The dust line follows the moving part, even when a foot lifts off the ground.
+	dustLine(bottom: number, top: number) {
+		this.dust = { bottom, top };
+	}
 
 	private face(points: Vector3[], color: number, face: Surface, shade = 1, cap = false) {
 		const first = this.positions.length / 3;
-		const index = surfaces.indexOf(face);
-		this.tint.setHex(color).multiplyScalar(face === 'signal' ? 3.2 : shade);
+		const index = surfaces.indexOf(face === 'plate' ? 'armor' : face);
+		const lit = face === 'signal' || face === 'indicator';
+		const wear = lit || face === 'glass' || color === glass ? 0 : color === rubber ? .45 : face === 'metal' ? .8 : 1;
+		const gloss = face === 'glass' ? 1 : color === rubber || face === 'tread' ? .04
+			: color === steel ? .64 : face === 'metal' ? .34 : .18;
+		const { bottom, top } = this.dust;
+		this.tint.setHex(color).multiplyScalar(lit ? 3.2 : shade);
 		let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
 		let minY = Infinity, maxY = -Infinity;
 		if (cap) for (const v of points) {
@@ -183,6 +225,8 @@ export class Foundry {
 			this.uv.push((index % 4 + .025 + u * .95) / 4, 1 - (Math.floor(index / 4) + .025 + v * .95) / 4);
 			this.positions.push(point.x, point.y, point.z);
 			this.colors.push(this.tint.r, this.tint.g, this.tint.b);
+			const dust = top > bottom ? Math.min(1, Math.max(0, (top - point.y) / (top - bottom))) : 0;
+			this.finish.push(wear, gloss, dust, this.wearOffset);
 			if (i >= 2) this.indices.push(first, first + i - 1, first + i);
 		}
 	}
@@ -196,7 +240,7 @@ export class Foundry {
 				const a = prev[i], b = prev[j], c = ring[j];
 				if (a && b && c) {
 					const bevel = chamfer && i % 2 === 1;
-					this.face([a, v, c, b], color, bevel ? 'metal' : face, bevel ? 1.34 : 1);
+					this.face([a, v, c, b], color, bevel ? 'metal' : face, bevel ? 1.12 : 1);
 				}
 			}
 			prev = ring;
@@ -233,7 +277,7 @@ export class Foundry {
 	}
 
 	tube(color: number, [x, y, z]: Point, r: number, length: number, axis: keyof typeof axes = 'y', tip = r) {
-		const count = r < .16 ? 6 : 10;
+		const count = Math.max(this.minSegments, r < .16 ? 6 : 10);
 		this.sweep(sides.map(function (s) {
 			return Array.from({ length: count }, function (_, i) {
 				const angle = (i + .5) * Math.PI * 2 / count;
@@ -241,7 +285,7 @@ export class Foundry {
 				const p = new Vector3(radius * Math.cos(angle), s * length / 2, radius * Math.sin(angle)).applyEuler(axes[axis]);
 				return p.set(x + p.x, y + p.y, z + p.z);
 			});
-		}), color, 'metal');
+		}), color, 'metal', false, axis === 'x' && color === steel && r >= .16 ? 'hub' : 'metal');
 	}
 
 	geometry() {
@@ -250,6 +294,7 @@ export class Foundry {
 		geo.setAttribute('position', new Float32BufferAttribute(this.positions, 3));
 		geo.setAttribute('color', new Float32BufferAttribute(this.colors, 3));
 		geo.setAttribute('uv', new Float32BufferAttribute(this.uv, 2));
+		geo.setAttribute('finish', new Float32BufferAttribute(this.finish, 4));
 		geo.computeVertexNormals();
 		geo.computeBoundingSphere();
 		return geo;

@@ -97,5 +97,5 @@ export const buildLandscape = function (scene: T.Scene) {
 		sun.position.copy(sun.target.position).addScaledVector(sunlight, 850);
 	};
 	update(new T.Vector3(), 0);
-	return { update };
+	return { update, noise };
 };

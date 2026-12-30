@@ -6,6 +6,7 @@ import type { Unit } from './types';
 export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 	const root = new Group(), chassis = new Group(), turret = new Group();
 	const hull = part('body', function (b) {
+		b.dustLine(0, 1.95);
 		if (fixed) {
 			b.tube(iron, [0, .42, 0], 3.21, 1.08, 'y', 2.72);
 			b.tube(p.trim, [0, 1.56, 0], 2.53, 1.53, 'y', 1.75);
@@ -74,7 +75,7 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 			for (const s of sides) for (const t of sides) {
 				b.tube(steel, [-1.5 + s * .36, t * .39, -1.79], .32, .22, 'z');
 				b.tube(rubber, [-1.5 + s * .36, t * .39, -1.907], .26, .051, 'z');
-				b.tube(orange, [-1.5 + s * .36, t * .39, -1.94], .083, .04, 'z');
+				b.tube(orange, [-1.5 + s * .36, t * .39, -1.951], .05, .089, 'z', .106);
 			}
 			return;
 		}
@@ -91,6 +92,7 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 	root.add(chassis, turret);
 	const tracks = fixed ? [] : sides.map(function (s) {
 		const track = part('track', function (b) {
+			b.dustLine(0, 1.2);
 			for (let i = -10; i <= 10; i++) b.box(iron, [0, .06, i * .351], [1.21, .125, .23]);
 		});
 		chassis.add(track);
@@ -212,11 +214,14 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 	});
 	root.add(body);
 	const legs = sides.map(function (s) {
-		const thigh = part('thigh', function (b) {
+		const thigh = part('thigh' + s, function (b) {
+			b.wearOffset = s * .119;
 			b.hull(iron, [0, 0, 0], [[-.49, .169, .186], [-.06, .219, .26], [.031, .162, .21]]);
 			b.box(p.trim, [0, -.46, -.069], [.17, .165, .133], 'plate');
 		});
-		const shin = part('shin', function (b) {
+		const shin = part('shin' + s, function (b) {
+			b.wearOffset = s * .119;
+			b.dustLine(-.56, -.01);
 			b.hull(p.trim, [0, 0, 0], [[-.482, .124, .14], [-.15, .175, .205], [.02, .16, .17]]);
 			b.box(rubber, [0, -.448, -.058], [.165, .156, .312]);
 		});

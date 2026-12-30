@@ -107,7 +107,7 @@ const ordnance = function (b: Foundry, kind: Rig, slot: 0 | 1, length: number, p
 			const x = (j - (cols - 1) / 2) * .61, y = (i - (rows - 1) / 2) * .61;
 			b.tube(steel, [x, y, -length + .08], .28, .29, 'z');
 			b.tube(rubber, [x, y, -length - .071], .235, .048, 'z');
-			b.tube(orange, [x, y, -length - .102], .111, .031, 'z');
+			b.tube(orange, [x, y, -length - .109], .055, .097, 'z', .13);
 		}
 		b.box(p.band, [0, h / 2, -.02], [w * .62, .03, 1.16], 'roundel');
 		for (const s of sides) b.box(p.paint, [w / 2 * s, 0, mid], [.1, h * .81, 2.31], 'stripe');
@@ -138,6 +138,7 @@ const ordnance = function (b: Foundry, kind: Rig, slot: 0 | 1, length: number, p
 
 const walkingGear = function (s: number, part: Piece, p: Paint) {
 	const thigh = part('thigh' + s, function (b) {
+		b.wearOffset = s * 1.5;
 		b.tube(iron, [0, 0, 0], .6, 1.43, 'x');
 		b.hull(dark, [0, 0, 0], [[-3, 1.07, 1.12], [-.34, 1.37, 1.4]]);
 		b.hull(p.trim, [s * .14, 0, -.11], [[-2.4, 1.24, 1.37], [-1.8, 1.5, 1.64], [-.36, 1.59, 1.63]]);
@@ -149,6 +150,8 @@ const walkingGear = function (s: number, part: Piece, p: Paint) {
 		b.box(orange, [s * .27, -1.61, -1.035], [.56, .17, .044], 'hazard');
 	});
 	const calf = part('calf' + s, function (b) {
+		b.wearOffset = s * 1.5;
+		b.dustLine(-4.1, -.35);
 		b.tube(dark, [0, 0, 0], .66, 1.79, 'x');
 		b.tube(steel, [s * .87, 0, 0], .48, .29, 'x');
 		b.tube(iron, [s * 1.03, 0, 0], .29, .09, 'x');
@@ -167,6 +170,8 @@ const walkingGear = function (s: number, part: Piece, p: Paint) {
 		b.box(dark, [0, -2.57, .46], [1.34, .42, .86], 'armor');
 	});
 	const boot = part('boot' + s, function (b) {
+		b.wearOffset = s * 1.5;
+		b.dustLine(0, 2.4);
 		b.hull(rubber, [0, 0, -.22], [[0, 1.98, 2.99], [.3, 2.05, 3.02]], 'tread');
 		b.hull(iron, [0, 0, -.22], [[.29, 2.07, 3.07], [.69, 1.68, 2.78], [.97, 1.54, 1.87, .29]]);
 		b.tube(steel, [0, .82, 0], .32, 1.82, 'x');

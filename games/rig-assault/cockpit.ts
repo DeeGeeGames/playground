@@ -1,7 +1,7 @@
 import { Group, Mesh, type Material, type PerspectiveCamera } from 'three';
 import { isRig, specs } from './armory';
 import { carbine, hardpoint, muzzleLights } from './cockpit-weapons';
-import { dark, finish, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
+import { dark, Foundry, iron, ivory, orange, rubber, sides, steel } from './model-foundry';
 import { rigGait } from './model-rigs';
 import type { Kind, Unit } from './types';
 
@@ -80,7 +80,7 @@ const consoleDeck = function (b: Foundry, kind: Kind) {
 		b.box(black, [x, -.443, -.507], [.119, .071, .012]);
 		for (let j = 0; j < 4; j++) {
 			b.box(dark, [x + (j - 1.5) * .027, -.458, -.494], [.022, .027, .019], 'plate');
-			b.box(j === 3 ? orange : ice, [x + (j - 1.5) * .027, -.426, -.499], [.016, .006, .009], 'signal');
+			b.box(j === 3 ? orange : ice, [x + (j - 1.5) * .027, -.426, -.499], [.016, .006, .009], 'indicator');
 		}
 		b.box(steel, [s * .33, -.452, -.531], [.071, .065, .038], 'grate');
 		b.box(rig ? ivory : orange, [s * .324, -.407, -.533], [.061, .019, .037], 'hazard');
@@ -93,18 +93,18 @@ const consoleDeck = function (b: Foundry, kind: Kind) {
 // The gauge bezel and indicator share a local axis. Keep it round as the
 // surrounding instrument deck adjusts to wider windscreens.
 const dial = function (material: Material, side: number) {
-	const face = new Foundry();
+	const face = new Foundry(32);
 	face.tube(black, [0, 0, 0], .068, .048, 'z');
 	face.tube(slate, [0, 0, .023], .06, .018, 'z');
 	face.tube(black, [0, 0, .033], .054, .006, 'z');
 	for (let j = 0; j <= 12; j++) {
 		const a = (j - 6) * .365;
 		face.box(j < 10 ? ice : orange, [.043 * Math.sin(a), .043 * Math.cos(a), .036],
-			[.002, j % 3 ? .005 : .011, .002], 'signal', [0, 0, -a]);
+			[.002, j % 3 ? .005 : .011, .002], 'indicator', [0, 0, -a]);
 	}
 	face.box(steel, [0, -.028, .036], [.025, .006, .004], 'grate');
 	const pointer = new Foundry();
-	pointer.box(orange, [0, .014, 0], [.004, .046, .003], 'signal');
+	pointer.box(orange, [0, .014, 0], [.004, .046, .003], 'indicator');
 	pointer.tube(steel, [0, 0, .002], .008, .007, 'z');
 	const needle = new Mesh(pointer.geometry(), material);
 	needle.position.z = .039;
@@ -145,11 +145,9 @@ const cockpit = function (kind: Kind, material: Material, lights: ReturnType<typ
 	return { root, pose };
 };
 
-export const createCockpit = function (camera: PerspectiveCamera) {
+export const createCockpit = function (camera: PerspectiveCamera, material: Material) {
 	const frame = new Group();
 	camera.add(frame);
-	const material = finish();
-	material.emissive.setHex(0x050709);
 	const variants = new Map<Kind, ReturnType<typeof cockpit>>();
 	const lights = muzzleLights();
 	const { root: rifle, light } = carbine(material, lights);

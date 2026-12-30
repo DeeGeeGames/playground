@@ -1,9 +1,9 @@
 import {
 	CanvasTexture, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry,
-	type BufferGeometry, type Scene, type Vector3,
+	type BufferGeometry, type Material, type Scene, type Vector3,
 } from 'three';
 import { specs } from './armory';
-import { dark, finish, Foundry, iron, livery, sides, type Paint, type Piece } from './model-foundry';
+import { dark, Foundry, iron, livery, sides, type Paint, type Piece } from './model-foundry';
 import { makeRig, rigFrame } from './model-rigs';
 import { makeArmor, makeHeli, makeSoldier } from './model-support';
 import { mounts } from './sim-space';
@@ -105,9 +105,7 @@ const makeContacts = function () {
 	return { mesh, place };
 };
 
-export const createModels = function (scene: Scene) {
-	const paint = finish(), charred = paint.clone();
-	charred.color.setHex(0x675d56);
+export const createModels = function (scene: Scene, paint: Material, charred: Material) {
 	const contacts = makeContacts();
 	contacts.mesh.count = 0;
 	scene.add(contacts.mesh);
