@@ -1,5 +1,5 @@
 import { Group } from 'three';
-import { dark, glass, iron, orange, rubber, sides, steel, type Paint, type Piece } from './model-foundry';
+import { dark, glass, iron, muzzle, orange, rubber, sides, steel, type Paint, type Piece } from './model-foundry';
 import { ground } from './terrain';
 import type { Unit } from './types';
 
@@ -110,7 +110,10 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 		chassis.rotation.z = (ground(u.x + cos * 2, u.z + sin * 2) - ground(u.x - cos * 2, u.z - sin * 2)) / 4;
 		for (const { track, s } of tracks) track.position.z = (track.position.z + dt * (u.speed - s * 1.94 * u.turnRate)) % .351;
 	};
-	return { root, pose };
+	const muzzles = fixed
+		? [muzzle(cannon, 1.25, 0, -4.82), muzzle(cannon, -1.14, .39, -1.99)]
+		: [muzzle(cannon, 0, 0, -7.625), muzzle(cap, -.85, .7, -2.015)];
+	return { root, pose, muzzles };
 };
 
 export const makeHeli = function (part: Piece, p: Paint) {
@@ -183,5 +186,5 @@ export const makeHeli = function (part: Piece, p: Paint) {
 		tail.rotation.x = time * 51;
 		chin.rotation.set(u.pitch, u.hull - u.yaw, 0, 'YXZ');
 	};
-	return { root, pose };
+	return { root, pose, muzzles: [muzzle(chin, 0, 0, -2.11), muzzle(fuselage, -2.91, 1.64, -1.935)] };
 };

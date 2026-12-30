@@ -119,7 +119,7 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	const { kind } = weapon;
 	const from = gunOrigin(u, slot);
 	const eye = sightOrigin(u);
-	const effect = { ...from, type: 'fire', kind, unit: u.id, team: u.team } as const;
+	const effect = { ...from, type: 'fire', slot, kind, unit: u.id, team: u.team } as const;
 	u.recoil[slot] = 1;
 	// Don't allow projecting the muzzle through a building or hillside.
 	const wall = obstruction(eye, from.x - eye.x, from.y - eye.y, from.z - eye.z);
@@ -148,7 +148,7 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	field.battle.effects.push(effect);
 	const duration = weapon.range / weapon.speed * (target ? 1.32 : 1);
 	field.rounds.push({
-		...from, kind, team: u.team, owner: u.id, shooter: u, weapon, target, remaining: duration, initial: duration,
+		...from, launch: effect, kind, team: u.team, owner: u.id, shooter: u, weapon, target, remaining: duration, initial: duration,
 		vx: x * weapon.speed, vy: y * weapon.speed, vz: z * weapon.speed,
 	});
 };
@@ -210,7 +210,12 @@ export const advanceRounds = function (field: Field, dt: number) {
 		const dx = shot.vx * step;
 		const dy = shot.vy * step;
 		const dz = shot.vz * step;
-		if (trace(field, shot.shooter, shot.weapon, shot, dx, dy, dz)) continue;
+		const hit = trace(field, shot.shooter, shot.weapon, shot, dx, dy, dz);
+		if (hit) {
+			// A round can land before the renderer consumes its launch event.
+			shot.launch.tracerEnd = hit;
+			continue;
+		}
 		shot.x += dx;
 		shot.y += dy;
 		shot.z += dz;

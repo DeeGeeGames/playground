@@ -143,7 +143,7 @@ const cockpit = function (kind: Kind, material: Material, lights: ReturnType<typ
 		}
 		for (const { slot, gun } of guns) gun.pose(u.recoil[slot], motion * .021 + u.pitch * .088, u.slewRate * .034);
 	};
-	return { root, pose };
+	return { root, pose, muzzles: ([0, 1] as const).map(slot => guns.find(g => g.slot === slot)?.gun.glow) };
 };
 
 export const createCockpit = function (camera: PerspectiveCamera, material: Material) {
@@ -158,7 +158,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 	};
 	const variants = new Map<Kind, ReturnType<typeof cockpit>>();
 	const lights = muzzleLights();
-	const { root: rifle, light } = carbine(material, lights);
+	const { root: rifle, light, glow } = carbine(material, lights);
 	mount(rifle);
 	let station: ReturnType<typeof cockpit> | undefined;
 	let lastId = -1, lastTime = 0, stride = 0;
@@ -177,7 +177,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		if (station) station.root.visible = false;
 		rifle.visible = u.kind === 'soldier';
 		if (rifle.visible) {
-			light(recoil);
+			light(u.recoil[0]);
 			const { effort, cadence } = soldierGait(u);
 			stride += dt * cadence * Math.PI;
 			const sway = Math.sin(stride) * effort;
@@ -186,7 +186,7 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 			rifle.position.set((.218 + .017 * sway + u.slewRate * .005) * scale,
 				-.522 + effort * Math.cos(2 * stride) * .018 - recoil * .022, -.903 + recoil * .083);
 			rifle.rotation.set(.068 + recoil * .14, .126 + sway * .016, -.113 + sway * .037);
-			return;
+			return [glow];
 		}
 		station = variants.get(u.kind);
 		if (!station) {
@@ -199,5 +199,6 @@ export const createCockpit = function (camera: PerspectiveCamera, material: Mate
 		if (isRig(u.kind) && gait.effort > .003) stride += dt * gait.cadence;
 		const movement = isRig(u.kind) ? Math.cos(stride * Math.PI * 2) * gait.effort : .17 * Math.sin(time * 18);
 		station.pose(u, movement, recoil, camera.aspect);
+		return station.muzzles;
 	};
 };

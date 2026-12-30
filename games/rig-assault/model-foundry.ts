@@ -1,8 +1,15 @@
 import {
 	BufferGeometry, CanvasTexture, Color, Euler, Float32BufferAttribute,
-	SRGBColorSpace, Vector3, type Mesh, type Texture,
+	Object3D, SRGBColorSpace, Vector3, type Mesh, type Texture,
 } from 'three';
 import { weatheredPaint } from './model-wear';
+
+export const muzzle = function (parent: Object3D, x: number, y: number, z: number) {
+	const tip = new Object3D();
+	tip.position.set(x, y, z);
+	parent.add(tip);
+	return tip;
+};
 
 export const iron = 0x454c50, dark = 0x252b2f, rubber = 0x141b20, steel = 0x8b9290;
 export const ivory = 0xe1deca, orange = 0xff8f29, glass = 0x5dbacf;
