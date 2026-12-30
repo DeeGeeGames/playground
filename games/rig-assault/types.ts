@@ -1,0 +1,110 @@
+export type Kind = 'vanguard' | 'bastion' | 'lancer' | 'hound' | 'tank' | 'heli' | 'turret' | 'soldier';
+export type Team = 0 | 1;
+export type WeaponKind = 'cannon' | 'auto' | 'laser' | 'lrm' | 'rockets' | 'rifle' | 'missile';
+export type Point = { x: number; z: number };
+export type Position = Point & { y: number };
+export type Order =
+	| { type: 'move' | 'hold'; point: Point }
+	| { type: 'capture'; sector: number }
+	| { type: 'attack'; target: number }
+	| { type: 'auto' };
+export type Weapon = {
+	kind: WeaponKind;
+	name: string;
+	range: number;
+	delay: number;
+	damage: number;
+	speed: number;
+	heat: number;
+	burst: number;
+};
+export type Spec = {
+	name: string;
+	role: string;
+	height: number;
+	radius: number;
+	hp: number;
+	speed: number;
+	accel: number;
+	turn: number;
+	slew: number;
+	arc: number;
+	guns: readonly [Weapon, Weapon];
+};
+
+// World axes are metres east (+x), up (+y) and south (+z).
+// Heading zero faces north and increases clockwise. Pitch increases upwards.
+export type Unit = Position & {
+	id: number;
+	team: Team;
+	kind: Kind;
+	name: string;
+	squad: number;
+	hp: number;
+	hull: number;
+	yaw: number;
+	pitch: number;
+	speed: number;
+	turnRate: number;
+	slewRate: number;
+	vx: number;
+	vz: number;
+	heat: number;
+	overheated: boolean;
+	cool: [number, number];
+	recoil: [number, number];
+	lockId: number | null;
+	lock: number;
+	lastHit: number;
+	incoming?: { yaw: number; rear: boolean };
+	order: Order;
+	kills: number;
+};
+export type Control = {
+	throttle: number;
+	steer: number;
+	lift: number;
+	yaw: number;
+	pitch: number;
+	fire: [boolean, boolean];
+	brake: boolean;
+};
+export type Sector = Point & {
+	name: string;
+	progress: number;
+	owner: Team | null;
+	contested: boolean;
+};
+export type Shot = Position & {
+	kind: WeaponKind;
+	team: Team;
+	owner: number;
+	vx: number;
+	vy: number;
+	vz: number;
+};
+export type Effect = Position & {
+	type: 'fire' | 'impact' | 'kill' | 'capture';
+	kind: WeaponKind;
+	unit: number;
+	team: Team;
+	end?: Position;
+	target?: number;
+};
+export type Setup = {
+	seed: number;
+	difficulty: 'Recruit' | 'Regular' | 'Veteran';
+	formation: 'Balanced' | 'Siege' | 'Rapid';
+};
+export type Battle = {
+	time: number;
+	units: Unit[];
+	sectors: Sector[];
+	scores: [number, number];
+	losses: [number, number];
+	winner: Team | null;
+	shots: Shot[];
+	effects: Effect[];
+	pilot: number | null;
+	control: Control;
+};

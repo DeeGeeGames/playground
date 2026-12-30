@@ -1,0 +1,54 @@
+@font-face{font-family:Barlow;src:url(./fonts/barlow-latin-600.woff2)}
+@font-face{font-family:Condensed;src:url(./fonts/barlow-condensed-latin-700.woff2)}
+* { box-sizing:border-box; user-select:none; -webkit-tap-highlight-color:transparent }
+:root { color-scheme:dark; font:clamp(16px,1.45vw,24px) Barlow,sans-serif; color:#f3f4e9; background:#0e1720; --gold:#ffbc58; --ink:#0d1922; }
+body { margin:0; overflow:hidden; overscroll-behavior:none }
+main,canvas,#menu { position:fixed; inset:0; width:100%; height:100%; touch-action:none }
+#menu { overflow:auto; touch-action:pan-y; display:flex; flex-direction:column; align-items:flex-start; padding: max(4vh,16px) 7vw; background:linear-gradient(90deg,#08121cea, #101a24a3 31%,#13283900 68%),linear-gradient(0deg,#07131ed9,transparent 32%),var(--cover) center / cover; }
+#menu[hidden] { display:none }
+#menu.overlay { background:linear-gradient(90deg,#09141cf5,#101d29d6 45%,#07111c77); backdrop-filter:blur(6px) }
+#menu.sub { background-image:linear-gradient(90deg,#07121bfa,#0c1c29de 42%,#0e1a2555 86%),var(--cover) }
+.loading { margin:auto; text-align:center; background:var(--ink); padding:1em 2em; }
+article { width:min(26rem,100%); margin:auto 0; padding:4vh 0; text-shadow:0 1px 3px #07121e }
+header, footer, .tag, .strap { display:flex; align-items:center; gap:.65em; font: .85rem Condensed,sans-serif; letter-spacing:.13em; text-transform:uppercase }
+header { color:#f0f3f6; }
+.insignia { display:inline-block; width:2.25em; height:2.1em; background:var(--gold); clip-path:polygon(50% 0,100% 24%,100% 46%,50% 22%,20% 36%,20% 56%,50% 41%,80% 55%,80% 51%,100% 61%,100% 76%,50% 100%,50% 77%,74% 66%,50% 55%,0 80%,0 24%); }
+header:after { content:''; width:4em; height:.4em; background:repeating-linear-gradient(-60deg,#ffbc589c 0 3px,transparent 3px 6px); }
+h1,h2,h3,p { margin:0; font-weight:normal; }
+h1,h2,h3,button { font-family:Condensed,Impact,sans-serif; text-transform:uppercase }
+h1 { font-size:min(9vw,17.5vh); letter-spacing:-.04em; line-height:.9; white-space:nowrap; margin-left:-.035em; transform:skew(-6deg); text-shadow:0 .04em 0 #08172880; }
+.strap { font-size:min(2.5vw,5vh); color:var(--gold); letter-spacing:.35em; margin:.3em 0 0 .08em; }
+.strap:before,.strap:after { content:''; width:1.45em; height:.14em; background:var(--gold); }
+h2 { font-size:clamp(2.35rem,5vw,4rem); line-height:.98; margin:.16em 0 .24em; }
+h3 { font-size:1.15em; color:var(--gold); margin:.85em 0 .2em }
+.tag { color:var(--gold) }
+p { line-height:1.36; color:#d4e2e8; }
+nav { display:grid; gap:.36em; width:min(21rem,100%); margin-top:1.4rem; }
+article.title nav { margin-top:clamp(1.6rem,9vh,6rem); width:min(16rem,100%); }
+button { position:relative; display:flex; align-items:center; text-align:left; justify-content:space-between; font-size:1.14rem; letter-spacing:.035em; line-height:1; padding:.65em .9em; color:#f5f6ef; border:0; border-left:.2em solid #8396a8; background:linear-gradient(100deg,#142536f5,#192a3acf); clip-path:polygon(0 0,100% 0,100% calc(100% - .55em),calc(100% - .55em) 100%,0 100%); cursor:pointer; }
+button span { color:#b7d7e4; font-size:.92em; }
+button.focus { color:var(--ink); border-color:#ffe4ac; background:linear-gradient(110deg,#ffd081,#faa44c); }
+button.focus span { color:var(--ink) }
+button:focus { outline:none }
+footer { font-size:.84rem; gap:.45em; letter-spacing:.08em; flex-wrap:wrap }
+kbd { font: 1em Condensed,sans-serif; padding: .12em .45em; min-width:1.45em; text-align:center; color:#f9f6e9; background:#111f2dd9; border:1px solid #bed4e3b3; border-radius:4px }
+footer kbd:not(:first-child) { margin-left:1em }
+.note { margin-top:1rem; font-size:.88rem; max-width:23rem; color:#bfd0d9 }
+strong { color:#ffce83; font-weight:normal }
+@media (max-aspect-ratio:1/1) {
+	#menu { background-position:66% center; background-image:linear-gradient(0deg,#08131cfa 4%,#08131c85 53%,#08121c22 80%),var(--cover) }
+	#menu.sub { background-image:linear-gradient(90deg,#08131cf5,#08131cc4),var(--cover) }
+	article.title { margin:auto 0 2vh }
+	h1 { font-size:16vw }
+	.strap { font-size:4.5vw }
+}
+@media (max-height:560px) and (orientation:landscape) {
+	#menu { padding:3vh 6vw }
+	article { padding:2vh 0 }
+	header,footer { font-size:13px }
+	article.title nav,nav { margin-top:3.5vh; gap:.25rem }
+	button { padding:.45em .7em; font-size:1.04rem }
+	h2 { font-size:1.95rem }
+	p { font-size:.95rem }
+	.note { margin-top:.5em }
+}

@@ -1,0 +1,163 @@
+import { expect, test } from 'bun:test';
+import { specs } from './armory';
+import { createBattle, sightOrigin } from './sim';
+import { center, range } from './sim-space';
+import { ground } from './terrain';
+import type { Battle, Kind, Team, Unit } from './types';
+
+type World = Awaited<ReturnType<typeof createBattle>>;
+
+const exercise = async function (run: (world: World) => void) {
+	const world = await createBattle({ seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+	try {
+		run(world);
+	} finally {
+		await world.dispose();
+	}
+};
+const getUnit = function (battle: Battle, kind: Kind, team: Team = 0) {
+	const unit = battle.units.find(u => u.kind === kind && u.team === team);
+	if (!unit) throw new Error('Missing ' + kind);
+	return unit;
+};
+const place = function (unit: Unit, x: number, z: number) {
+	unit.x = x;
+	unit.y = ground(x, z);
+	unit.z = z;
+};
+const advance = function (world: World, frames: number) {
+	for (let i = 0; i < frames; i++) world.step(1 / 60);
+};
+
+test('taking the controls suspends the crew but retains its destination and the live battle', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const pilot = getUnit(battle, 'vanguard');
+		const support = getUnit(battle, 'tank');
+		const start = pilot.z;
+		const target = { x: pilot.x, z: start - 100 };
+		world.issue([pilot.id], { type: 'move', point: target });
+		battle.pilot = pilot.id;
+		battle.control.throttle = -1;
+		battle.control.yaw = Math.PI / 2;
+		const supportStart = support.z;
+		advance(world, 30);
+		expect(pilot.z).toBeGreaterThan(start);
+		expect(pilot.yaw).toBeGreaterThan(0);
+		expect(pilot.yaw).toBeLessThan(Math.PI / 3);
+		expect(pilot.hull).toBe(0);
+		expect(support.z).toBeLessThan(supportStart);
+		expect(pilot.order).toEqual({ type: 'move', point: target });
+		const coast = pilot.z;
+		battle.pilot = null;
+		advance(world, 1);
+		expect(pilot.z).toBeGreaterThan(coast);
+		advance(world, 360);
+		expect(pilot.z).toBeLessThan(start - 30);
+	});
+});
+
+test('a forward observer enables indirect missile fire over solid cover', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const lancer = getUnit(battle, 'lancer');
+		const observer = getUnit(battle, 'turret');
+		const target = getUnit(battle, 'turret', 1);
+		for (const u of battle.units) if (u !== lancer && u !== target) u.hp = 0;
+		place(lancer, 76, 160);
+		place(target, 76, -110);
+		battle.pilot = lancer.id;
+		battle.control.pitch = Math.atan2(center(target).y - sightOrigin(lancer).y, range(lancer, target));
+		battle.control.fire[0] = true;
+		advance(world, 100);
+		expect(lancer.lockId).toBeNull();
+		expect(battle.shots.length).toBe(0);
+		place(observer, 126, -90);
+		observer.hp = specs.turret.hp;
+		observer.cool = [20, 20];
+		advance(world, 90);
+		expect(lancer.lockId).toBe(target.id);
+		expect(battle.shots.some(s => s.owner === lancer.id && s.kind === 'lrm')).toBe(true);
+		advance(world, 180);
+		expect(target.hp).toBeLessThan(specs.turret.hp);
+	});
+});
+
+test('an occupied sector can be contested, neutralized and retaken without swapping scores', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const site = battle.sectors[1];
+		if (!site) throw new Error('Missing relay');
+		const blue = getUnit(battle, 'vanguard');
+		const red = getUnit(battle, 'vanguard', 1);
+		for (const u of battle.units) if (u !== blue) u.hp = 0;
+		battle.pilot = blue.id;
+		blue.z = site.z - 12;
+		blue.x = site.x;
+		advance(world, 540);
+		expect(site.owner).toBe(0);
+		const earned = battle.scores[0];
+		expect(earned).toBeGreaterThan(0);
+		red.hp = specs.vanguard.hp;
+		red.z = site.z + 12;
+		red.x = site.x;
+		advance(world, 30);
+		expect(site.contested).toBe(true);
+		expect(site.owner).toBe(0);
+		blue.z += 200;
+		advance(world, 510);
+		expect(site.owner).toBeNull();
+		const retained = battle.scores[0];
+		advance(world, 540);
+		expect(site.owner).toBe(1);
+		expect(battle.scores[1]).toBeGreaterThan(0);
+		expect(battle.scores[0]).toBe(retained);
+	});
+});
+
+test('a full task force obeys focus fire instead of splitting between two visible Rigs', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const allies = battle.units.filter(u => u.team === 0 && u.kind !== 'turret');
+		const [marked, other] = battle.units.filter(u => u.team === 1 && u.kind === 'bastion');
+		if (!marked || !other) throw new Error('Missing hostile Rigs');
+		for (const u of battle.units) if (!allies.includes(u) && u !== marked && u !== other) u.hp = 0;
+		place(marked, -35, 100);
+		place(other, 35, 100);
+		for (const [i, u] of allies.entries()) {
+			place(u, (i % 6 - 2.5) * 12, 230 + Math.floor(i / 6) * 12);
+			if (u.kind === 'heli') u.y += 47;
+		}
+		world.issue(allies.map(u => u.id), { type: 'attack', target: marked.id });
+		advance(world, 110);
+		expect(marked.hp).toBeLessThan(specs.bastion.hp);
+		expect(marked.hp).toBeGreaterThan(0);
+		expect(other.hp).toBe(specs.bastion.hp);
+	});
+});
+
+test('a gunship above the elevation stop cannot distract a turret, and a mobile crew can back off to engage it', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const guard = getUnit(battle, 'turret');
+		const tank = getUnit(battle, 'tank');
+		const heli = getUnit(battle, 'heli', 1);
+		const groundTarget = getUnit(battle, 'turret', 1);
+		for (const u of battle.units) if (![guard, tank, heli, groundTarget].includes(u)) u.hp = 0;
+		place(guard, 0, 190);
+		place(tank, 12, 190);
+		place(heli, 0, 172);
+		heli.y += 120;
+		battle.pilot = heli.id;
+		place(groundTarget, 0, 80);
+		groundTarget.cool = [20, 20];
+		tank.hp = 0;
+		advance(world, 120);
+		expect(battle.effects.some(e => e.type === 'impact' && e.unit === guard.id && e.target === groundTarget.id)).toBe(true);
+		tank.hp = specs.tank.hp;
+		world.issue([tank.id], { type: 'attack', target: heli.id });
+		advance(world, 1080);
+		expect(range(tank, heli)).toBeGreaterThan(90);
+		expect(heli.hp).toBeLessThan(specs.heli.hp);
+	});
+});
