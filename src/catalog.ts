@@ -13,6 +13,16 @@ export interface Experiment {
 // Add a game folder, then add its link here. Tooling discovers pages itself.
 export const experiments: readonly Experiment[] = [
 	{
+		title: "Geeky's Style Kingdom",
+		thumbnail: './games/geekys-style-kingdom/cover.webp',
+		thumbnailAlt: 'Geeky with her heart brush and woodland friends in a sunlit salon.',
+		href: './games/geekys-style-kingdom/',
+		description: 'Paint curls, try magical outfits and share tea with woodland friends. Turn your brush into a wand and send the whole gang charging at a rude dessert robot!',
+		controls: 'Touch · Keyboard + Mouse · Gamepad',
+		category: 'Cozy dress-up & magic',
+		status: 'Prototype',
+	},
+	{
 		title: 'Rig Assault: Combined Arms',
 		thumbnail: './games/rig-assault/cover.webp',
 		thumbnailAlt: 'A slate-blue Rig pushes through a mountain pass alongside infantry, tanks and gunships.',
