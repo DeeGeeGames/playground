@@ -41,6 +41,15 @@ export class Command {
 	slow = false;
 	planning = true;
 	chase = false;
+	cameraUnit: Unit | undefined;
+	// Both views share the first 1.1 seconds. Only the cockpit needs the final push.
+	private flightTime = 0;
+	private get arrival() { return this.chase ? 1.1 : 1.6; }
+	get descent() { return Math.min(1, this.flightTime / 1.1); }
+	get boarding() { return Math.max(0, (this.flightTime - 1.1) / .5); }
+	// Conceal the exterior/interior swap as the camera passes through the hull.
+	get hullFade() { return clamp(1.25 - Math.abs(this.boarding - .72) * 6, 0, 1); }
+	get inFlight() { return this.flightTime > 0 && this.flightTime < this.arrival; }
 	optics = false;
 	align = false;
 	kills = 0;
@@ -190,6 +199,7 @@ export class Command {
 		}
 		const u = this.lead;
 		if (!u || u.hp <= 0) { this.say('Select a friendly unit'); return; }
+		this.cameraUnit = u;
 		b.pilot = u.id;
 		b.control.yaw = u.yaw;
 		b.control.pitch = u.pitch;
@@ -203,7 +213,11 @@ export class Command {
 		else if (key === 'pause') { this.paused = !this.paused; this.planning = false; }
 		else if (key === 'slow') { this.slow = this.paused || !this.slow; this.paused = false; this.planning = false; }
 		else if (unit) {
-			if (key === 'view') this.chase = !this.chase;
+			if (key === 'view') {
+				const settled = this.flightTime === this.arrival;
+				this.chase = !this.chase;
+				if (settled) this.flightTime = this.arrival;
+			}
 			if (key === 'scope') this.optics = !this.optics;
 			if (unit.kind === 'heli' || unit.kind === 'soldier' || unit.kind === 'turret') return;
 			if (key === 'align') this.align = true;
@@ -237,6 +251,9 @@ export class Command {
 		this.noticeLife -= dt;
 		const b = this.battle;
 		if (b.pilot !== null && (this.pilot?.hp ?? 0) <= 0) this.transfer();
+		// Use real time so tactical pause and slow motion never stall the camera.
+		this.flightTime = clamp(this.flightTime + (b.pilot === null ? -dt * (1.1 / .8) : dt), 0, this.arrival);
+		if (!this.descent) this.cameraUnit = undefined;
 		this.selected = this.selected.filter(id => b.units.some(u => u.id === id && u.hp > 0));
 	}
 	orderText(unit: Unit) {

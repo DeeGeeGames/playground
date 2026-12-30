@@ -8,7 +8,7 @@ import { rigGait } from './model-rigs';
 import { soldierGait } from './model-soldier';
 import { specs, isRig } from './armory';
 import { options } from './menu';
-import { clamp, obstruction, sightOrigin } from './sim-space';
+import { angle, clamp, obstruction, sightOrigin } from './sim-space';
 import { screen, type Command } from './command';
 import type { Position, Unit } from './types';
 
@@ -63,20 +63,20 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		const shock = Math.max(0, 1 - (t - u.lastHit) * 2.5);
 		const pitch = u.pitch + (kick * .009 + Math.sin(t * 72) * shock * .012) * (c.optics ? .4 : 1);
 		forward.set(Math.sin(u.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(u.yaw) * Math.cos(pitch));
-		const chase = c.chase;
+		const chase = 1 - T.MathUtils.smoothstep(c.boarding, 0, 1);
 		const magnitude = chase ? Math.max(6, spec.height * 2.85, spec.radius * 6.3) : 0;
 		if (chase) {
 			vector.copy(forward).multiplyScalar(-magnitude).addScaledVector(up, magnitude * .32);
 			const stop = obstruction(sight, vector.x, vector.y, vector.z);
-			eye.addScaledVector(vector, clamp(stop - .08, 0, 1));
+			eye.addScaledVector(vector, clamp(stop - .08, 0, 1) * chase);
 		}
 		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 + Math.sin(t * 49) * shock * .08;
 		camera.aspect = c.width / c.height;
-		camera.fov = (chase ? 57 : 66) + Math.max(0, 1 - camera.aspect) * 21;
-		camera.rotation.set(pitch - (chase ? .145 : 0), -u.yaw, effort * Math.sin(stride) * .008 - u.turnRate * .014, 'YXZ');
+		camera.fov = (66 - 9 * chase) + Math.max(0, 1 - camera.aspect) * 21;
+		camera.rotation.set(pitch - .145 * chase, -u.yaw, effort * Math.sin(stride) * .008 - u.turnRate * .014, 'YXZ');
 		camera.updateProjectionMatrix();
 		inset = undefined;
-		if (c.optics) {
+		if (c.optics && !c.inFlight) {
 			const height = Math.min(c.height * .41, c.width * .56);
 			const width = Math.min(height * 1.7, c.width * .68);
 			// Match the former sight magnification in pixels despite the smaller viewport.
@@ -88,8 +88,40 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			scope.rotation.set(pitch, -u.yaw, camera.rotation.z, 'YXZ');
 			scope.updateProjectionMatrix();
 		}
-		const hide = !chase || eye.distanceTo(sight) < magnitude * .44;
+		const hide = c.boarding >= .72 || eye.distanceTo(sight) < magnitude * .44 * chase;
 		return hide ? u.id : null;
+	};
+	let heading = 0;
+	const fly = function(c: Command) {
+		const t = c.descent;
+		const { smoothstep, lerp } = T.MathUtils;
+		const center = smoothstep(t, 0, .55);
+		const distance = (map.position.y - camera.position.y) * Math.exp(-6 * t * t) * (1 - smoothstep(t, .78, 1));
+		// Unwrap the heading so a unit turning past south cannot spin the camera.
+		heading += angle(camera.rotation.y - heading);
+		const yaw = heading * smoothstep(t, .14, .89);
+		const pitch = camera.rotation.x, roll = camera.rotation.z;
+		// Pull back along the chase camera's sight line as it tilts down.
+		// At touchdown this offset vanishes, leaving the normal chase pose.
+		camera.position.x = lerp(map.position.x, camera.position.x, center);
+		camera.position.z = lerp(map.position.z, camera.position.z, center);
+		const level = smoothstep(t, .38, 1);
+		camera.rotation.set(lerp(-Math.PI / 2, pitch, level), yaw, roll * level, 'YXZ');
+		camera.translateZ(distance);
+
+		// Blend clip coordinates at the unit's depth so map zoom and the
+		// off-centre tactical framing carry through the change of projection.
+		const blend = smoothstep(t, 0, .54);
+		if (blend < 1) {
+			const projection = camera.projectionMatrix;
+			projection.multiplyScalar(blend / distance);
+			const scale = distance / map.position.y;
+			map.projectionMatrix.elements.forEach(function(value, i) {
+				const zoom = i === 0 || i === 5 ? scale : 1;
+				projection.elements[i] = (projection.elements[i] ?? 0) + value * (1 - blend) / zoom;
+			});
+			camera.projectionMatrixInverse.copy(projection).invert();
+		}
 	};
 	let previousCamera: (number | boolean)[] = [];
 	let previousBattle: Command['battle'] | undefined;
@@ -101,10 +133,10 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const draw = function(c: Command) {
 		const b = c.battle;
 		// Slow motion and high refresh rates can present the same fixed step more than once.
-		const sameStep = previousBattle === b && lastTime === b.time && lastId === b.pilot && !b.effects.length;
-		const state = [c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail];
+		const sameStep = previousBattle === b && lastTime === b.time && lastId === (c.cameraUnit?.id ?? null) && !b.effects.length;
+		const state = [c.descent, c.boarding, c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail];
 		if (sameStep && state.every((value, i) => value === previousCamera[i])) return;
-		const pilot = c.pilot;
+		const pilot = c.cameraUnit;
 		const ratio = Math.min(devicePixelRatio, options.detail ? 1.55 : 1, (options.detail ? 1800 : 1080) / Math.max(c.width, c.height));
 		const w = Math.round(c.width * ratio), h = Math.round(c.height * ratio);
 		if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
@@ -114,8 +146,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		// The light's shadow count tells Three to refresh existing material programs on a quality switch.
 		terrain.sun.castShadow = renderer.shadowMap.enabled = Boolean(options.detail);
 		let hidden: number | null = null;
-		if (pilot) hidden = pilotView(c, pilot);
-		else {
+		if (c.descent < 1) {
 			inset = undefined;
 			map.right = c.width / (2 * c.scale);
 			map.left = -map.right;
@@ -125,10 +156,18 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			map.rotation.x = -Math.PI / 2;
 			map.updateProjectionMatrix();
 		}
+		if (pilot) {
+			hidden = pilotView(c, pilot);
+			if (c.descent < 1) {
+				fly(c);
+				if (c.descent < .88) hidden = null;
+			}
+		}
 		const eye = pilot ? camera : map;
 		// Panning or zooming the overhead camera never changes the distant unit models.
-		if (pilot || !sameStep) {
-			const muzzles = cockpit(pilot && !c.chase ? pilot : undefined, b.time);
+		if (pilot || !sameStep || lastId !== null) {
+			const entry = T.MathUtils.smoothstep(c.boarding, .7, 1);
+			const muzzles = cockpit(pilot && !c.chase && entry > 0 ? pilot : undefined, b.time, entry);
 			terrain.update(eye.position, b.time);
 			const detailFov = inset?.fullFov ?? camera.fov;
 			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(detailFov * Math.PI / 360) : 1;
@@ -152,7 +191,9 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		}
 		previousCamera = state;
 		previousBattle = b;
-		lastId = b.pilot;
+		lastId = pilot?.id ?? null;
+		if (!pilot) heading = 0;
+		else if (!c.inFlight) heading = camera.rotation.y;
 		lastTime = b.time;
 		// Compile the hidden ground-level materials after presenting the planning map.
 		if (!pilot && preparedDetail !== options.detail) {

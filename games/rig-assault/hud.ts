@@ -246,6 +246,13 @@ export const createHud = function(canvas: HTMLCanvasElement) {
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 		ctx.clearRect(0, 0, c.width, c.height);
 		c.hits = [];
+		if (c.inFlight) {
+			if (c.hullFade) {
+				ctx.fillStyle = 'rgba(5, 10, 15, ' + c.hullFade + ')';
+				ctx.fillRect(0, 0, c.width, c.height);
+			}
+			return;
+		}
 		const g = graphics(ctx, c, input);
 		if (c.pilot) drawVisor(g, c.pilot, view);
 		else tactical(g);

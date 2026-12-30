@@ -83,6 +83,7 @@ export const createInput = function(
 		if (menu.active || !cmd) return;
 		const action = actionFor(bindings, cmd.pilot ? 'pilot' : 'command', source, token);
 		if (!action) return;
+		if (pressed && cmd.inFlight && !cmd.pilot && action !== 'pause' && action !== 'slow' && action !== 'toggle') return;
 		if (pressed) {
 			if (held[source].has(action)) return;
 			held[source].add(action);
@@ -138,11 +139,11 @@ export const createInput = function(
 	canvas.oncontextmenu = e => e.preventDefault();
 	canvas.onwheel = function(e) {
 		const cmd = current();
-		if (cmd && !menu.active && !cmd.pilot) cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
+		if (cmd && !menu.active && !cmd.pilot && !cmd.inFlight) cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
 	};
 	canvas.onpointerdown = function(e) {
 		const cmd = current();
-		if (!cmd || menu.active) return;
+		if (!cmd || menu.active || cmd.inFlight) return;
 		const from = screen(e.clientX, e.clientY);
 		const touch = e.pointerType === 'touch';
 		if (!touch) {
@@ -172,7 +173,7 @@ export const createInput = function(
 	// first is still held (for example, firing both weapons together).
 	canvas.addEventListener('mousedown', function(e) {
 		const cmd = current();
-		if (!cmd || menu.active) return;
+		if (!cmd || menu.active || cmd.inFlight) return;
 		e.preventDefault();
 		const hit = !locked && cmd.hits.find(b => e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h);
 		if (hit) { dispatch(hit.key); return; }
@@ -273,6 +274,7 @@ export const createInput = function(
 		const y = Number(down(u ? 'reverse' : 'panDown')) - Number(down(u ? 'forward' : 'panUp'));
 		if (!u) {
 			if (locked) document.exitPointerLock();
+			if (cmd.inFlight) return;
 			const speed = dt * Math.max(360, cmd.height * .78);
 			if (lx || ly) {
 				const cx = cmd.cursor.x + lx * speed, cy = cmd.cursor.y + ly * speed;
