@@ -18,7 +18,7 @@ const surfaces = [
 	'metal', 'armor', 'grate', 'glass', 'signal', 'stripe', 'tread', 'fan',
 	'roundel', 'hazard', 'indicator', 'hub', '72', '13', '04', '39',
 ] as const;
-type Surface = typeof surfaces[number] | 'plate';
+type Surface = typeof surfaces[number] | 'plate' | 'matte';
 
 // Texture coordinates follow each individual plate, including moving armor and joints.
 // Draw the wear, inspection covers, and unit stencils once for the whole motor pool.
@@ -201,10 +201,12 @@ export class Foundry {
 
 	private face(points: Vector3[], color: number, face: Surface, shade = 1, cap = false) {
 		const first = this.positions.length / 3;
-		const index = surfaces.indexOf(face === 'plate' ? 'armor' : face);
+		// The indicator tile has a clean gradient without rivets or paint chips.
+		const index = surfaces.indexOf(face === 'matte' ? 'indicator' : face === 'plate' ? 'armor' : face);
 		const lit = face === 'signal' || face === 'indicator';
-		const wear = lit || face === 'glass' || color === glass ? 0 : color === rubber ? .45 : face === 'metal' ? .8 : 1;
-		const gloss = face === 'glass' ? 1 : color === rubber || face === 'tread' ? .04
+		const wear = lit || face === 'glass' || color === glass ? 0 : face === 'matte' ? .16
+			: color === rubber ? .45 : face === 'metal' ? .8 : 1;
+		const gloss = face === 'glass' ? 1 : color === rubber || face === 'tread' || face === 'matte' ? .04
 			: color === steel ? .64 : face === 'metal' ? .34 : .18;
 		const { bottom, top } = this.dust;
 		this.tint.setHex(color).multiplyScalar(lit ? 3.2 : shade);
@@ -222,7 +224,8 @@ export class Foundry {
 		for (const [i, point] of points.entries()) {
 			const u = !cap ? (i < 2 ? 1 : 0) : width < .0001 ? (point.y - minY) / height : (point.x - minX) / width;
 			const v = !cap ? (i === 1 || i === 2 ? 0 : 1) : depth < .0001 ? (point.y - minY) / height : (point.z - minZ) / depth;
-			this.uv.push((index % 4 + .025 + u * .95) / 4, 1 - (Math.floor(index / 4) + .025 + v * .95) / 4);
+			const t = face === 'matte' ? .2 + v * .3 : .025 + v * .95;
+			this.uv.push((index % 4 + .025 + u * .95) / 4, 1 - (Math.floor(index / 4) + t) / 4);
 			this.positions.push(point.x, point.y, point.z);
 			this.colors.push(this.tint.r, this.tint.g, this.tint.b);
 			const dust = top > bottom ? Math.min(1, Math.max(0, (top - point.y) / (top - bottom))) : 0;
@@ -248,6 +251,17 @@ export class Foundry {
 		if (prev) this.face(prev.reverse(), color, cap, 1.05, true);
 	}
 
+	// Elliptical sections keep fabric and other soft shapes free of armor bevels.
+	oval(color: number, [x, y, z]: Point, rows: Row[], face: Surface = 'matte') {
+		const rings = rows.map(function ([h, width, depth, dz = 0, dx = 0]) {
+			return Array.from({ length: 12 }, function (_, i) {
+				const angle = (i + .5) * Math.PI / 6;
+				return new Vector3(x + dx + width * .5 * Math.cos(angle), y + h, z + dz + depth * .5 * Math.sin(angle));
+			});
+		});
+		this.sweep(rings, color, face, false, face);
+	}
+
 	// Sweeping a clipped rectangle lets us offset centers and change taper on each plate.
 	hull(color: number, [x, y, z]: Point, rows: Row[], face: Surface = 'armor', [rx, ry, rz]: Rotation = [0], cap: Surface = 'plate') {
 		const rotation = new Euler(rx, ry, rz);
@@ -262,7 +276,7 @@ export class Foundry {
 				point(a - c, b), point(-a + c, b), point(-a, b - c), point(-a, -b + c),
 			];
 		});
-		this.sweep(rings, color, face, true, cap);
+		this.sweep(rings, color, face, face !== 'matte', face === 'matte' ? face : cap);
 	}
 
 	box(color: number, [x, y, z]: Point, [w, h, d]: Point, face: Surface = 'metal', [rx, ry, rz]: Rotation = [0], cap: Surface = face) {

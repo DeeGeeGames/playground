@@ -5,7 +5,8 @@ import {
 import { specs } from './armory';
 import { dark, Foundry, iron, livery, sides, type Paint, type Piece } from './model-foundry';
 import { makeRig, rigFrame } from './model-rigs';
-import { makeArmor, makeHeli, makeSoldier } from './model-support';
+import { makeDistantSoldier, makeSoldier } from './model-soldier';
+import { makeArmor, makeHeli } from './model-support';
 import { mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Kind, Unit } from './types';
@@ -13,9 +14,10 @@ import type { Kind, Unit } from './types';
 // Match the silhouettes, hardpoints and livery at the scale of the tactical map.
 // Articulate the walkers' legs and moving weapons even across the valley.
 const distant = function (kind: Kind, part: Piece, p: Paint) {
+	if (kind === 'soldier') return makeDistantSoldier(part, p);
 	const root = new Group();
 	const { height: h, radius: r } = specs[kind];
-	const walker = rigFrame(kind), infantry = kind === 'soldier';
+	const walker = rigFrame(kind);
 	const upper = part('silhouette', function (b) {
 		if (walker) {
 			b.hull(p.paint, [0, 0, 0], [[h * .48, r * .72, r * .69], [h * .76, r * 1.4, r * 1.06], [h * .91, r * 1.22, r]]);
@@ -27,10 +29,6 @@ const distant = function (kind: Kind, part: Piece, p: Paint) {
 				if (!pod) b.box(iron, [x, y, -z / 2], [.18 * r, .18 * r, z]);
 				b.box(p.band, [x * .8, h * .84, 0], [.41 * r, .12 * h, .58 * r]);
 			}
-		} else if (infantry) {
-			b.box(p.paint, [0, 1.26, 0], [.58, .71, .44]);
-			b.box(p.trim, [0, 1.76, 0], [.36, .39, .35]);
-			b.box(dark, [.22, 1.46, -.58], [.18, .18, 1.09]);
 		} else if (kind === 'heli') {
 			b.hull(p.paint, [0, 0, -.68], [[.49, 1.74, 5.84], [1.81, 2.46, 7.7], [3.51, 1.6, 4.31]]);
 			b.box(p.trim, [0, 2.49, 4.67], [.82, .99, 8.17], 'metal', [-.14]);
@@ -54,7 +52,7 @@ const distant = function (kind: Kind, part: Piece, p: Paint) {
 		b.box(iron, [0, 4.31, 0], [.45, .1, 15.76]);
 	}) : undefined;
 	if (rotor) root.add(rotor);
-	const legs = walker || infantry ? sides.map(function (s) {
+	const legs = walker ? sides.map(function (s) {
 		const leg = part('leg', function (b) {
 			b.box(p.trim, [0, -.23 * h, -.025 * h], [.145 * h, .49 * h, .139 * h]);
 			b.box(dark, [0, -.475 * h, -.05 * h], [.156 * h, .077 * h, .206 * h]);

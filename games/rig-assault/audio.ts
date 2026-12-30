@@ -1,5 +1,6 @@
 import { isRig, specs } from './armory';
 import { rigGait } from './model-rigs';
+import { soldierGait } from './model-soldier';
 import { createScore, type Cue } from './score';
 import type { Battle, Effect, Unit } from './types';
 
@@ -157,8 +158,7 @@ const mixer = function (ctx: AudioContext, initial: number) {
 	const feet = function (u: Unit, pilot: Unit, delta: number) {
 		const own = u === pilot, rig = isRig(u.kind);
 		if (!rig && (!own || u.kind !== 'soldier')) return;
-		const speed = Math.hypot(u.vx, u.vz), run = Math.min(1, speed / 4);
-		const gait = rig ? rigGait(u) : { effort: run, cadence: (speed + 2 * run) * 1.95 / Math.PI };
+		const gait = rig ? rigGait(u) : soldierGait(u);
 		if (gait.effort <= .003) return;
 		const phase = (phases.get(u) ?? 0) + delta * gait.cadence;
 		phases.set(u, phase % 1);
