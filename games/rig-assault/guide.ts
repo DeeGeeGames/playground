@@ -37,6 +37,9 @@ export const chapters = function(device: Device): readonly (readonly [string, st
 			'Your orders stay on the visor. Returning to command hands the controls back to the crew. Keep mobile units inside the ring to take a sector. Losses return in waves. Fixed turrets are gone for good.'],
 		['Fire control', strong(touch ? 'Drag right to aim · 1 / 2 fire · Zoom · View' : fire) + '<br><br>' +
 			'Fire through the gun reticle. Lead moving targets and wait for guided lock. Lancers can loft missiles over cover using allied spotters. At maximum heat both weapons shut down until heat falls to 40%.'],
+		['Rifleman', strong(touch ? 'Fire · Tap Sights to aim · Swap weapons' :
+			`${pilot('primary')} fire · Hold ${pilot('secondary')} for sights · ${pilot('center')} swap weapons`) + '<br><br>' +
+			'Fire the rifle from the hip or look through its sight. Switch to the launcher and keep a hostile in the sights until the red diamond closes. Fire to launch. Lowering the sights or swapping weapons breaks the lock.'],
 		['Movement', strong(touch ? 'Left stick drives · Align turns chassis' : drive) + '<br><br>' +
 			'Rigs and tanks turn under an independent sight. Align to walk where you aim. Hit their thinner rear armor. Soldiers and gunships strafe. Gunships climb or dive with ' +
 			strong(touch ? '↑ / ↓' : pilot('align') + ' / ' + pilot('center')) + '. Turrets only rotate.'],

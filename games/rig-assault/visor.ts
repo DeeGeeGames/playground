@@ -20,8 +20,8 @@ const radar = function(g: Graphics, u: Unit) {
 	const { c, ctx, w, h, circle, line, rect, compact, touch, text } = g;
 	if (touch && compact || w < 650) return;
 	const r = compact ? 37 : Math.min(77, h * .089);
-	const chase = c.chase;
-	const x = chase ? w - 20 - r : w * .5, y = chase ? 62 + r : h - 53 - r;
+	const corner = c.chase || u.kind === 'soldier';
+	const x = corner ? w - 20 - r : w * .5, y = corner ? 62 + r : h - 53 - r;
 	const yaw = u.yaw;
 	circle(x, y, r, '#071722df');
 	circle(x, y, r * .5, '#6da3b566', 1);
@@ -136,6 +136,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	const relative = at ? angle(bearing(u, at) - u.yaw) : 0;
 	const compassY = compact ? 68 : 93;
 	const middle = w / 2;
+	const aiming = u.kind === 'soldier' && !c.chase && u.sights > .85;
 	const scale = Math.min(230, w * .3);
 	const sectors = b.sectors;
 	ctx.shadowColor = '#07131ffe';
@@ -159,6 +160,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	for (const [i, s] of sectors.entries()) {
 		const p = view.project({ ...s, y: ground(s.x, s.z) + 28 });
 		if (!p || p.y < compassY + 69 || p.y > h * .77 || p.x < 22 || p.x > w - 22) continue;
+		if (aiming && Math.hypot(p.x - middle, p.y - h / 2) < h * .17) continue;
 		const tint = at === s ? gold : teamColor(s.owner);
 		circle(p.x, p.y, 12, '#0c1f29db');
 		circle(p.x, p.y, 12, tint, 1.4);
@@ -174,6 +176,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		if (!p || p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
 		const gap = Math.hypot(angle(bearing(u, other) - u.yaw), Math.atan2(center(other).y - eye.y, d) - u.pitch);
 		const tracking = other.id === u.lockId;
+		if (u.kind === 'soldier' && !tracking && at !== other && d > 510) continue;
 		const identified = tracking || visible(eye, other);
 		if (other.team && identified && (tracking || gap < error && closest?.id !== u.lockId)) {
 			error = gap;
@@ -211,21 +214,28 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	const x = gun?.x ?? middle, y = gun?.y ?? h * .5;
 	if (isRig(u.kind)) turnTarget(g, view, u, depth, x, y);
 	const main = b.time - c.hitTime < .19 ? gold : '#edfff7';
-	for (const i of [-1, 1]) {
-		line(x + 9 * i, y, x + 25 * i, y, main, 2);
-		line(x, y + 10 * i, x, y + 16 * i, main, 1.5);
+	if (aiming) {
+		circle(x, y, 3.5, ink);
+		circle(x, y, 2.5, u.equipped ? gold : '#ff4938');
+		circle(x, y, 1, white);
+	} else {
+		for (const i of [-1, 1]) {
+			line(x + 9 * i, y, x + 25 * i, y, main, 2);
+			line(x, y + 10 * i, x, y + 16 * i, main, 1.5);
+		}
+		circle(x, y, 2, main);
 	}
-	circle(x, y, 2, main);
 	if (b.time - c.hitTime < .2) for (const a of [-1, 1]) for (const d of [-1, 1]) line(x + a * 6, y + d * 6, x + a * 12, y + d * 12, gold, 2);
 	if (closest) {
-		const labelY = lockPoint ? Math.max(y + 39, lockPoint.y + lockRadius + lockTravel + 4 + small / 2) : y + 39;
+		const below = y + (aiming ? Math.max(39, h * .115) : 39);
+		const labelY = lockPoint ? Math.max(below, lockPoint.y + lockRadius + lockTravel + 4 + small / 2) : below;
 		const distance = Math.round(range(u, closest));
 		text(specs[closest.kind].name + '   ' + distance + ' m', x, labelY, small, white, 'center');
 		rect(x - 42, labelY + 11, 84, 4, ink);
 		rect(x - 42, labelY + 11, closest.hp / specs[closest.kind].hp * 84, 4, red);
-		if (specs[u.kind].guns.every(weapon => weapon.range < distance)) {
-			text('Out of range', x, labelY + 29, small, gold, 'center');
-		}
+		const guns = specs[u.kind].guns;
+		const reach = u.kind === 'soldier' ? guns[u.equipped].range : Math.max(guns[0].range, guns[1].range);
+		if (distance > reach) text('Out of range', x, labelY + 29, small, gold, 'center');
 	}
 	if (lockPoint) lockReticle(ctx, lockPoint.x, lockPoint.y, u.lock);
 	if (u.overheated || Math.abs(twist) > specs[u.kind].arc - .04 && isRig(u.kind)) {
@@ -297,14 +307,31 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 	rect(left, y + panelH * .56, width - 23, 4, '#2b434e');
 	rect(left, y + panelH * .56, (width - 23) * hp, 4, hp < .3 ? red : cyan);
 	text(c.orderText(u), left, y + panelH * .8, small, gold, 'left', width - 18);
-	for (const [i, gun] of spec.guns.entries()) {
-		const cooling = u.cool[i] ?? 0;
-		const label = (touch ? i + 1 : key(i ? 'secondary' : 'primary')) + '   ' + gun.name;
-		const status = cooling ? cooling.toFixed(1) + ' s' : (gun.kind === 'lrm' || gun.kind === 'missile') && u.lock < 1 ? 'Lock' : gun.range + ' m';
+	const slots = u.kind === 'soldier' && u.equipped ? [1, 0] as const : [0, 1] as const;
+	for (const [i, slot] of slots.entries()) {
+		const gun = spec.guns[slot];
+		const cooling = u.cool[slot];
+		const spare = u.kind === 'soldier' && i === 1;
+		let control = touch ? String(i + 1) : key(i ? 'secondary' : 'primary');
+		let status = gun.range + ' m';
+		if (u.kind === 'soldier') {
+			if (spare) control = touch ? 'Stowed' : key('center') + '  Swap';
+			else {
+				if (touch) control = '';
+				if (u.raised < 1) status = 'Swapping';
+				else if (u.equipped) {
+					status = c.optics ? 'Seeking' : 'Aim to lock';
+					if (u.lock) status = u.lock === 1 ? 'Locked' : 'Tracking';
+				}
+			}
+		} else if ((gun.kind === 'lrm' || gun.kind === 'missile') && u.lock < 1) status = 'Lock';
+		if (cooling) status = cooling.toFixed(1) + ' s';
+		const label = control ? control + '   ' + gun.name : gun.name;
 		const row = y + panelH * (.17 + i * .3);
-		text(label, right + 10, row, small, cooling ? dim : white, 'left', width * .69 - 25);
-		text(status, w - margin - 11, row, small, cooling ? gold : cyan, 'right', width * .31);
-		rect(right + 10, row + panelH * .112, (width - 22) * (1 - cooling / gun.delay), 2, cooling ? gold : cyan);
+		const color = cooling ? gold : spare ? dim : cyan;
+		text(label, right + 10, row, small, cooling || spare ? dim : white, 'left', width * .69 - 25);
+		text(status, w - margin - 11, row, small, color, 'right', width * .31);
+		rect(right + 10, row + panelH * .112, (width - 22) * (1 - cooling / gun.delay), 2, color);
 	}
 	text('Heat   ' + Math.ceil(u.heat) + '%', right + 10, y + panelH * .8, small, u.heat > 75 ? red : white, 'left', width * .48);
 	rect(right + width * .53, y + panelH * .78, width * .4, 5, '#2b434e');
@@ -313,9 +340,10 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 		const mid = w / 2;
 		button('toggle', 'Map', mid - 40, h - 43, 80, 36);
 		button('view', 'View', mid - 40, h - 82, 80, 34);
-		button('scope', 'Zoom', w - 68, y - 123, 60, 36, c.optics);
-		button('primary', '1', w - 76, y - 78, 68, 65, true);
-		button('secondary', '2', w - 135, y - 66, 52, 53);
+		const infantry = u.kind === 'soldier';
+		button('scope', infantry ? 'Sights' : 'Zoom', w - 68, y - 123, 60, 36, c.optics);
+		button('primary', infantry ? 'Fire' : '1', w - 76, y - 78, 68, 65, true);
+		button(infantry ? 'center' : 'secondary', infantry ? 'Swap' : '2', w - 135, y - 66, 52, 53);
 		if (u.kind === 'heli') {
 			button('rise', '↑', 10, y - 147, 45, 39);
 			button('dive', '↓', 59, y - 147, 45, 39);
@@ -334,6 +362,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 		panel(margin, y - 29, width, 25);
 		text((u.kind === 'turret' ? 'Fixed position' : movement + (u.kind === 'soldier' ? '   Move' : '   Drive')) + '     ' + drive, left, y - 17, small - 1, dim, 'left', width - 18);
 		panel(right, y - 29, width, 25);
-		text((pad ? 'RS' : 'Mouse') + '   Aim     ' + key('optics') + '   Optics     ' + key('view') + '   View', right + 10, y - 17, small - 1, dim, 'left', width - 18);
+		const sight = u.kind === 'soldier' ? key('secondary') + '   Sights' : key('optics') + '   Optics';
+		text((pad ? 'RS' : 'Mouse') + '   Aim     ' + sight + '     ' + key('view') + '   View', right + 10, y - 17, small - 1, dim, 'left', width - 18);
 	}
 };

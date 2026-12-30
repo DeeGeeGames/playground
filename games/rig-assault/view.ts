@@ -62,6 +62,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		if (effort > .003 && lastId === u.id) stride += delta * cadence * Math.PI;
 		const kick = Math.max(u.recoil[0], u.recoil[1] * .65) ** 2;
 		const shock = Math.max(0, 1 - (t - u.lastHit) * 2.5);
+		const sights = u.kind === 'soldier' && !c.chase ? u.sights : 0;
 		const pitch = u.pitch + (kick * .009 + Math.sin(t * 72) * shock * .012) * (c.optics ? .4 : 1);
 		forward.set(Math.sin(u.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(u.yaw) * Math.cos(pitch));
 		const chase = 1 - T.MathUtils.smoothstep(c.boarding, 0, 1);
@@ -71,13 +72,15 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			const stop = obstruction(sight, vector.x, vector.y, vector.z);
 			eye.addScaledVector(vector, clamp(stop - .08, 0, 1) * chase);
 		}
-		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 + Math.sin(t * 49) * shock * .08;
+		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 * (1 - sights) + Math.sin(t * 49) * shock * .08;
 		camera.aspect = c.width / c.height;
 		camera.fov = (66 - 9 * chase) + Math.max(0, 1 - camera.aspect) * 21;
-		camera.rotation.set(pitch - .145 * chase, -u.yaw, effort * Math.sin(stride) * .008 - u.turnRate * .014, 'YXZ');
+		if (u.kind === 'soldier') camera.fov -= (u.equipped ? 32 : 21) * sights * (1 - chase);
+		const roll = (effort * Math.sin(stride) * .008 - u.turnRate * .014) * (1 - sights);
+		camera.rotation.set(pitch - .145 * chase, -u.yaw, roll, 'YXZ');
 		camera.updateProjectionMatrix();
 		inset = undefined;
-		if (c.optics && !c.inFlight) {
+		if (c.optics && !c.inFlight && (u.kind !== 'soldier' || c.chase)) {
 			const height = Math.min(c.height * .41, c.width * .56);
 			const width = Math.min(height * 1.7, c.width * .68);
 			// Match the former sight magnification in pixels despite the smaller viewport.

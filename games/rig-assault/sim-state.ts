@@ -44,5 +44,8 @@ export const random = function (field: Field) {
 	return field.seed / 4294967296;
 };
 export const controls = function (): Control {
-	return { throttle: 0, steer: 0, lift: 0, yaw: 0, pitch: 0, fire: [false, false], brake: false };
+	return {
+		throttle: 0, steer: 0, lift: 0, yaw: 0, pitch: 0, fire: [false, false], brake: false,
+		weapon: 0, sights: false, triggerPress: null,
+	};
 };

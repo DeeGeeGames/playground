@@ -185,7 +185,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			}
 			frame.position.set(u.x, u.y, u.z);
 			frame.rotation.set(0, -u.hull, 0, 'YXZ');
-			if (u.hp > 0) actor.pose(u, time, dt, pilot === u);
+			if (u.hp > 0) actor.pose(u, time, dt, pilot === u, !!seat);
 			else {
 				if (!Number.isFinite(actor.death)) actor.death = actor.rig ? u.lastHit : time;
 				// The tactical map caches static shadows between camera changes.
@@ -206,7 +206,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 					frame.position.y -= drop * .54;
 				}
 			}
-			if (seat) seat.place(frame, eye, actor.muzzles);
+			if (seat) seat.place(frame, eye, u.kind === 'soldier' ? [actor.muzzles[u.equipped]] : actor.muzzles);
 			else if (frame.visible) contacts.place(u);
 		}
 		uploadInstances(contacts.mesh.instanceMatrix, contacts.mesh.count);
