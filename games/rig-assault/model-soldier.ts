@@ -1,5 +1,5 @@
 import { Group, MathUtils, Quaternion, Vector3, type Mesh } from 'three';
-import { dark, glass, iron, orange, rubber, sides, type Foundry, type Paint, type Piece } from './model-foundry';
+import { dark, glass, iron, muzzle, orange, rubber, sides, type Foundry, type Paint, type Piece } from './model-foundry';
 import { mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Unit } from './types';
@@ -304,7 +304,7 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 			bend(thigh, shin, .455);
 		}
 	};
-	return { root, pose };
+	return { root, pose, muzzles: [muzzle(gun, 0, 0, -mounts.soldier[0][2]), muzzle(tube, 0, 0, -mounts.soldier[1][2])] };
 };
 
 // At map scale keep the helmet, sloping shoulders and split stance in three draws.
@@ -341,5 +341,5 @@ export const makeDistantSoldier = function (part: Piece, p: Paint) {
 		const swing = .42 * effort * Math.cos(Math.PI * (phase + .19));
 		for (const { s, leg } of legs) leg.rotation.set(s * (swing - .16 * (1 - effort)), 0, s * .11);
 	};
-	return { root, pose };
+	return { root, pose, muzzles: [muzzle(body, .144, 1.367, -1.13)] };
 };

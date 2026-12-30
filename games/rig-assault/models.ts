@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { specs } from './armory';
 import { uploadInstances } from './instances';
-import { dark, Foundry, iron, livery, sides, type Paint, type Piece } from './model-foundry';
+import { dark, Foundry, iron, livery, muzzle, sides, type Paint, type Piece } from './model-foundry';
 import { makeRig, rigFrame } from './model-rigs';
 import { makeDistantSoldier, makeSoldier } from './model-soldier';
 import { makeArmor, makeHeli } from './model-support';
@@ -69,7 +69,12 @@ const distant = function (kind: Kind, part: Piece, p: Paint) {
 		stride += dt * (Math.abs(u.speed) / h * 5 + 1.2);
 		for (const { leg, s } of legs) leg.rotation.x = s * Math.sin(stride) * Math.min(.55, Math.abs(u.speed) / h);
 	};
-	return { root, pose };
+	const muzzles = mounts[kind].map(function ([x, y, z], slot) {
+		if (walker) return muzzle(upper, x, y, specs[kind].guns[slot]?.burst === 1 ? -z : -.43 * r);
+		if (slot === 0 && kind !== 'heli') return muzzle(upper, x, y, -z);
+		return undefined;
+	});
+	return { root, pose, muzzles };
 };
 
 const makeContacts = function () {
@@ -199,5 +204,8 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 		contacts.mesh.material.dispose();
 		contacts.mesh.dispose();
 	};
-	return { update, dispose };
+	const muzzle = function (id: number, slot: 0 | 1) {
+		return pool.get(id)?.muzzles[slot];
+	};
+	return { update, dispose, muzzle };
 };

@@ -76,6 +76,9 @@ export type Sector = Point & {
 	contested: boolean;
 };
 export type Shot = Position & {
+	launch: Effect;
+	initial: number;
+	remaining: number;
 	kind: WeaponKind;
 	team: Team;
 	owner: number;
@@ -88,7 +91,9 @@ export type Effect = Position & {
 	kind: WeaponKind;
 	unit: number;
 	team: Team;
+	slot?: 0 | 1;
 	end?: Position;
+	tracerEnd?: Position;
 	target?: number;
 };
 export type Setup = {

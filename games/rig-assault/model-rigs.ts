@@ -1,7 +1,7 @@
 import { Group, Vector3 } from 'three';
 import { specs } from './armory';
 import {
-	dark, glass, iron, orange, rubber, sides, steel, type Foundry, type Paint, type Piece,
+	dark, glass, iron, muzzle, orange, rubber, sides, steel, type Foundry, type Paint, type Piece,
 } from './model-foundry';
 import { angle, mounts } from './sim-space';
 import { ground } from './terrain';
@@ -218,7 +218,13 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 		const barrel = part('gun' + slot, b => ordnance(b, kind, slot, z / scale, paint));
 		barrel.position.set(x / scale, y / scale - 8.4, 0);
 		torso.add(barrel);
-		return { barrel, slot };
+		const weapon = specs[kind].guns[slot].kind;
+		const front = -z / scale;
+		const tip = weapon === 'laser' ? muzzle(barrel, 0, -.09, front - .088)
+			: weapon === 'rockets' ? muzzle(barrel, .305, 0, front - .157)
+			: weapon === 'lrm' ? muzzle(barrel, 0, .305, front - .157)
+			: muzzle(barrel, kind === 'bastion' ? .34 : 0, 0, front - .055);
+		return { barrel, slot, tip };
 	});
 	const ankle = new Vector3(), hip = new Vector3(), bend = new Vector3(), reach = new Vector3();
 	const segment = function (limb: typeof pelvis, start: Vector3, end: Vector3) {
@@ -295,5 +301,5 @@ export const makeRig = function (kind: Rig, part: Piece, paint: Paint) {
 		}
 		initialized = true;
 	};
-	return { root, pose };
+	return { root, pose, muzzles: guns.map(gun => gun.tip) };
 };
