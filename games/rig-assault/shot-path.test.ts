@@ -1,11 +1,16 @@
 import { expect, test } from 'bun:test';
-import { Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Vector3 } from 'three';
-import { hardpoint } from './cockpit-weapons';
+import { Mesh, Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Foundry, livery, type Piece } from './model-foundry';
+import { makeRig } from './model-rigs';
+import { makeArmor, makeHeli } from './model-support';
 import { launchPath, shotPoint } from './shot-path';
-import type { Shot } from './types';
+import { createBattle, gunOrigin, sightOrigin } from './sim';
+import { minPitch } from './sim-space';
+import { ground } from './terrain';
+import type { Kind, Shot } from './types';
 
 test('a tracer stays on the muzzle-to-sight line across frames and continues smoothly past a miss', function () {
-	// The world launcher is high and wide of the cockpit pod. This rocket
+	// The posed launcher is offset from the simulated origin. This rocket
 	// crosses the sight at (0, 50, -16) after 100 ms and misses the target.
 	const shot: Shot = {
 		kind: 'rockets', team: 0, owner: 1, initial: 1.5, remaining: 1.375, convergenceTime: .1,
@@ -42,47 +47,95 @@ test('a close guided shot clears its tube on-axis and rejoins the missile before
 	expect(shotPoint(new Vector3(), shot, path, .09).distanceTo(shot)).toBeLessThan(.001);
 });
 
-test('a cockpit LRM climbs straight above its tube until it clears the view', function () {
+const pilot = async function (kind: Kind) {
+	const world = await createBattle({ seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+	try {
+		const unit = world.battle.units.find(u => u.team === 0 && u.kind === kind);
+		if (!unit) throw new Error('Missing ' + kind);
+		return { ...unit };
+	} finally {
+		await world.dispose();
+	}
+};
+
+const piece: Piece = function (_name, build, minSegments) {
+	const geometry = new Foundry(minSegments);
+	build(geometry);
+	return new Mesh(geometry.geometry());
+};
+
+test('the Lancer launches overhead without dragging a trail across the windscreen', async function () {
+	const unit = await pilot('lancer');
+	const eye = new Vector3().copy(sightOrigin(unit));
+	const origin = gunOrigin(unit, 0);
 	const round = function (age: number, range: number): Shot {
 		return {
-			kind: 'lrm', team: 0, owner: 1, initial: 5, remaining: 5 - age, convergenceTime: range / 140,
-			launch: { type: 'fire', kind: 'lrm', unit: 1, team: 0, slot: 0, x: 3.7, y: 0, z: -2.6 },
-			x: 3.7, y: 112 * age, z: -2.6 - 84 * age, vx: 0, vy: 112, vz: -84,
+			kind: 'lrm', team: 0, owner: unit.id, initial: 5, remaining: 5 - age, convergenceTime: range / 140,
+			launch: { type: 'fire', kind: 'lrm', unit: unit.id, team: 0, slot: 0, ...origin },
+			x: origin.x, y: origin.y + 112 * age, z: origin.z - 84 * age, vx: 0, vy: 112, vz: -84,
 		};
 	};
-	const material = new MeshBasicMaterial();
-	const pod = hardpoint('lancer', 'lrm', 1, material, function (x, y, z) {
-		const glow = new Mesh(new PlaneGeometry(), material);
-		glow.position.set(x, y, z);
-		return { glow, light() {} };
-	});
-	const frame = new Object3D();
-	frame.add(pod.anchor);
-	pod.pose(1, 0, 0, new Quaternion());
+	const rig = makeRig('lancer', piece, livery(false));
+	rig.pose(unit, 0, 0);
+	rig.seat.place(new Object3D().add(rig.root), eye, rig.muzzles);
+	const tube = rig.muzzles[0];
+	if (!tube) throw new Error('Missing LRM launcher');
 	for (const { aspect, vx, range } of [{ aspect: 16 / 9, vx: 12, range: 8 }, { aspect: 9 / 16, vx: 0, range: 140 }]) {
-		const camera = new PerspectiveCamera(66, aspect);
-		camera.add(frame);
-		const half = Math.tan(camera.fov * Math.PI / 360);
-		frame.scale.set(.41 * half * aspect, .41 * half, .41);
-		const path = launchPath(round(1 / 60, range), pod.glow, { vx, vz: 0 });
-		const tip = pod.glow.getWorldPosition(new Vector3()).project(camera);
+		const camera = new PerspectiveCamera(66 + Math.max(0, 1 - aspect) * 21, aspect);
+		camera.position.copy(eye);
+		camera.updateMatrixWorld();
+		const path = launchPath(round(1 / 60, range), tube, { vx, vz: 0 });
+		const tip = tube.getWorldPosition(new Vector3()).project(camera);
+		expect(tip.x).toBeGreaterThan(1);
+		expect(tip.y).toBeGreaterThan(0);
 		for (const tick of [1, 2, 3]) {
 			const age = tick / 60;
-			camera.position.x = vx * (age - 1 / 60);
+			camera.position.x = eye.x + vx * (age - 1 / 60);
 			camera.updateMatrixWorld();
 			const current = round(age, range);
 			const tail = shotPoint(new Vector3(), current, path, Math.max(0, age - .025)).project(camera);
 			const head = shotPoint(new Vector3(), current, path, age);
-			if (tick === 3) {
-				expect(tail.y).toBeGreaterThan(1);
-				if (range === 8) expect(head.distanceTo(current)).toBeLessThan(.001);
-				continue;
-			}
+			if (tick === 3 && range === 8) expect(head.distanceTo(current)).toBeLessThan(.001);
 			head.project(camera);
-			expect(Math.abs(tail.x - tip.x)).toBeLessThan(.01);
-			expect(Math.abs(head.x - tip.x)).toBeLessThan(.01);
-			expect(head.y).toBeGreaterThan(tail.y);
-			if (tick === 2) expect(head.y).toBeGreaterThan(1);
+			// Both ends of each segment must clear the same edge of the view.
+			expect(Math.max(Math.min(tail.x, head.x), Math.min(tail.y, head.y))).toBeGreaterThan(1);
 		}
+	}
+});
+
+test('a depressed cannon stays above ground without shifting on screen', async function () {
+	for (const kind of ['tank', 'turret'] as const) {
+		const unit = await pilot(kind);
+		unit.pitch = kind === 'tank' ? -.25 : minPitch;
+		const eye = new Vector3().copy(sightOrigin(unit));
+		const gun = gunOrigin(unit, 0);
+		expect(gun.y).toBeGreaterThan(ground(gun.x, gun.z));
+		const armor = makeArmor(kind === 'turret', piece, livery(false));
+		armor.pose(unit, 0, 0);
+		const tip = armor.muzzles[0];
+		if (!tip) throw new Error('Missing cannon');
+		const bearing = tip.getWorldPosition(new Vector3()).sub(armor.seat.eye.getWorldPosition(new Vector3()));
+		armor.seat.place(new Object3D().add(armor.root), eye, armor.muzzles);
+		const rendered = tip.getWorldPosition(new Vector3());
+		expect(rendered.y).toBeGreaterThan(ground(rendered.x, rendered.z));
+		expect(rendered.sub(eye).angleTo(bearing)).toBeLessThan(.001);
+	}
+});
+
+test('the Petrel chin gun tracks the sight without blocking it in reverse or banked flight', async function () {
+	const unit = await pilot('heli');
+	const heli = makeHeli(piece, livery(false));
+	const tip = heli.muzzles[0];
+	if (!tip) throw new Error('Missing chin gun');
+	unit.pitch = minPitch;
+	for (const [vz, turn] of [[40, 0], [-25, 1.2]] as const) {
+		unit.vz = vz;
+		unit.turnRate = turn;
+		heli.pose(unit, 0);
+		heli.root.updateMatrixWorld();
+		const sight = new Vector3(0, Math.sin(unit.pitch), -Math.cos(unit.pitch));
+		const ray = new Raycaster(heli.seat.eye.getWorldPosition(new Vector3()), sight);
+		expect(ray.intersectObjects([...heli.seat.parts])).toHaveLength(0);
+		expect(tip.getWorldDirection(new Vector3()).negate().angleTo(sight)).toBeLessThan(.001);
 	}
 });

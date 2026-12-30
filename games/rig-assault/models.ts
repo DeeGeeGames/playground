@@ -12,6 +12,8 @@ import { mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Kind, Unit } from './types';
 
+type ModelView = { pilot: Unit | undefined; body: 'exterior' | 'hidden' | 'cockpit'; detailScale: number };
+
 // Match the silhouettes, hardpoints and livery at the scale of the tactical map.
 // Articulate the walkers' legs and moving weapons even across the valley.
 const distant = function (kind: Kind, part: Piece, p: Paint) {
@@ -119,11 +121,11 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 		const { kind, team } = unit;
 		const coat = livery(team === 1);
 		const pieces: Mesh[] = [];
-		const part: Piece = function (name, make) {
+		const part: Piece = function (name, make, minSegments) {
 			const key = kind + '-' + team + '-' + name;
 			let geo = geometry.get(key);
 			if (!geo) {
-				const batch = new Foundry();
+				const batch = new Foundry(minSegments);
 				make(batch);
 				geo = batch.geometry();
 				geometry.set(key, geo);
@@ -134,10 +136,10 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			return mesh;
 		};
 		const rig = !far && rigFrame(kind) ? makeRig(kind, part, coat) : undefined;
-		const asset = rig ?? (far ? distant(kind, part, coat)
-			: kind === 'heli' ? makeHeli(part, coat)
+		const detailed = far ? undefined : rig ?? (kind === 'heli' ? makeHeli(part, coat)
 			: kind === 'soldier' ? makeSoldier(part, coat)
 			: makeArmor(kind === 'turret', part, coat));
+		const asset = detailed ?? distant(kind, part, coat);
 		const frame = new Group();
 		frame.add(asset.root);
 		scene.add(frame);
@@ -146,11 +148,12 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			collapse ??= rig?.beginCollapse(u);
 			collapse?.(age);
 		};
-		return { ...asset, rig, pieces, fall, frame, far, kind, team, death: Infinity, wreck: false, seen: 0 };
+		return { ...asset, rig, pieces, fall, frame, far, kind, team, seat: detailed?.seat, seated: false, death: Infinity, wreck: false, seen: 0 };
 	};
 	const pool = new Map<number, ReturnType<typeof build>>();
 	let last = 0, generation = 0;
-	const update = function (units: readonly Unit[], eye: Vector3, time: number, hiddenId: number | null, detailScale: number, tactical: boolean) {
+	const update = function (units: readonly Unit[], eye: Vector3, time: number, { pilot, body, detailScale }: ModelView) {
+		const tactical = !pilot;
 		const dt = Math.max(0, time - last);
 		generation++;
 		contacts.mesh.count = 0;
@@ -170,10 +173,19 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			}
 			actor.seen = generation;
 			const { frame } = actor;
-			frame.visible = u.id !== hiddenId;
+			const seat = pilot === u && body === 'cockpit' && u.hp > 0 ? actor.seat : undefined;
+			frame.visible = pilot !== u || body === 'exterior' || !!seat;
+			if (actor.seated !== !!seat) {
+				actor.seated = !!seat;
+				if (!seat) frame.scale.setScalar(1);
+				for (const piece of actor.pieces) {
+					piece.visible = !seat || seat.parts.includes(piece);
+					piece.castShadow = !seat;
+				}
+			}
 			frame.position.set(u.x, u.y, u.z);
 			frame.rotation.set(0, -u.hull, 0, 'YXZ');
-			if (u.hp > 0) actor.pose(u, time, dt);
+			if (u.hp > 0) actor.pose(u, time, dt, pilot === u);
 			else {
 				if (!Number.isFinite(actor.death)) actor.death = actor.rig ? u.lastHit : time;
 				// The tactical map caches static shadows between camera changes.
@@ -181,7 +193,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 				const age = time - actor.death;
 				if (actor.rig) actor.fall(u, age);
 				if (!actor.wreck && (!actor.rig || age >= .84)) {
-					if (!actor.rig) actor.pose(u, time, 0);
+					if (!actor.rig) actor.pose(u, time, 0, false);
 					actor.wreck = true;
 					for (const piece of actor.pieces) piece.material = charred;
 				}
@@ -194,7 +206,8 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 					frame.position.y -= drop * .54;
 				}
 			}
-			if (frame.visible) contacts.place(u);
+			if (seat) seat.place(frame, eye, actor.muzzles);
+			else if (frame.visible) contacts.place(u);
 		}
 		uploadInstances(contacts.mesh.instanceMatrix, contacts.mesh.count);
 		for (const [id, actor] of pool) {
@@ -218,7 +231,10 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 	};
 	const setVisible = function(id: number, visible: boolean) {
 		const actor = pool.get(id);
-		if (actor) actor.frame.visible = visible;
+		if (!actor) return false;
+		const previous = actor.frame.visible;
+		actor.frame.visible = visible;
+		return previous;
 	};
 	const muzzle = function (id: number, slot: 0 | 1) {
 		return pool.get(id)?.muzzles[slot];

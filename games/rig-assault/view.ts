@@ -23,8 +23,8 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	let inset: { x: number; y: number; width: number; height: number; fullFov: number } | undefined;
 	const terrain = buildLandscape(scene);
 	const { paint, charred, interior } = finish(terrain.noise);
-	const cockpit = createCockpit(camera, interior);
 	const models = createModels(scene, paint, charred);
+	const cockpit = createCockpit(camera, interior, models.muzzle);
 	const effects = battlefieldEffects(scene);
 	const vector = new T.Vector3();
 	const up = new T.Vector3(0, 1, 0);
@@ -88,8 +88,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			scope.rotation.set(pitch, -u.yaw, camera.rotation.z, 'YXZ');
 			scope.updateProjectionMatrix();
 		}
-		const hide = c.boarding >= .72 || eye.distanceTo(sight) < magnitude * .44 * chase;
-		return hide ? u.id : null;
+		return c.boarding >= .72 || eye.distanceTo(sight) < magnitude * .44 * chase;
 	};
 	let heading = 0;
 	const fly = function(c: Command) {
@@ -145,7 +144,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		renderer.shadowMap.autoUpdate = !!pilot || lastId !== null || previousBattle !== b || !renderer.shadowMap.enabled;
 		// The light's shadow count tells Three to refresh existing material programs on a quality switch.
 		terrain.sun.castShadow = renderer.shadowMap.enabled = Boolean(options.detail);
-		let hidden: number | null = null;
+		let hideHull = false;
 		if (c.descent < 1) {
 			inset = undefined;
 			map.right = c.width / (2 * c.scale);
@@ -157,22 +156,26 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			map.updateProjectionMatrix();
 		}
 		if (pilot) {
-			hidden = pilotView(c, pilot);
+			hideHull = pilotView(c, pilot);
 			if (c.descent < 1) {
 				fly(c);
-				if (c.descent < .88) hidden = null;
+				if (c.descent < .88) hideHull = false;
 			}
 		}
 		const eye = pilot ? camera : map;
 		// Panning or zooming the overhead camera never changes the distant unit models.
 		if (pilot || !sameStep || lastId !== null) {
-			const entry = T.MathUtils.smoothstep(c.boarding, .7, 1);
-			const muzzles = cockpit(pilot && !c.chase && entry > 0 ? pilot : undefined, b.time, entry);
+			const entry = hideHull && !c.chase ? T.MathUtils.smoothstep(c.boarding, .7, 1) : 0;
 			terrain.update(eye.position, b.time);
 			const detailFov = inset?.fullFov ?? camera.fov;
 			const magnification = pilot ? Math.tan(Math.PI * 66 / 360) / Math.tan(detailFov * Math.PI / 360) : 1;
-			models.update(b.units, eye.position, b.time, hidden, magnification * (options.detail ? 1.67 : 1), !pilot);
-			effects(b, hidden === null ? undefined : pilot, models.torso, (id, slot) => id === hidden ? muzzles?.[slot] : models.muzzle(id, slot), inset ? pilot?.id : undefined);
+			const detailScale = magnification * (options.detail ? 1.67 : 1);
+			// Switch the weapons with the hull under the boarding fade. Only
+			// the instrument panel continues to move as the camera settles.
+			const body = entry > 0 ? 'cockpit' : hideHull ? 'hidden' : 'exterior';
+			models.update(b.units, eye.position, b.time, { pilot, body, detailScale });
+			cockpit(entry > 0 ? pilot : undefined, b.time, entry);
+			effects(b, hideHull ? pilot : undefined, models.torso, models.muzzle, inset ? pilot?.id : undefined);
 		}
 		renderer.render(scene, eye);
 		if (pilot && inset) {
@@ -182,9 +185,9 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			renderer.setScissorTest(true);
 			renderer.shadowMap.autoUpdate = false;
 			camera.visible = false; // The cockpit is mounted to the main camera.
-			models.setVisible(pilot.id, false);
+			const visible = models.setVisible(pilot.id, false);
 			renderer.render(scene, scope);
-			models.setVisible(pilot.id, hidden === null);
+			models.setVisible(pilot.id, visible);
 			camera.visible = true;
 			renderer.setScissorTest(false);
 			renderer.setViewport(0, 0, w, h);

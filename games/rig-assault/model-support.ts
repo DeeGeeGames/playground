@@ -1,5 +1,6 @@
-import { Group } from 'three';
+import { Group, Quaternion } from 'three';
 import { dark, glass, iron, muzzle, orange, rubber, sides, steel, type Paint, type Piece } from './model-foundry';
+import { pilotSeat } from './model-seat';
 import { ground } from './terrain';
 import type { Unit } from './types';
 
@@ -61,8 +62,6 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 		b.tube(p.trim, [.62, .75, .54], .49, .16);
 		b.box(dark, [.79, .76, -.66], [.64, .37, .56], 'plate');
 		b.box(p.light, [.79, .77, -.96], [.49, .16, .06], 'signal');
-		b.box(p.trim, [-.85, .68, .06], [.51, .42, .74], 'armor');
-		b.tube(iron, [-.85, .7, -1.07], .083, 1.89, 'z');
 		b.tube(dark, [-1, 1.23, 1.46], .037, 2.58, 'y', .014);
 	});
 	const cannon = part('gun', function (b) {
@@ -71,12 +70,6 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 			b.tube(dark, [1.25, 0, -3.26], .36, 3.06, 'z');
 			b.tube(steel, [1.25, 0, -3.06], .42, .49, 'z');
 			b.tube(rubber, [1.25, 0, -4.79], .27, .06, 'z');
-			b.box(p.paint, [-1.5, 0, -.12], [1.57, 1.76, 3.31], 'stripe');
-			for (const s of sides) for (const t of sides) {
-				b.tube(steel, [-1.5 + s * .36, t * .39, -1.79], .32, .22, 'z');
-				b.tube(rubber, [-1.5 + s * .36, t * .39, -1.907], .26, .051, 'z');
-				b.tube(orange, [-1.5 + s * .36, t * .39, -1.951], .05, .089, 'z', .106);
-			}
 			return;
 		}
 		b.hull(iron, [0, 0, -1.91], [[-.51, 1.27, 1.29], [.44, .96, 1.19]]);
@@ -87,7 +80,21 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 		b.tube(iron, [0, 0, -7.2], .288, .79, 'z');
 		b.tube(rubber, [0, 0, -7.59], .21, .07, 'z');
 	});
-	turret.add(cap, cannon);
+	const secondary = part('secondary', function (b) {
+		if (!fixed) {
+			b.box(p.trim, [-.85, -.02, .06], [.51, .42, .74], 'armor');
+			b.tube(iron, [-.85, 0, -1.07], .083, 1.89, 'z');
+			return;
+		}
+		b.box(p.paint, [-1.5, 0, -.12], [1.57, 1.76, 3.31], 'stripe');
+		for (const s of sides) for (const t of sides) {
+			b.tube(steel, [-1.5 + s * .36, t * .39, -1.79], .32, .22, 'z');
+			b.tube(rubber, [-1.5 + s * .36, t * .39, -1.907], .26, .051, 'z');
+			b.tube(orange, [-1.5 + s * .36, t * .39, -1.951], .05, .089, 'z', .106);
+		}
+	});
+	secondary.position.y = fixed ? 0 : .7;
+	turret.add(cap, cannon, secondary);
 	turret.position.y = fixed ? 4.4 : 2.6;
 	root.add(chassis, turret);
 	const tracks = fixed ? [] : sides.map(function (s) {
@@ -101,8 +108,9 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 	});
 	const pose = function (u: Unit, _time: number, dt: number) {
 		turret.rotation.y = u.hull - u.yaw;
-		cannon.rotation.x = u.pitch;
+		cannon.rotation.x = secondary.rotation.x = u.pitch;
 		cannon.position.z = u.recoil[0] * (fixed ? .21 : .5);
+		secondary.position.z = u.recoil[1] * .08;
 		if (fixed) return;
 		const cos = Math.cos(u.hull), sin = Math.sin(u.hull);
 		// The tracks take the slope while the stabilized gun stays on the sight line.
@@ -111,9 +119,11 @@ export const makeArmor = function (fixed: boolean, part: Piece, p: Paint) {
 		for (const { track, s } of tracks) track.position.z = (track.position.z + dt * (u.speed - s * 1.94 * u.turnRate)) % .351;
 	};
 	const muzzles = fixed
-		? [muzzle(cannon, 1.25, 0, -4.82), muzzle(cannon, -1.14, .39, -1.99)]
-		: [muzzle(cannon, 0, 0, -7.625), muzzle(cap, -.85, .7, -2.015)];
-	return { root, pose, muzzles };
+		? [muzzle(cannon, 1.25, 0, -4.82), muzzle(secondary, -1.14, .39, -1.99)]
+		: [muzzle(cannon, 0, 0, -7.625), muzzle(secondary, -.85, 0, -2.015)];
+	// Look from the sensor housing or the commander's cupola, above the gun pivot.
+	const seat = pilotSeat(cap, fixed ? [0, 1.25, 0] : [.62, .78, .54], [cannon, secondary]);
+	return { root, pose, seat, muzzles };
 };
 
 export const makeHeli = function (part: Piece, p: Paint) {
@@ -142,17 +152,21 @@ export const makeHeli = function (part: Piece, p: Paint) {
 			b.tube(dark, [s * .97, 2.87, .89], .49, 3.56, 'z');
 			b.tube(steel, [s * .97, 2.87, 2.63], .61, .32, 'z');
 			b.tube(rubber, [s * .97, 2.87, 2.79], .52, .08, 'z');
+			b.box(iron, [s * .93, .7, .65], [.18, 1.18, .24], 'metal', [0, 0, .45 * s]);
+			b.tube(rubber, [s * 1.21, .33, .65], .32, .28, 'x');
+		}
+		b.tube(iron, [0, .69, -2.36], .113, .8);
+		b.tube(rubber, [0, .29, -2.36], .289, .21, 'x');
+	});
+	const wings = part('wings', function (b) {
+		for (const s of sides) {
 			b.box(p.paint, [s * 2.29, 2, .21], [3.32, .26, 1.67], 'plate', [0, -.14 * s, -.13 * s]);
 			b.tube(iron, [s * 2.91, 1.64, -.07], .37, 2.8, 'z');
 			b.tube(orange, [s * 2.91, 1.64, -1.42], .36, .14, 'z');
 			b.tube(iron, [s * 2.91, 1.64, -1.71], .09, .45, 'z', .32);
 			b.box(p.band, [s * 3.46, 1.89, .34], [.31, .17, 1.54], 'metal', [0, -.14 * s]);
 			b.box(p.light, [s * 3.95, 1.81, .37], [.16, .18, .39], 'signal');
-			b.box(iron, [s * .93, .7, .65], [.18, 1.18, .24], 'metal', [0, 0, .45 * s]);
-			b.tube(rubber, [s * 1.21, .33, .65], .32, .28, 'x');
 		}
-		b.tube(iron, [0, .69, -2.36], .113, .8);
-		b.tube(rubber, [0, .29, -2.36], .289, .21, 'x');
 	});
 	const main = part('main', function (b) {
 		b.tube(iron, [0, 0, 0], .59, .29);
@@ -176,7 +190,8 @@ export const makeHeli = function (part: Piece, p: Paint) {
 		b.tube(steel, [0, 0, -1.64], .22, .159, 'z');
 	});
 	chin.position.set(0, .89, -2.99);
-	root.add(fuselage, main, tail, chin);
+	root.add(fuselage, wings, main, tail, chin);
+	const stabilize = new Quaternion();
 	const pose = function (u: Unit, time: number) {
 		const side = u.vx * Math.cos(u.hull) + u.vz * Math.sin(u.hull);
 		const forward = u.vx * Math.sin(u.hull) - u.vz * Math.cos(u.hull);
@@ -184,7 +199,11 @@ export const makeHeli = function (part: Piece, p: Paint) {
 		root.rotation.x = -.004 * forward;
 		main.rotation.y = time * 26;
 		tail.rotation.x = time * 51;
+		// The pivot rides the airframe, but the gimbal holds the sight line
+		// through pitch and bank. The fixed wing pods still follow the hull.
 		chin.rotation.set(u.pitch, u.hull - u.yaw, 0, 'YXZ');
+		chin.quaternion.premultiply(stabilize.copy(root.quaternion).invert());
 	};
-	return { root, pose, muzzles: [muzzle(chin, 0, 0, -2.11), muzzle(fuselage, -2.91, 1.64, -1.935)] };
+	const seat = pilotSeat(fuselage, [0, 2.4, -2.51], [chin, wings]);
+	return { root, pose, seat, muzzles: [muzzle(chin, 0, 0, -2.11), muzzle(wings, -2.91, 1.64, -1.935)] };
 };

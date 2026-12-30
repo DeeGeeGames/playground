@@ -1,5 +1,6 @@
 import { Group, MathUtils, Quaternion, Vector3, type Mesh } from 'three';
 import { dark, glass, iron, muzzle, orange, rubber, sides, type Foundry, type Paint, type Piece } from './model-foundry';
+import { pilotSeat } from './model-seat';
 import { mounts } from './sim-space';
 import { ground } from './terrain';
 import type { Unit } from './types';
@@ -78,6 +79,7 @@ const rifle = function (b: Foundry, p: Paint) {
 	b.box(iron, [0, -.014, -.455], [.083, .119, .303]);
 	b.box(rubber, [.042, 0, -.453], [.008, .031, .126], 'matte');
 	b.box(dark, [0, .048, -.561], [.074, .018, .511]);
+	for (let i = 0; i < 9; i++) b.box(iron, [0, .061, -.535 - i * .031], [.072, .01, .017]);
 	b.box(dark, [0, -.126, -.488], [.061, .191, .102], 'grate', [.24]);
 	b.box(p.trim, [0, 0, -.724], [.077, .086, .282]);
 	for (let i = 0; i < 4; i++) b.box(dark, [0, .012, -.718 - i * .037], [.081, .032, .019]);
@@ -90,6 +92,11 @@ const rifle = function (b: Foundry, p: Paint) {
 	b.box(dark, [0, .063, -.431], [.078, .031, .142]);
 	b.tube(rubber, [0, .1, -.433], .046, .115, 'z');
 	b.tube(glass, [0, .1, -.492], .032, .009, 'z');
+	b.tube(iron, [0, .1, -.389], .05, .013, 'z');
+	b.tube(dark, [0, .1, -.371], .048, .017, 'z');
+	b.tube(0x204051, [0, .1, -.362], .035, .004, 'z');
+	b.tube(iron, [0, .148, -.44], .023, .017);
+	b.tube(rubber, [0, .158, -.44], .019, .005);
 	// Grip and support hand travel with the rifle, including during recoil.
 	b.oval(leather, [.013, -.083, -.355], [[-.068, .091, .117, .023], [.021, .115, .132], [.054, .103, .119]]);
 	b.oval(leather, [-.017, -.043, -.645], [[-.062, .108, .108], [.003, .119, .139], [.063, .067, .126, 0, -.025]]);
@@ -102,6 +109,8 @@ const rifle = function (b: Foundry, p: Paint) {
 const launcher = function (b: Foundry, p: Paint) {
 	const length = mounts.soldier[1][2];
 	b.tube(p.trim, [0, 0, -.218], .057, length + .32, 'z');
+	for (const z of [-.39, -.62]) b.tube(iron, [0, 0, z], .061, .032, 'z');
+	b.box(dark, [0, .056, -.511], [.04, .014, .21], 'grate');
 	for (const z of [-length + .047, .327]) {
 		b.tube(iron, [0, 0, z], .069, .094, 'z');
 		b.tube(orange, [0, 0, z], .071, .022, 'z');
@@ -197,8 +206,8 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 	const root = new Group(), upper = new Group();
 	const torso = part('jacket', b => jacket(b, p));
 	const head = part('helmet', b => helmet(b, p));
-	const gun = part('rifle', b => rifle(b, p));
-	const tube = part('launcher', b => launcher(b, p));
+	const gun = part('rifle', b => rifle(b, p), 16);
+	const tube = part('launcher', b => launcher(b, p), 16);
 	upper.add(torso, head, gun, tube);
 	root.add(upper);
 	const limbs = sides.map(function (s) {
@@ -235,7 +244,7 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 	const [gx, gy] = mounts.soldier[0], [lx, ly] = mounts.soldier[1];
 	const deploy = new Quaternion();
 	let phase = 0, ready = 0, raised = 0;
-	const pose = function (u: Unit, time: number, dt: number) {
+	const pose = function (u: Unit, time: number, dt: number, piloted: boolean) {
 		const cos = Math.cos(u.hull), sin = Math.sin(u.hull);
 		const { speed, effort: run, cadence } = soldierGait(u);
 		const forward = (u.vx * sin - u.vz * cos) / Math.max(1, speed);
@@ -252,20 +261,23 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 		const breath = .006 * Math.sin(time * 3 + u.id);
 		upper.rotation.y = u.hull - u.yaw;
 		torso.position.set(sway, .965 + rise + breath, 0);
-		torso.rotation.set(-.07 - .16 * drive + .12 * u.pitch, -.32 - .12 * swing, -.08 * run * side, 'YXZ');
-		// Low ready until engaging. Pivot both weapons at their simulation mounts.
-		ready = u.recoil[0] ? 1 : Math.max(ready - dt * 2.8, Math.min(1, u.lock * 3));
+		// Manual aim keeps the weapon shouldered between shots in both views.
+		ready = piloted || u.recoil[0] ? 1 : Math.max(ready - dt * 2.8, Math.min(1, u.lock * 3));
 		raised = Math.max(u.recoil[1], u.lock, raised - dt * 3);
+		// Straighten out of the running lean and follow the stock when aiming
+		// overhead, keeping the shooter's eye clear of the rear sight.
+		const brace = ready * (.1 * drive + .34 * Math.max(0, u.pitch));
+		torso.rotation.set(-.07 - .16 * drive + .12 * u.pitch + brace, -.32 - .12 * swing, -.08 * run * side, 'YXZ');
 		head.position.set(.041 * ready, .621, -.13).applyQuaternion(torso.quaternion).add(torso.position);
 		head.rotation.set(u.pitch * .68 - .05, 0, -.12 * ready);
 		const lower = 1 - ready;
-		gun.position.set(gx + sway * lower, gy + lower * (rise + breath), 0);
+		gun.position.set(gx + sway * lower, gy + rise + breath, 0);
 		gun.rotation.set(u.pitch * (1 - .3 * lower) - lower * (.18 + .13 * run), (.46 - .08 * swing) * lower, 0, 'YXZ');
 		gun.translateZ(.12 * u.recoil[0] * (1 - u.recoil[0]));
 
 		// The telescoping tube rides on the pack until the seeker acquires a target.
 		tube.position.set(-.205, .347, .153).applyQuaternion(torso.quaternion).add(torso.position);
-		tube.position.lerp(end.set(lx, ly, 0), raised);
+		tube.position.lerp(end.set(lx, ly + rise + breath, 0), raised);
 		tube.quaternion.copy(torso.quaternion);
 		tube.rotateZ(.15);
 		tube.rotateX(Math.PI / 2);
@@ -304,7 +316,8 @@ export const makeSoldier = function (part: Piece, p: Paint) {
 			bend(thigh, shin, .455);
 		}
 	};
-	return { root, pose, muzzles: [muzzle(gun, 0, 0, -mounts.soldier[0][2]), muzzle(tube, 0, 0, -mounts.soldier[1][2])] };
+	const seat = pilotSeat(head, [0, .139, 0], [gun, tube, ...limbs.flatMap(({ arm, wrist }) => [arm, wrist])]);
+	return { root, pose, seat, muzzles: [muzzle(gun, 0, 0, -mounts.soldier[0][2]), muzzle(tube, 0, 0, -mounts.soldier[1][2])] };
 };
 
 // At map scale keep the helmet, sloping shoulders and split stance in three draws.
