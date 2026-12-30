@@ -1,7 +1,9 @@
+import { createControls } from './controls';
+import { briefing, chapters } from './guide';
 import type { Battle, Setup, Team } from './types';
 
 export type Device = 'pad' | 'keys' | 'touch';
-type Page = 'title' | 'brief' | 'guide' | 'settings' | 'pause' | 'abandon' | 'result' | 'loading' | 'failure';
+type Page = 'controls' | 'title' | 'brief' | 'guide' | 'settings' | 'pause' | 'abandon' | 'result' | 'loading' | 'failure';
 type Item = [string, () => void, string, ((direction: number) => void) | undefined];
 const storageKey = 'rig-assault.preferences.v1';
 const read = function(key: string, fallback: number, max: number): number {
@@ -37,6 +39,7 @@ export const createMenu = function(
 	let page: Page = 'title';
 	let returnTo: Page = 'title';
 	let device: Device = navigator.maxTouchPoints ? 'touch' : 'keys';
+	let controls: ReturnType<typeof createControls> | undefined;
 	let index = 0;
 	let rows: Item[] = [];
 	let difficulty: Setup['difficulty'] = 'Regular';
@@ -53,6 +56,7 @@ export const createMenu = function(
 		});
 	};
 	const open = function(next: Page, row = 0) {
+		controls = undefined;
 		page = next;
 		element.hidden = false;
 		element.scrollTop = 0;
@@ -75,11 +79,12 @@ export const createMenu = function(
 		start({ difficulty, formation, seed: Math.floor(Math.random() * 1000000) });
 	};
 	const render = function() {
+		if (page === 'controls') {
+			if (!controls) controls = createControls(element, device, returnTo === 'pause', () => open('settings'), tick);
+			return;
+		}
 		const pad = device === 'pad';
 		const touch = device === 'touch';
-		const bind = function(gamepad: string, keyboard: string, mobile: string) {
-			return '<strong>' + (pad ? gamepad : touch ? mobile : keyboard) + '</strong>';
-		};
 		let text = '';
 		let note = '';
 		rows = [];
@@ -102,11 +107,7 @@ export const createMenu = function(
 				button('Experiments', function() { location.href = '../../'; }, '↗');
 				break;
 			case 'brief':
-				heading('Instant action   /   Sector control', 'Kestrel Pass',
-					'Hold the refinery, relay and depot. Each sector earns one point per second. First to <strong>500</strong> wins.<br><br>Start paused. ' +
-					bind('D-pad ← →', '1 / 2 / 3', 'Squad') + ' selects a squad. ' +
-					bind('Move LS and press A', 'Right-click', 'Tap') + ' on a sector to secure it. ' +
-					bind('Y', 'Tab', 'Pilot') + ' puts you in the lead unit.');
+				heading('Instant action   /   Sector control', 'Kestrel Pass', briefing(device));
 				button('Deploy', launch, '30 vs 30');
 				choice('Task force', formation, function(d) { formation = rotate(formations, formation, d); });
 				choice('Enemy', difficulty, function(d) { difficulty = rotate(difficulties, difficulty, d); });
@@ -129,6 +130,7 @@ export const createMenu = function(
 				break;
 			case 'settings': {
 				heading('Systems', 'Settings');
+				button('Controls', function() { open('controls'); }, '›');
 				const setting = function(key: keyof typeof options, label: string, value: string, size: number) {
 					choice(label, value, function(d) { options[key] = (options[key] + d + size) % size; });
 				};
@@ -146,19 +148,8 @@ export const createMenu = function(
 				break;
 			}
 			case 'guide': {
-				const chapters = [
-					['Orders', bind('LS cursor · RS pan · ↑ ↓ zoom', 'Drag to select · WASD pan · Wheel zoom', 'Drag to pan · + / − zoom'),
-						bind('A selects · Hold A and drag LS for a group · LB / RB cycle', 'Click to select · [ ] cycle · Shift adds · 1–3 squads', 'Tap to select · Next cycles · Squad selects group') +
-						'. Pick a unit, then ' + bind('press A', 'right-click', 'tap') + ' on ground to advance, red to attack or A/B/C to capture. In a crowd, ' + bind('View', 'C', 'the top sector buttons') + ' orders capture. ' + bind('LS click holds · RS click delegates', 'H holds · R delegates', 'Hold stops · Auto delegates') + '.'],
-					['Handoff', bind('Y pilot / command · Map LT pause / RT slow · Pilot ↑ pause / ↓ slow', 'Tab pilot / command · Space pause · T slow', 'Pilot / Map · Pause · ¼ speed'),
-						'Your orders stay on the visor. Returning to command hands the controls back to the crew. Keep mobile units inside the ring to take a sector. Losses return in waves. Fixed turrets are gone for good.'],
-					['Fire control', bind('RS aim · RT / LT fire · RB optics · X camera', 'Mouse aim · Left / right fire · Shift optics · V camera', 'Drag right to aim · 1 / 2 fire · Zoom · View'),
-						'Fire through the gun reticle. Lead moving targets and wait for guided lock. Lancers can loft missiles over cover using allied spotters. At maximum heat both weapons shut down until heat falls to 40%.'],
-					['Movement', bind('LS drive · LB brake · A align · B recenter', 'WASD drive · F brake · E align · Q recenter', 'Left stick drives · Align turns chassis'),
-						'Rigs and tanks turn under an independent sight. Align to walk where you aim. Hit their thinner rear armor. Soldiers and gunships strafe. Gunships climb or dive with ' + bind('A / B', 'E / Q', '↑ / ↓') + '. Turrets only rotate.'],
-				];
-				const info = chapters[chapter];
-				if (info) heading('Field manual   /   0' + (chapter + 1) + ' of 04', info[0] ?? '', info[1] + '<br><br>' + info[2]);
+				const info = chapters(device)[chapter];
+				if (info) heading('Field manual   /   0' + (chapter + 1) + ' of 04', info[0], info[1]);
 				choice('Page', String(chapter + 1) + ' / 4', function(d) { chapter = (chapter + d + 4) % 4; });
 				button('Back', back);
 				break;
@@ -204,15 +195,18 @@ export const createMenu = function(
 	document.addEventListener('fullscreenchange', function() { if (page === 'settings' && !element.hidden) render(); });
 	return {
 		open,
+		get controls() { return controls; },
 		get active() { return !element.hidden; },
 		get outcome() { return page === 'result' ? winner : null; },
 		hide() { element.hidden = true; },
 		device(next: Device, repaint: boolean) {
 			if (device === next) return;
 			device = next;
+			controls?.device(next);
 			if (!element.hidden && repaint) render();
 		},
 		action(key: string) {
+			if (controls) { controls.navigate(key); return; }
 			if (key === 'up' || key === 'down') focus(index + (key === 'up' ? -1 : 1));
 			else if (key === 'back' || key === 'menu') back();
 			else if (key === 'left' || key === 'right') rows[index]?.[3]?.(key === 'left' ? -1 : 1);

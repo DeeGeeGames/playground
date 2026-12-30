@@ -1,3 +1,4 @@
+@import "./controls.css";
 @font-face{font-family:Barlow;src:url(./fonts/barlow-latin-600.woff2)}
 @font-face{font-family:Condensed;src:url(./fonts/barlow-condensed-latin-700.woff2)}
 * { box-sizing:border-box; user-select:none; -webkit-tap-highlight-color:transparent }

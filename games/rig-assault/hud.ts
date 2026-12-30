@@ -1,4 +1,5 @@
 import { isRig, specs } from './armory';
+import { bindingLabel, movementKeys, type Action } from './bindings';
 import { letters, orderInfo, squads, type Command } from './command';
 import type { Input } from './input';
 import { drawVisor } from './visor';
@@ -54,6 +55,7 @@ const icon = function(g: Graphics, u: Unit, x: number, y: number, compact: boole
 
 const tactical = function(g: Graphics) {
 	const { ctx, w, h, c, compact, touch, pad, small, text, line, circle, panel, rect, button } = g;
+	const key = function(action: Action) { return bindingLabel('command', action, pad); };
 	const b = c.battle;
 	rect(0, 0, w, h, '#0b233a62');
 	const lo = c.project({ x: -600, z: -600 }), hi = c.project({ x: 600, z: 600 });
@@ -121,18 +123,30 @@ const tactical = function(g: Graphics) {
 		text(n === 1 ? spec.role + '   ·   ' + Math.ceil(100 * hp) + '%' : 'Lead   /   ' + specs[lead.kind].name, 24, infoY + (compact ? 32 : 43), small, cyan, 'left', width - 22);
 		text(c.orderText(lead), 24, infoY + (compact ? 50 : 65), small, gold, 'left', width - 27);
 		if (!compact) text(spec.guns.map(gun => gun.name + ' ' + gun.range + 'm').join('   /   '), 24, infoY + 85, small - 1, dim, 'left', width - 30);
-	} else text(pad ? 'A   Select a unit' : 'Select a blue unit', 24, infoY + 42, small, cyan);
+	} else text(pad ? key('pick') + '   Select a unit' : 'Select a blue unit', 24, infoY + 42, small, cyan, 'left', width - 24);
 	if (!compact) {
 		panel(12, 67, 181, 147);
 		text('7th   /   Task force', 26, 86, small + 1, gold);
 		for (const [i, squad] of squads.slice(0, 3).entries()) {
 			const units = c.friendlies.filter(u => u.squad === i);
-			const key = ['one', 'two', 'three'][i];
-			if (key) button(key, (pad ? '' : (i + 1) + '    ') + squad + '       ' + units.length + ' / 9', 22, 101 + i * 35, 160, 30, lead?.squad === i && n > 1);
+			const action = (['one', 'two', 'three'] as const)[i];
+			if (!action) continue;
+			const prefix = pad ? '' : (touch ? i + 1 : key(action)) + '    ';
+			button(action, prefix + squad + '       ' + units.length + ' / 9', 22, 101 + i * 35, 160, 30, lead?.squad === i && n > 1);
 		}
 		if (!touch) {
-			const help = pad ? ['LS   Cursor      RS   Pan', '← →   Squad      ↑ ↓   Zoom', 'LB  RB   Cycle unit', 'X   Group      B   Clear', 'Hold A + LS   Box select', 'View   Secure sector', 'LS click   Hold position', 'RS click   Free orders']
-				: ['Drag   Box select', 'Shift   Add to group', 'WASD   Pan     Wheel   Zoom', '[   ]    Cycle unit', 'C   Secure sector', 'H   Hold position', 'R   Free orders'];
+			const help = pad ? [
+				'LS   Cursor      RS   Pan',
+				key('left') + ' ' + key('right') + '   Squad      ' + key('in') + ' ' + key('out') + '   Zoom',
+				key('group') + '   Group      ' + key('clear') + '   Clear',
+				'Hold ' + key('pick') + ' + LS   Box select',
+			] : [
+				'Hold ' + key('pick') + ' + drag   Box select',
+				key('add') + '   Add to group',
+				movementKeys('command') + '   Pan     Wheel   Zoom',
+			];
+			help.push(key('prev') + '  ' + key('next') + '   Cycle unit', key('secure') + '   Secure sector',
+				key('hold') + '   Hold position', key('auto') + '   Free orders');
 			panel(w - 210, 68, 196, 36 + help.length * 22);
 			text('Command', w - 197, 85, small, gold);
 			help.forEach((label, i) => text(label, w - 197, 109 + 22 * i, small - 1, dim, 'left', 170));
@@ -162,11 +176,12 @@ const tactical = function(g: Graphics) {
 		button('out', '−', w - 49, 99, 40, 38);
 	}
 	const actions = touch ? [['next', 'Next'], ['right', 'Squad'], ['hold', 'Hold'], ['auto', 'Auto'], ['toggle', 'Pilot']]
-		: [['pick', pad ? 'A   ' + context : 'Click   Select   /   RMB   Order'], ['toggle', (pad ? 'Y' : 'Tab') + '   Pilot ' + (lead ? specs[lead.kind].name : '')]];
+		: [['pick', key('pick') + '   ' + (pad ? context : 'Select   /   ' + key('order') + '   Order')],
+			['toggle', key('toggle') + '   Pilot ' + (lead ? specs[lead.kind].name : '')]];
 	const cell = Math.min(touch ? 102 : 235, (w - 22) / actions.length);
 	const start = (w - cell * actions.length) / 2;
-	actions.forEach(function([key, label], i) {
-		if (key && label) button(key, label, start + i * cell + 2, h - bottom, cell - 4, bottom - 7, key === 'toggle' && !!lead);
+	actions.forEach(function([action, label], i) {
+		if (action && label) button(action, label, start + i * cell + 2, h - bottom, cell - 4, bottom - 7, action === 'toggle' && !!lead);
 	});
 };
 
@@ -196,10 +211,12 @@ const status = function(g: Graphics) {
 	}
 	const span = narrow ? (w - 5 * cw - 18) / 2 : compact ? 92 : 112;
 	const left = narrow ? 4 : 12;
-	const prompt = function(a: string, b: string) { return touch ? '' : (pad ? a : b) + '  '; };
-	button('pause', (narrow && !pad ? '' : prompt(unit ? '↑' : 'LT', 'Space')) + (c.paused ? 'Run' : 'Pause'), left, top, span, size, c.paused);
-	button('slow', (narrow && !pad ? '' : prompt(unit ? '↓' : 'RT', 'T')) + (c.slow && !c.paused ? '1×' : '¼×'), narrow ? w - span - 4 : left + span + 5, top, narrow ? span * .5 : 70, size, c.slow);
-	button('menu', narrow ? '≡' : prompt('☰', 'Esc') + 'Menu', narrow ? w - span * .45 - 3 : w - 102, top, narrow ? span * .45 : 90, size);
+	const prompt = function(action: 'pause' | 'slow') {
+		return touch || (narrow && !pad) ? '' : bindingLabel(unit ? 'pilot' : 'command', action, pad) + '  ';
+	};
+	button('pause', prompt('pause') + (c.paused ? 'Run' : 'Pause'), left, top, span, size, c.paused);
+	button('slow', prompt('slow') + (c.slow && !c.paused ? '1×' : '¼×'), narrow ? w - span - 4 : left + span + 5, top, narrow ? span * .5 : 70, size, c.slow);
+	button('menu', narrow ? '≡' : touch ? 'Menu' : pad ? '☰  Menu' : 'Esc  Menu', narrow ? w - span * .45 - 3 : w - 102, top, narrow ? span * .45 : 90, size);
 	const side = !unit && h < 435 && w > h;
 	const planning = side ? 'Plan orders' : 'Planning   /   Give orders or pilot a unit';
 	const banner = c.noticeLife > 0 ? c.notice : c.paused ? c.planning ? planning : 'Tactical pause' : c.slow ? 'Quarter speed' : '';
@@ -215,7 +232,7 @@ const status = function(g: Graphics) {
 		const size = Math.min(152, w * .3);
 		const x = c.chase && !compact ? 20 : mid - size / 2;
 		const y = c.chase && !compact ? 64 : h - 42;
-		button('toggle', (pad ? 'Y' : 'Tab') + '   Command', x, y, size, 34);
+		button('toggle', bindingLabel('pilot', 'toggle', pad) + '   Command', x, y, size, 34);
 	}
 };
 
