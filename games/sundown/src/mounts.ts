@@ -1,3 +1,4 @@
+import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { clamp, type Point, type Ship, type Shot, type World } from './model';
 
@@ -56,14 +57,11 @@ export const muzzle = function (s: Ship, barrel: number, type: Shot['type'], sid
 
 // Test both pre-fire sight lines and the segment each round traverses in a
 // simulation tick. A moving ship can still duck behind cover after launch.
-export const blocked = function (w: World, a: Point, b: Point) {
-	const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
-	const length = x*x + y*y + z*z;
-	if (!length) return false;
-	const crosses = function (p: Point, radius: number) {
-		const dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z;
-		const t = clamp((dx*x + dy*y + dz*z) / length, 0, 1);
-		return (dx - t*x)**2 + (dy - t*y)**2 + (dz - t*z)**2 <= radius**2;
+export const blocked = function (w: World, from: Point, to: Point) {
+	if (from.x === to.x && from.y === to.y && from.z === to.z) return false;
+	const path = { from, to };
+	const crosses = function (position: Point, radius: number) {
+		return castShape3D(path, { position, shape: { radius } }) !== undefined;
 	};
 	for (const rock of w.rocks) if (crosses(rock, rock.radius)) return true;
 	for (const site of w.localSites) {

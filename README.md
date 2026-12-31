@@ -49,7 +49,8 @@ by ECSpresso inside that game's world.
 - `lit-html` for DOM menus and HUDs; Howler for browser audio.
 - `shared/lifecycle.ts` for page and hot-reload cleanup. A game initializer
   returns its disposer and must clean up a partial startup before throwing.
-- `shared/input.ts` releases a game's bound keyboard keys when focus is lost.
+- `shared/input.ts` handles denied gamepad access and held controls on focus
+  changes. ECSpresso's input plugin clears held keys on blur.
 
 Install only project-wide dependencies at the root. Choose physics, timing,
 rendering, and screen behavior per game; there is no shared singleton world or

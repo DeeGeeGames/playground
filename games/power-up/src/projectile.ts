@@ -1,12 +1,10 @@
 import { SIMULATION_GROUP } from './hit-stop';
 import { definePlugin, defineSystemRef } from 'ecspresso';
-import { collisionSystems, type CollisionComponentTypes } from 'ecspresso/plugins/physics/collision';
+import { castShape, collisionSystems, type CollisionComponentTypes } from 'ecspresso/plugins/physics/collision';
 import type { Physics2DOwnComponentTypes } from 'ecspresso/plugins/physics/physics2D';
 import { transformSystems, type TransformWorldConfig } from 'ecspresso/plugins/spatial/transform';
 import { createCombatVolume, getCombatContact, layers, type CombatContact, type CombatVolume } from './combat';
-
-interface Point { readonly x: number; readonly y: number }
-interface Box extends Point { readonly width: number; readonly height: number }
+import { centeredBox, type Box, type Point } from './rectangle-geometry';
 
 export interface Projectile {
 	velocity: Point;
@@ -31,27 +29,9 @@ export interface ProjectileSweep {
 	contacts: readonly ProjectileContact[];
 }
 
-// Slab test against the target expanded by the projectile's half extents.
-// Strict positive overlap matches combat AABBs: edge/corner tangency alone misses.
-// fraction is the entry boundary of that overlap; starting overlap returns zero.
 export const sweepAABB = function (from: Point, to: Point, size: Pick<Box, 'width' | 'height'>, target: Box): number | undefined {
-	let enter = -Infinity;
-	let exit = Infinity;
-	for (const axis of ['x', 'y'] as const) {
-		const half = (axis === 'x' ? target.width + size.width : target.height + size.height) / 2;
-		const low = target[axis] - half;
-		const high = target[axis] + half;
-		const delta = to[axis] - from[axis];
-		if (delta === 0) {
-			if (from[axis] <= low || from[axis] >= high) return undefined;
-			continue;
-		}
-		const a = (low - from[axis]) / delta;
-		const b = (high - from[axis]) / delta;
-		enter = Math.max(enter, Math.min(a, b));
-		exit = Math.min(exit, Math.max(a, b));
-	}
-	return Math.max(enter, 0) < Math.min(exit, 1) ? Math.max(enter, 0) : undefined;
+	const shape = { width: size.width, height: size.height };
+	return castShape({ from, to, shape, strict: true }, centeredBox(target))?.fraction;
 };
 
 // Spawn as a root entity. No rigidBody (no gravity/solver), and no collisionLayer
@@ -126,6 +106,7 @@ export const projectiles = definePlugin('projectiles')
 					const contacts: ProjectileContact[] = [];
 					const from = projectile.previous;
 					const to = { x: localTransform.x, y: localTransform.y };
+					// The sweep reports the projectile center. The cast point lies on the contact surface.
 					const contactAt = function (fraction: number) {
 						return { fraction, position: { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction } };
 					};

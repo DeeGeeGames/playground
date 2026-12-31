@@ -1,5 +1,4 @@
 import { mountGame } from '../../../shared/lifecycle';
-import { releaseKeysOnBlur } from '../../../shared/input';
 import { Graphics } from 'pixi.js';
 import { createRenderer2DPlugin } from 'ecspresso/plugins/rendering/renderer2D';
 import { createGameBuilder, spawnLevel, PLATFORM, PLAYER, ENEMY } from './game';
@@ -133,13 +132,7 @@ const start = async function (container: HTMLElement) {
 		gameplayButton.addEventListener('click', showGameplay);
 		testButton.addEventListener('click', showTest);
 		restartButton.addEventListener('click', showGameplay);
-		// The input plugin owns listeners but does not clear held keys on blur.
-		// Release its tracked keyboard inputs when focus leaves the game.
-		const detachKeyboardReset = releaseKeysOnBlur(['a', 'A', 'd', 'D', 'ArrowLeft', 'ArrowRight', ' ', 'j', 'J', 'k', 'K']);
-		return async function () {
-			detachKeyboardReset();
-			await dispose();
-		};
+		return dispose;
 	} catch (error) {
 		await dispose();
 		throw error;

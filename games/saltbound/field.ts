@@ -1,3 +1,4 @@
+import { firstHit3D, type CastTarget3D } from 'ecspresso/plugins/physics/collision3D';
 import { Box3, Ray, Vector3 } from 'three';
 import type { Building, Point, Position, Section, Sim, Unit } from './types';
 
@@ -18,7 +19,7 @@ export const forward = function (yaw: number, pitch: number) {
 	return new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 };
 
-const bounds = function (b: Building, margin = 0) {
+const bounds = function (b: Building, margin: number) {
 	return new Box3(
 		new Vector3(b.x - b.w / 2 - margin, -1, b.z - b.d / 2 - margin),
 		new Vector3(b.x + b.w / 2 + margin, b.h, b.z + b.d / 2 + margin),
@@ -49,54 +50,46 @@ export const move = function (sim: Sim, unit: Unit, dest: Point) {
 	unit.z = clamp(unit.z, -limit, limit);
 };
 
-// Building footprints are immutable for a sortie. Keep their static collision boxes
-// across queries without retaining the map after the pilot returns to port.
-const cover = new WeakMap<Building, Box3>();
-const obstruction = function (buildings: readonly Building[], ray: Ray, length: number) {
-	const contact = new Vector3();
-	let closest = length;
-	for (const building of buildings) {
-		let box = cover.get(building);
-		if (!box) {
-			box = bounds(building);
-			cover.set(building, box);
-		}
-		if (box.containsPoint(ray.origin)) return 0;
-		if (ray.intersectBox(box, contact)) closest = Math.min(closest, contact.distanceTo(ray.origin));
-	}
-	if (ray.direction.y < 0) closest = Math.min(closest, -ray.origin.y / ray.direction.y);
-	return closest;
+// Buildings stay fixed for the sortie. Cover precedes units so it wins exact ties.
+const cover = new WeakMap<readonly Building[], readonly CastTarget3D<null>[]>();
+const scenery = function ({ buildings }: Sim['mission']) {
+	const cached = cover.get(buildings);
+	if (cached) return cached;
+	const targets: CastTarget3D<null>[] = buildings.map(function ({ x, z, w, h, d }) {
+		return { id: null, position: { x, y: (h - 1) / 2, z }, shape: { width: w, height: h + 1, depth: d } };
+	});
+	targets.push({
+		id: null,
+		intersect({ from, to }) {
+			if (to.y >= from.y || to.y >= 0) return;
+			return Math.max(0, from.y / (from.y - to.y));
+		},
+	});
+	cover.set(buildings, targets);
+	return targets;
+};
+
+// Allow for roundoff when different boxes share a face or a shot ends on it.
+const fractionTolerance = 1e-12;
+const impact = function (from: Position, to: Position, targets: readonly CastTarget3D<Unit | null>[]) {
+	if (from.x === to.x && from.y === to.y && from.z === to.z) return;
+	const hit = firstHit3D({ from, to }, targets, { tieTolerance: fractionTolerance });
+	return hit && hit.fraction < 1 - fractionTolerance ? hit : undefined;
 };
 
 export const visible = function (sim: Sim, from: Position, to: Position) {
-	const start = new Vector3().copy(from);
-	const delta = new Vector3().subVectors(to, start);
-	const length = delta.length();
-	return obstruction(sim.mission.buildings, new Ray(start, delta.normalize()), length) >= length;
+	return !impact(from, to, scenery(sim.mission));
 };
 
-// The same segment test drives the scope, hitscan fire, and swept projectile collisions.
 export const trace = function (sim: Sim, source: Unit, from: Position, to: Position) {
-	const start = new Vector3().copy(from);
-	const delta = new Vector3().subVectors(to, start);
-	const length = delta.length();
-	const ray = new Ray(start, delta.normalize());
-	let closest = obstruction(sim.mission.buildings, ray, length);
-	let target: Unit | null = null;
-	const contact = new Vector3();
+	const targets: CastTarget3D<Unit | null>[] = [...scenery(sim.mission)];
 	for (const unit of sim.units) {
 		if (unit.hp <= 0 || unit.kind === 'tower' && unit !== sim.tower || (unit.team === 'hostile') === (source.team === 'hostile')) continue;
-		const box = new Box3(
-			new Vector3(unit.x - unit.radius, unit.y, unit.z - unit.radius),
-			new Vector3(unit.x + unit.radius, unit.y + unit.height, unit.z + unit.radius),
-		);
-		if (!box.containsPoint(start) && !ray.intersectBox(box, contact)) continue;
-		const travel = box.containsPoint(start) ? 0 : start.distanceTo(contact);
-		if (travel >= closest) continue;
-		closest = travel;
-		target = unit;
+		const { radius, height } = unit;
+		targets.push({ id: unit, position: unit, shape: { width: radius * 2, height, depth: radius * 2, offsetY: height / 2 } });
 	}
-	return { at: ray.at(closest, contact), target, blocked: closest < length };
+	const hit = impact(from, to, targets);
+	return { at: new Vector3().copy(hit?.point ?? to), target: hit?.id ?? null, blocked: !!hit };
 };
 
 export const sectionAt = function (unit: Unit, at: Position, facing = unit.yaw): Section {

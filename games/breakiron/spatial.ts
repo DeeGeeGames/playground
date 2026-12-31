@@ -1,3 +1,4 @@
+import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import type { Block } from './maps';
 
 export interface Ground { x: number; z: number }
@@ -11,21 +12,35 @@ export const between = function (a: Point, b: Point, fraction: number) {
 	return { x: lerp(a.x, b.x, fraction), y: lerp(a.y, b.y, fraction), z: lerp(a.z, b.z, fraction) };
 };
 
-// Slab intersection in fractions of the segment, shared by shots, steering and the chase camera.
+// Measure padded dimensions from the near face in world coordinates so a
+// segment starting or ending exactly on that face stays on the boundary.
+const span = function (start: number, center: number, size: number, pad: number) {
+	const edge = start < center ? center - size / 2 - pad : center + size / 2 + pad;
+	return 2 * Math.abs(edge - center);
+};
+
+// Roundoff at a shared face should neither reorder blocks nor block the destination.
+const fractionTolerance = 1e-12;
 export const obstruction = function (a: Point, b: Point, blocks: readonly Block[], pad = 0) {
+	// Keep the original positive bias along parallel axes. A path skimming
+	// the roof or a positive face passes clear unless it starts on the block.
+	const to = {
+		x: b.x === a.x ? b.x + 1e-8 : b.x,
+		y: b.y === a.y ? b.y + 1e-8 : b.y,
+		z: b.z === a.z ? b.z + 1e-8 : b.z,
+	};
 	let block: Block | undefined;
 	let t = 1;
 	for (const c of blocks) {
-		if (c.hp <= 0 || Math.min(a.y, b.y) > c.h + pad) continue;
-		const dx = b.x - a.x || 1e-8, dz = b.z - a.z || 1e-8, dy = b.y - a.y || 1e-8;
-		const x1 = (c.x - c.w / 2 - pad - a.x) / dx, x2 = (c.x + c.w / 2 + pad - a.x) / dx;
-		const z1 = (c.z - c.d / 2 - pad - a.z) / dz, z2 = (c.z + c.d / 2 + pad - a.z) / dz;
-		const y1 = -a.y / dy, y2 = (c.h + pad - a.y) / dy;
-		const enter = Math.max(0, Math.min(x1, x2), Math.min(z1, z2), Math.min(y1, y2));
-		if (enter < t && enter <= Math.min(1, Math.max(x1, x2), Math.max(z1, z2), Math.max(y1, y2))) {
-			t = enter;
-			block = c;
-		}
+		const height = c.h + pad;
+		if (c.hp <= 0 || Math.min(a.y, b.y) > height) continue;
+		const hit = castShape3D({ from: a, to }, {
+			position: { x: c.x, y: height / 2, z: c.z },
+			shape: { width: span(a.x, c.x, c.w, pad), height, depth: span(a.z, c.z, c.d, pad) },
+		});
+		if (!hit || hit.fraction >= t - fractionTolerance) continue;
+		t = hit.fraction;
+		block = c;
 	}
 	return { block, t };
 };

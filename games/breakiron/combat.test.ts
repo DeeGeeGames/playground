@@ -3,7 +3,9 @@ import { Mesh, Vector3 } from 'three';
 import { Battle, defaults, inRange } from './battle';
 import { step } from './combat';
 import type { Controls } from './input';
+import { makeMap } from './maps';
 import { buildRig } from './models';
+import { detour, obstruction, pushOut } from './spatial';
 
 const advance = function (b: Battle, frames: number, input: Partial<Controls>) {
 	const controls = {
@@ -12,6 +14,25 @@ const advance = function (b: Battle, frames: number, input: Partial<Controls>) {
 	};
 	for (let n = 0; n < frames; n++) step(b, controls, 1 / 60);
 };
+
+test('a rig pushed against the Copper Wash rock still steers around it, while a roof graze passes clear', function () {
+	const blocks = makeMap(0);
+	const rig = { x: -32, y: 0, z: -72 };
+	pushOut(rig, 1.85, blocks);
+	const goal = { ...rig, z: -52 };
+	expect(obstruction(rig, goal, blocks, 1.85).t).toBe(0);
+	expect(detour(rig, goal, blocks, 1.85)).toBeDefined();
+	const shot = { x: -45, y: 15, z: -92 };
+	expect(obstruction(shot, { ...shot, z: -52 }, blocks).block).toBeUndefined();
+	expect(obstruction(shot, { ...shot, y: 14, z: -52 }, blocks).block).toBeDefined();
+});
+
+test('a shot ending exactly on the depot wall travels unobstructed', function () {
+	const blocks = makeMap(0);
+	const from = { x: 9.6, y: 1, z: -77 };
+	expect(obstruction(from, { ...from, x: 16.5 }, blocks).block).toBeUndefined();
+	expect(obstruction(from, { ...from, x: 16.51 }, blocks).block?.kind).toBe('depot');
+});
 
 test('supporting treads stay planted through a walk, turn, stop and reversal', function () {
 	// Sample the actual sole geometry so a slipping ankle or misplaced toe

@@ -1,13 +1,3 @@
-// ECSpresso 0.25.0 tracks keyup but has no public keyboard-reset API.
-// Release only the keys this game binds when focus leaves the page.
-export const releaseKeysOnBlur = function (keys: readonly string[]): () => void {
-	const release = function () {
-		for (const key of keys) window.dispatchEvent(new KeyboardEvent('keyup', { key }));
-	};
-	window.addEventListener('blur', release);
-	return function () { window.removeEventListener('blur', release); };
-};
-
 // A host can expose the Gamepad API but deny it to the embedded game.
 // Keyboard and touch still need the frame loop in that case.
 let denied = false;
