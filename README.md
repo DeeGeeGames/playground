@@ -5,8 +5,8 @@ styles, tests, and ECS world. Ideas worth keeping can move into their own reposi
 
 Play at **https://experiments.deegeegames.com**.
 
-Games using ECSpresso 0.29 require Chrome or Edge 145+, Firefox 144+, or
-Safari 26.2+ for native `Map.prototype.getOrInsert` and `Map.prototype.getOrInsertComputed` support.
+ECSpresso supports stable desktop Chrome releases from the past 18 months,
+Edge 145+, Firefox 144+, and Safari 26.2+.
 
 ## Start
 
@@ -43,7 +43,7 @@ by ECSpresso inside that game's world.
 ## Available setup
 
 - Bun, strict TypeScript, tests, development and production servers.
-- ECSpresso **0.29.0**, including its input, assets, screens, scripting,
+- ECSpresso **0.30.0**, including its input, assets, screens, scripting,
   spatial, physics, collision, health, and rendering plugins.
 - PixiJS **8.23.0** for 2D rendering and Three.js **r187** for 3D rendering.
 - `lit-html` for DOM menus and HUDs; Howler for browser audio.

@@ -47,7 +47,7 @@ The isolated `src/camera-review.ts` adapter adds temporary review buttons below 
 
 `src/coordinates.ts` exports `worldToScreen` and `screenToWorld`. Their camera argument is the world coordinate at the viewport's **top-left**, obtained by subtracting half the viewport size from ECSpresso's camera center. Screen points use browser **client CSS pixels**, matching `PointerEvent.clientX/clientY`; pass the canvas's current `getBoundingClientRect()` so page position, scrolling, canvas scaling, and centered letterboxing are included. The current adapter uses translation with fixed zoom 1 and rotation 0. Conversions extrapolate within letterbox margins rather than clamping and reject invalid/nonpositive geometry with `RangeError`. The review pointer draws a white ring in world space and shows its world/client coordinates; letterbox points map outside the view and the ring is clipped.
 
-The root `package.json` and `bun.lock` pin ECSpresso **0.29.0** and Pixi **8.23.0**. See the matching [platformer example](https://github.com/DeeGeeGames/ecspresso/blob/v0.29.0/examples/platformer/platformer.ts) and [plugin documentation](https://github.com/DeeGeeGames/ecspresso/blob/v0.29.0/docs/built-in-plugins.md).
+The root `package.json` and `bun.lock` pin ECSpresso **0.30.0** and Pixi **8.23.0**. See the matching [platformer example](https://github.com/DeeGeeGames/ecspresso/blob/v0.30.0/examples/platformer/platformer.ts) and [plugin documentation](https://github.com/DeeGeeGames/ecspresso/blob/v0.30.0/docs/built-in-plugins.md).
 
 ## Gameplay sandbox
 
