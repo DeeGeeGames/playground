@@ -35,6 +35,7 @@ export class Game {
 	petStroke = 0;
 	scene: Scene = 'title';
 	settings = false;
+	fullscreenFailed = false;
 	time = 0;
 	pet: Animal = this.save.friends[0] ?? 'bunny';
 	tool: Tool = 'brush';

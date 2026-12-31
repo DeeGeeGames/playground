@@ -119,7 +119,17 @@ export const toggle = function(g: Game) {
 	g.end();
 	g.guided = false;
 	g.settings = !g.settings;
+	g.fullscreenFailed = false;
 	g.change = true;
+};
+const toggleFullscreen = async function(g: Game) {
+	try {
+		if (document.fullscreenElement) await document.exitFullscreen();
+		else await document.documentElement.requestFullscreen();
+	} catch {
+		g.fullscreenFailed = true;
+		g.change = true;
+	}
 };
 const options = function(g: Game) {
 	const guide = g.mode === 'pad' ? 'D-pad moves · A picks · B goes back · X styles hair · Bumpers switch rooms'
@@ -131,7 +141,11 @@ const options = function(g: Game) {
 			return html`<button data-id=${key} @click=${() => {
 				g.save[key] = !g.save[key]; g.sound.enable(); g.persist();
 			}}>${key === 'sound' ? 'Sounds' : 'Music'} ${g.save[key] ? 'on' : 'off'}</button>`;
-		})}</div>
+		})}
+		${document.fullscreenEnabled ? html`<button data-id="fullscreen" @click=${() => toggleFullscreen(g)}>
+			${document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen'}
+		</button>` : nothing}</div>
+		${g.fullscreenFailed ? html`<small>Couldn’t switch fullscreen. Try tapping the button.</small>` : nothing}
 		<p>Drag through hair to style it. Share tea or pet an animal to make a friend. In Battle, pop the stars and pick a friend to lead the charge.</p>
 		<p>${guide}</p>
 		<small>${g.canSave ? 'Your look and friends save on this device.' : 'Storage unavailable. Playing without saving.'}</small>
