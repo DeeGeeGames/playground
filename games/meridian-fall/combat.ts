@@ -1,3 +1,4 @@
+import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { acquire, navigate, separate } from './combat-helm';
 import { abilityCooldown, beamCost, canFire, cloaked, combatStats, facing, forward, weaponRate } from './combat-stats';
@@ -115,15 +116,12 @@ const track = function (battle: Battle, shot: Torpedo, dt: number) {
 	if (!target || shot.life <= 0 || target.hp <= 0 || cloaked(target)) return false;
 	const direction = intercept(shot.position, target);
 	shot.velocity.lerp(direction.multiplyScalar(missileSpeed), Math.min(1, 5 * dt)).setLength(missileSpeed);
-	const step = shot.velocity.clone().multiplyScalar(dt);
-	const radius = hitRadius(target);
-	const offset = target.position.clone().sub(shot.position);
-	const progress = Math.min(1, Math.max(0, offset.dot(step) / (step.lengthSq() || 1)));
-	if (offset.addScaledVector(step, -progress).lengthSq() <= radius * radius) {
+	const to = shot.position.clone().addScaledVector(shot.velocity, dt);
+	if (castShape3D({ from: shot.position, to }, { position: target.position, shape: { radius: hitRadius(target) } })) {
 		damage(battle, target, shot.position, shot.damage, shot.system, true);
 		return false;
 	}
-	shot.position.add(step);
+	shot.position.copy(to);
 	return true;
 };
 

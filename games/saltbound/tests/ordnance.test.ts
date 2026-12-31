@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rocketSpec } from '../arsenal';
 import { newCareer } from '../career';
+import { trace, visible } from '../field';
 import { createSim, idleInput, stepSim, weapons } from '../sim';
 import type { FireMode, Gun, Input, Sim } from '../types';
 
@@ -15,6 +16,23 @@ const run = function (sim: Sim, seconds: number, buttons: Partial<Input> = {}, f
 	const input = { ...idleInput(), ...buttons };
 	for (let i = 0; i < Math.round(seconds * fps); i++) stepSim(sim, input, 1 / fps);
 };
+
+test('a shot can reach a wall face, but cover wins a shared hit with a unit', function () {
+	const sim = practice('laser');
+	const unit = { ...sim.player, x: 69, z: 116, radius: 4, team: 'hostile' as const };
+	sim.units = [sim.player, unit];
+	const from = { x: -186.6, y: 6, z: 120 };
+	const to = { x: 94, y: 6, z: 120 };
+	expect(trace(sim, sim.player, from, to).target).toBe(unit);
+	sim.mission.buildings = [{ x: 76.5, z: 127.5, w: 23, d: 15, h: 20 }];
+	const hit = trace(sim, sim.player, from, to);
+	expect(hit.blocked).toBe(true);
+	expect(hit.target).toBeNull();
+	const start = { x: -190.9, y: 6, z: 127.5 };
+	const face = { ...start, x: 65 };
+	expect(visible(sim, start, face)).toBe(true);
+	expect(trace(sim, sim.player, start, face).blocked).toBe(false);
+});
 
 test('a laser tap spends one charge across the sweep, and venting cuts power to an active burn', function () {
 	for (const fps of [15, 60, 120]) {

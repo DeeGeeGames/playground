@@ -1,3 +1,4 @@
+import { createSpatialIndex } from 'ecspresso/plugins/spatial/spatial-index';
 import { biteCost, dodgeCost, dodgeDuration, evadeWindow, landing, leapDuration, pounceCost, radius, reaches } from './combat';
 import { abilities, echoes, packs, type Strike } from './lore';
 import { level, maxBreath, maxLife, refuge, type Journey } from './progress';
@@ -50,18 +51,12 @@ const updateBody = function(a: Body, dt: number) {
 	a.speed = 0;
 	if (a.elapsed >= a.duration && a.move !== 'dead') a.move = 'idle';
 };
-const cells = new Map<number, typeof obstacles[number][]>();
-const cell = function(x: number, z: number) { return Math.floor(x / 10) + Math.floor(z / 10) * 100; };
-for (const obstacle of obstacles) {
-	for (let dx = -10; dx <= 10; dx += 10) {
-		for (let dz = -10; dz <= 10; dz += 10) {
-			const i = cell(obstacle.x + dx, obstacle.z + dz);
-			const group = cells.get(i) ?? [];
-			group.push(obstacle);
-			cells.set(i, group);
-		}
-	}
-}
+// Each push can move the body into the next obstacle. Keep the full 3×3
+// neighborhood of 10 m cells in terrain survey order throughout the move.
+const cell = function(meters: number) { return Math.floor(meters / 10); };
+const obstacleIndex = createSpatialIndex<number>(1);
+obstacleIndex.rebuild(obstacles.map(({ x, z }, id) => ({ id, x: cell(x), y: cell(z) })));
+const nearby: number[] = [];
 const denWalls = [
 	{ x: 0, z: 22, radius: 2.1 },
 	...[-1, 1].flatMap(side => [
@@ -74,7 +69,11 @@ const place = function(a: Body, dest: Point) {
 	const before = Math.abs(a.x);
 	a.x = dest.x;
 	a.z = dest.z;
-	for (const o of cells.get(cell(a.x, a.z)) ?? []) {
+	const cx = cell(a.x), cz = cell(a.z);
+	obstacleIndex.queryRectInto(cx - 1, cz - 1, cx + 1, cz + 1, nearby);
+	for (const id of nearby) {
+		const o = obstacles[id];
+		if (!o) continue;
 		const r = o.radius + 0.46;
 		if (Math.abs(a.x - o.x) >= r || Math.abs(a.z - o.z) >= r) continue;
 		if (distance(a, o) < r) Object.assign(a, offset(o, heading(o, a), r));

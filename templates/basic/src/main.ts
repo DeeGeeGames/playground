@@ -7,7 +7,6 @@ import { createTimerPlugin } from 'ecspresso/plugins/scripting/timers';
 import { createTweenPlugin } from 'ecspresso/plugins/scripting/tween';
 import { createCoroutinePlugin } from 'ecspresso/plugins/scripting/coroutine';
 import { mountGame } from '../../../shared/lifecycle';
-import { releaseKeysOnBlur } from '../../../shared/input';
 
 const start = async function (container: HTMLElement) {
 	const world = ECSpresso.create()
@@ -59,9 +58,7 @@ const start = async function (container: HTMLElement) {
 		container.addEventListener('pointercancel', release);
 		container.addEventListener('lostpointercapture', release);
 		window.addEventListener('blur', release);
-		const detachKeyboardReset = releaseKeysOnBlur(['a', 'd', 'ArrowLeft', 'ArrowRight']);
 		return async function () {
-			detachKeyboardReset();
 			container.removeEventListener('pointerdown', down);
 			container.removeEventListener('pointermove', movePointer);
 			container.removeEventListener('pointerup', release);

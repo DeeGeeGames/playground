@@ -1,3 +1,4 @@
+import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import type { Cue } from './audio';
 import { blocked, muzzle } from './mounts';
 import { settle } from './frontier';
@@ -399,24 +400,20 @@ export const gunnery = function (w: World, dt: number, cue: Sound) {
 };
 // Find entry into the same collision sphere used by impact. A committed
 // shell can pass close without ever intersecting the current flight path.
-const arrival = function (p: Ship, s: Shot) {
+const arrival = function (p: Ship, s: Shot, remaining: number) {
 	const radius = 52 * p.size;
-	const x = p.x - s.x,
-		y = p.y - s.y,
-		z = p.z - s.z;
 	const vx = s.velocity.x - Math.sin(p.yaw) * p.speed - p.drift.x;
 	const vy = s.velocity.y - p.lift;
 	const vz = s.velocity.z + Math.cos(p.yaw) * p.speed - p.drift.z;
-	const closing = x * vx + y * vy + z * vz;
+	const closing = (p.x - s.x) * vx + (p.y - s.y) * vy + (p.z - s.z) * vz;
 	if (closing <= 0) return Infinity;
-	if (s.type === 'pod' || s.type === 'torpedo') {
+	if (guided(s.type)) {
 		const range = distance(p, s);
 		return (Math.max(0, range - radius) * range) / closing;
 	}
-	const speedSquared = vx * vx + vy * vy + vz * vz;
-	const discriminant = closing * closing - speedSquared * (x * x + y * y + z * z - radius * radius);
-	if (discriminant < 0) return Infinity;
-	return Math.max(0, (closing - Math.sqrt(discriminant)) / speedSquared);
+	const to = { x: s.x + vx * remaining, y: s.y + vy * remaining, z: s.z + vz * remaining };
+	const hit = castShape3D({ from: s, to }, { position: p, shape: { radius } });
+	return hit ? hit.fraction * remaining : Infinity;
 };
 
 const label = function (type: Shot['type']) {
@@ -427,9 +424,10 @@ export const incoming = function (w: World) {
 	let closest = Infinity;
 	let type: Shot['type'] | undefined;
 	for (const s of w.shots) {
-		if (!s.hostile) continue;
-		const eta = arrival(p, s);
-		if (eta >= s.life - s.age || eta >= closest || blocked(w, s, leadPoint(p, eta))) continue;
+		if (!s.hostile || s.age >= s.life) continue;
+		const remaining = s.life - s.age;
+		const eta = arrival(p, s, remaining);
+		if (eta >= remaining || eta >= closest || blocked(w, s, leadPoint(p, eta))) continue;
 		closest = eta;
 		type = s.type;
 	}

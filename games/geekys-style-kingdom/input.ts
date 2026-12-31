@@ -1,3 +1,4 @@
+import { readGamepads } from '../../shared/input';
 import { rooms, type Game } from './game';
 import { clamp } from './ink';
 import { keys, paintMenu, toggle } from './menu';
@@ -137,7 +138,7 @@ export const bind = function(canvas: HTMLCanvasElement, root: HTMLElement, g: Ga
 	let repeat = 0;
 	let axis = '';
 	const poll = function(dt: number) {
-		const pad = navigator.getGamepads?.().find(function(p) { return p?.connected; });
+		const pad = readGamepads().find(function(p) { return p?.connected; });
 		const held = new Set<number>();
 		pad?.buttons.forEach(function(b, i) { if (b.pressed) held.add(i); });
 		const x = (pad?.axes[0] ?? 0) + Number(held.has(15)) - Number(held.has(14));

@@ -1,3 +1,4 @@
+import { castShape } from 'ecspresso/plugins/physics/collision';
 import { MISSION_PACING, createMissionClock, type MissionClock } from './pacing';
 import type { PassageView } from './passage-layout';
 import { hullMuzzle } from './effect-motion';
@@ -212,22 +213,16 @@ export const chooseRefit = function (state: State, choice: RefitChoice): boolean
 	return true;
 };
 
-// Sweep against the ship's oriented ellipse; resolve the nearest hull first.
+// Transforming the padded hull to a unit circle preserves the segment's hit fraction.
+const unitHull = { position: { x: 0, y: 0 }, shape: { radius: 1 } };
 export const hitFraction = function (from: Point, to: Point, ship: Ship): number | undefined {
+	const cos = Math.cos(ship.angle), sin = Math.sin(ship.angle);
 	const transform = function (point: Point) {
 		const dx = point.x - ship.x; const dy = point.y - ship.y;
-		return { x: (dx * Math.cos(ship.angle) + dy * Math.sin(ship.angle)) / (ship.length / 2 + 3),
-			y: (-dx * Math.sin(ship.angle) + dy * Math.cos(ship.angle)) / (ship.width / 2 + 3) };
+		return { x: (dx * cos + dy * sin) / (ship.length / 2 + 3),
+			y: (-dx * sin + dy * cos) / (ship.width / 2 + 3) };
 	};
-	const a = transform(from); const b = transform(to);
-	const dx = b.x - a.x; const dy = b.y - a.y; const c = a.x * a.x + a.y * a.y - 1;
-	if (c <= 0) return 0;
-	const length = dx * dx + dy * dy;
-	if (length === 0) return undefined;
-	const dot = a.x * dx + a.y * dy; const discriminant = dot * dot - length * c;
-	if (discriminant < 0) return undefined;
-	const entry = (-dot - Math.sqrt(discriminant)) / length;
-	return entry >= 0 && entry <= 1 ? entry : undefined;
+	return castShape({ from: transform(from), to: transform(to) }, unitHull)?.fraction;
 };
 const fireGun = function (state: State, side: Side, battery: Battery) {
 	const p = state.player; const direction = sideAngle(p, side);
