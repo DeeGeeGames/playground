@@ -1,6 +1,7 @@
+import { firstHit3D, type Segment3D } from 'ecspresso/plugins/physics/collision3D';
 import { isRig, specs } from './armory';
 import { canEngage } from './sim-orders';
-import { angle, bearing, center, clamp, columnHit, gunOrigin, infantrySights, obstruction, range, sightOrigin } from './sim-space';
+import { angle, bearing, center, clamp, gunOrigin, infantrySights, obstruction, range, sightOrigin } from './sim-space';
 import { random, type Driver, type Field, type Round } from './sim-state';
 import type { Control, InfantryAim, Position, Unit, Weapon } from './types';
 
@@ -32,8 +33,9 @@ const acquire = function (field: Field, driver: Driver, dt: number) {
 	let best = Infinity;
 	let target: Unit | null = null;
 	const manual = field.battle.pilot === u.id;
-	for (const contact of field.battle.units) {
-		if (contact.hp <= 0 || contact.team === u.team || (!manual && contact !== driver.target)) continue;
+	const contacts = manual ? field.targets.near(origin, seeker.range) : [driver.target];
+	for (const contact of contacts) {
+		if (!contact || contact.hp <= 0 || contact.team === u.team) continue;
 		const distance = range(origin, contact);
 		if (distance > seeker.range) continue;
 		const yaw = angle(bearing(origin, contact) - u.yaw);
@@ -73,7 +75,7 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 	if (hit) hurt(field, u, weapon, hit, damage);
 	const radius = kind === 'cannon' ? 10 : guided(weapon) ? 7 : kind === 'rockets' ? 8 : 0;
 	if (!radius) return;
-	for (const nearby of field.battle.units) {
+	for (const nearby of field.targets.near(p, radius)) {
 		if (nearby === hit || nearby.hp <= 0 || nearby.team === u.team) continue;
 		const distance = range(p, nearby);
 		if (distance >= radius) continue;
@@ -85,22 +87,27 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 	}
 };
 
+const firstEnemy = function (field: Field, shooter: Unit, path: Segment3D) {
+	const candidates = field.targets.along(path.from, path.to);
+	if (!candidates.length) return;
+	const targets = candidates.map(function (unit) {
+		const { radius, height } = specs[unit.kind];
+		return { id: unit, position: unit, shape: { radius, height, offsetY: height / 2 } };
+	});
+	return firstHit3D(path, targets, { filter: unit => unit.team !== shooter.team && unit.hp > 0 });
+};
+
 // All projectiles use a swept segment, including beam weapons for their
 // entire reach. Impact location and damage come from the same nearest hit.
 const trace = function (field: Field, u: Unit, weapon: Weapon, from: Position, dx: number, dy: number, dz: number) {
-	let time = obstruction(field.battle.terrain, from, dx, dy, dz);
-	let hit: Unit | undefined;
-	for (const target of field.battle.units) {
-		if (target.team === u.team || target.hp <= 0) continue;
-		const spec = specs[target.kind];
-		const t = columnHit(from, dx, dy, dz, target, spec.radius, target.y, target.y + spec.height);
-		if (t >= time) continue;
-		time = t;
-		hit = target;
-	}
-	if (time > 1) return;
-	const point = { x: from.x + dx * time, y: from.y + dy * time, z: from.z + dz * time };
-	impact(field, u, weapon, point, hit);
+	const to = { x: from.x + dx, y: from.y + dy, z: from.z + dz };
+	const wall = obstruction(field.battle.terrain, from, dx, dy, dz);
+	const contact = firstEnemy(field, u, { from, to });
+	// Cover wins an exact tie. Equal unit hits retain roster order.
+	const hit = contact && contact.fraction < wall ? contact : undefined;
+	if (!hit && wall === Infinity) return;
+	const point = hit?.point ?? { x: from.x + dx * wall, y: from.y + dy * wall, z: from.z + dz * wall };
+	impact(field, u, weapon, point, hit?.id);
 	return point;
 };
 

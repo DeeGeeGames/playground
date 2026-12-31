@@ -5,7 +5,7 @@
     "": {
       "name": "games-playground",
       "dependencies": {
-        "ecspresso": "0.29.0",
+        "ecspresso": "0.30.0",
         "howler": "2.2.4",
         "lit-html": "3.3.3",
         "pixi.js": "8.23.0",
@@ -93,7 +93,7 @@
 
     "earcut": ["earcut@3.2.4", "", {}, "sha512-FHc6yNpnTORB0tM5kmZ03iD2mDuNakDE2lvf4Hw1XkfxtEHIGVi01B/GqUSwx+NcC1WGjidAfpTXzeALtPtfpg=="],
 
-    "ecspresso": ["ecspresso@0.29.0", "", { "peerDependencies": { "howler": "^2.2.0", "pixi.js": "^8.0.0", "react": "^19.0.0", "three": "^0.184.0" }, "optionalPeers": ["howler", "pixi.js", "react", "three"] }, "sha512-RwkTNhLTbs/SJ/siOU0tZOrK0xUMEVPctuK4CazFY65CVavd5OLgYUHcjI2aDzmLQ1pkbz80iMQLhIpqO0zCaA=="],
+    "ecspresso": ["ecspresso@0.30.0", "", { "peerDependencies": { "howler": "^2.2.0", "pixi.js": "^8.0.0", "react": "^19.0.0", "three": "^0.184.0" }, "optionalPeers": ["howler", "pixi.js", "react", "three"] }, "sha512-e6+33HdYkM7AHpvjD02avGZfSqMlnVMYxNFVpygMgFIQ+nn7y3INEkf8e5iyHdHAYK9+w7BjnuPEukVznAhw/A=="],
 
     "eventemitter3": ["eventemitter3@5.0.4", "", {}, "sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw=="],
 
