@@ -31,6 +31,10 @@ export const bind = function(canvas: HTMLCanvasElement, root: HTMLElement, g: Ga
 	let capture: number | null = null;
 	const down = new Set<string>();
 	const redraw = function() { paintMenu(root, g); };
+	document.addEventListener('fullscreenchange', function() {
+		g.fullscreenFailed = false;
+		g.change = true;
+	}, { signal });
 	const mode = function(input: Game['mode']) {
 		if (g.mode === input) return;
 		g.end();

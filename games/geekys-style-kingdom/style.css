@@ -107,6 +107,8 @@ nav .item:last-child:not(.selected) { background: linear-gradient(#e9e0ff, #b6a4
 }
 .options > * { margin: 0 }
 .options h1 { font: 1.65em Lilita, sans-serif; color: #d22862 }
+.options .row { flex-wrap: wrap }
+.options [data-id=fullscreen] { min-width: 9em }
 .options .row button { font-size: 1.06em }
 .options button:not(.primary) { padding: .36em .75em; border: 2px solid #944258; background: #ffcfdd }
 .options small { font-size: .76em }
