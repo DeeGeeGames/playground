@@ -1,4 +1,5 @@
 import { createNavGrid, findPath, type NavGrid } from 'ecspresso/plugins/ai/pathfinding';
+import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import { specs } from './armory';
 import type { Terrain } from './terrain';
 import type { Kind, Point, Position, Unit } from './types';
@@ -19,36 +20,20 @@ export const bearing = function (a: Point, b: Point) {
 	return Math.atan2(b.x - a.x, a.z - b.z);
 };
 
-// First intersection along a segment, including steep shots through the roof.
-// Time is a fraction of the segment, Infinity denotes a miss.
-export const columnHit = function (
-	from: Position, dx: number, dy: number, dz: number,
-	center: Point, radius: number, floor: number, top: number,
-) {
-	const x = center.x - from.x;
-	const z = center.z - from.z;
-	const length2 = dx * dx + dz * dz;
-	const dot = x * dx + z * dz;
-	const c = x * x + z * z - radius * radius;
-	if (c > 0 && (dot <= 0 || dot >= length2 && c > 2 * dot - length2)) return Infinity;
-	const disc = dot * dot - length2 * c;
-	if (disc < 0) return Infinity;
-	const root = Math.sqrt(disc);
-	let start = length2 ? Math.max(0, (dot - root) / length2) : 0;
-	let end = length2 ? Math.min(1, (dot + root) / length2) : 1;
-	if (dy !== 0) {
-		start = Math.max(start, ((dy > 0 ? floor : top) - from.y) / dy);
-		end = Math.min(end, ((dy > 0 ? top : floor) - from.y) / dy);
-	} else if (from.y < floor || from.y > top) return Infinity;
-	return start <= end ? start : Infinity;
-};
-
-export const obstruction = function ({ ground, covers }: Terrain, from: Position, dx: number, dy: number, dz: number) {
+// Cover extends downward indefinitely. A finite cylinder reaching below
+// both endpoints covers the whole segment, including steep roof hits.
+export const obstruction = function ({ ground, coverIndex }: Terrain, from: Position, dx: number, dy: number, dz: number) {
+	const to = { x: from.x + dx, y: from.y + dy, z: from.z + dz };
+	const low = Math.min(from.y, to.y);
 	let time = Infinity;
-	for (const cover of covers) {
-		const entry = columnHit(from, dx, dy, dz, cover, cover.rock?.radius ?? cover.r, -Infinity, cover.top);
-		if (entry >= time) continue;
-		time = cover.rock ? Math.min(time, cover.rock.trace(from, dx, dy, dz)) : entry;
+	for (const { x, z, top, traceRadius, rock } of coverIndex.along(from, to)) {
+		if (low > top) continue;
+		const height = top - low + 1;
+		const entry = castShape3D({ from, to }, {
+			position: { x, y: top - height / 2, z }, shape: { radius: traceRadius, height },
+		});
+		if (!entry || entry.fraction >= time) continue;
+		time = rock ? Math.min(time, rock.trace(from, dx, dy, dz)) : entry.fraction;
 	}
 	// Single sample for most moving projectiles, multiple samples for beams.
 	const steps = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dz * dz) / 8));

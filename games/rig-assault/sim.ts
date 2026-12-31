@@ -1,9 +1,10 @@
 import ECSpresso from 'ecspresso';
 import { specs } from './armory';
 import { redMesa } from './battlefields';
+import { indexFootprints } from './footprints';
 import { createTerrain, kestrel } from './terrain';
 import { bearing, clamp, clearPoint, navigation, range } from './sim-space';
-import { controls, type Driver, type Field, type Lane, type Round } from './sim-state';
+import { controls, type Field, type Lane, type Round } from './sim-state';
 import { command, orders } from './sim-orders';
 import { drive, settle } from './sim-motor';
 import { advanceRounds, weapons } from './sim-fire';
@@ -21,8 +22,8 @@ const roster = function (formation: Setup['formation']): readonly Kind[] {
 };
 
 const deploy = function (
-	field: Field, kind: Kind, team: Team, lane: Lane, index: number, spawn: Point,
-): Driver {
+	field: Field, kind: Kind, team: Team, lane: Lane, index: number, spawn: Point, slot = field.crew.length,
+) {
 	const { terrain } = field.battle;
 	const yaw = terrain.map === kestrel ? (team === 0 ? 0 : Math.PI) : bearing(spawn, terrain.map.fronts[lane]);
 	const squad = kind === 'turret' ? 3 : lane;
@@ -36,7 +37,9 @@ const deploy = function (
 		hp: specs[kind].hp, heat: 0, overheated: false, cool: [0, 0], recoil: [0, 0], lockId: null,
 		lock: 0, lastHit: -100, order: { type: 'auto' }, kills: 0,
 	};
-	return {
+	// The crew and the public roster share one slot across reinforcement waves.
+	field.battle.units[slot] = unit;
+	field.crew[slot] = {
 		unit, lane, index, spawn, replaceAt: 0, pitchRate: 0, climb: 0, target: null, goal: spawn, retreat: false,
 		route: { destination: spawn, via: [] }, command: controls(), thinkAt: 0, engageAt: 0, lead: 0, drift: 0, elevation: 0,
 		salvos: [null, null],
@@ -53,7 +56,8 @@ const mobilize = function (setup: Setup) {
 		shots: rounds, effects: [],
 		sectors: [sector('Refinery', map.fronts[0]), sector('Relay', map.fronts[1]), sector('Depot', map.fronts[2])],
 	};
-	const field: Field = { battle, grid: navigation(terrain), setup, crew: [], rounds, seed: setup.seed, serial: 0 };
+	const targets = indexFootprints(battle.units, unit => specs[unit.kind].radius);
+	const field: Field = { battle, grid: navigation(terrain), targets, setup, crew: [], rounds, seed: setup.seed, serial: 0 };
 	// Offsets from each squad leader. Keep the fixed guards in range of the front.
 	const positions = [[0, 0], [-36, 52], [35, 77], [36, -18], [-41, -2],
 		[52, 32], [-18, 27], [12, 43], [5, 79], [-26, -132]] as const;
@@ -69,9 +73,7 @@ const mobilize = function (setup: Setup) {
 					? { x: (front.x + base.x) / 2 - side * 38, z: front.z + side * 290 }
 					: { x: base.x + pos[0] * side, z: base.z + pos[1] * side };
 				const spawn = clearPoint(terrain, point, specs[kind].radius + 2);
-				const driver = deploy(field, kind, team, lane, index, spawn);
-				field.crew.push(driver);
-				battle.units.push(driver.unit);
+				deploy(field, kind, team, lane, index, spawn);
 			}
 		}
 	}
@@ -86,18 +88,17 @@ const reinforce = function (field: Field, dt: number) {
 		if (u.kind === 'heli') u.y = Math.max(b.terrain.ground(u.x, u.z), u.y - dt * 28);
 		if (!d.replaceAt) d.replaceAt = Math.ceil((b.time + 20) / 18) * 18;
 		if (b.time < d.replaceAt) continue;
-		const replacement = deploy(field, u.kind, u.team, d.lane, d.index, d.spawn);
-		field.crew[i] = replacement;
-		b.units[i] = replacement.unit;
+		deploy(field, u.kind, u.team, d.lane, d.index, d.spawn, i);
 	}
 };
 
-const controlSectors = function (battle: Battle, dt: number) {
+const controlSectors = function ({ battle, targets }: Field, dt: number) {
+	const radius = 65;
 	for (const s of battle.sectors) {
 		const strength: [number, number] = [0, 0];
 		const occupants: [Unit | undefined, Unit | undefined] = [undefined, undefined];
-		for (const u of battle.units) {
-			if (u.hp <= 0 || u.kind === 'turret' || range(u, s) > 65) continue;
+		for (const u of targets.near(s, radius)) {
+			if (u.hp <= 0 || u.kind === 'turret' || range(u, s) > radius) continue;
 			strength[u.team] += u.kind === 'heli' ? .5 : 1;
 			occupants[u.team] = u;
 		}
@@ -131,11 +132,13 @@ const advance = function (field: Field, dt: number) {
 		drive(d, piloted ? battle.control : orders(field, d), dt, piloted);
 	}
 	settle(crew, dt);
+	// No more movement this tick. Weapons can still kill indexed units.
+	field.targets.rebuild();
 	for (const d of crew) {
 		if (d.unit.hp > 0) weapons(field, d, d.unit.id === battle.pilot ? battle.control : d.command, dt);
 	}
 	advanceRounds(field, dt);
-	controlSectors(battle, dt);
+	controlSectors(field, dt);
 };
 
 export const createBattle = async function (setup: Setup) {

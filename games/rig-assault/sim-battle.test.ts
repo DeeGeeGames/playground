@@ -109,6 +109,36 @@ test('infantry only lock through the raised launcher and cannot fire the weapon 
 	});
 });
 
+test('a beam passes a friendly, hits the nearest enemy, then stops at the depot after the kill', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const [pilot, ally] = battle.units.filter(u => u.team === 0 && u.kind === 'vanguard');
+		const [far, near] = battle.units.filter(u => u.team === 1 && u.kind === 'vanguard');
+		if (!pilot || !ally || !far || !near) throw new Error('Missing Vanguards');
+		for (const u of battle.units) {
+			if (![pilot, ally, far, near].includes(u)) u.hp = 0;
+			if (u !== pilot) u.cool = [20, 20];
+		}
+		place(pilot, 70, 190);
+		place(ally, 70, 145);
+		// Both rigs cross the beam. The nearer one is later in the roster.
+		place(near, 71, 90);
+		place(far, 75, -80);
+		near.hp = 1;
+		battle.pilot = pilot.id;
+		battle.control.fire[1] = true;
+		advance(world, 100);
+		const hits = battle.effects.filter(e => e.type === 'impact');
+		expect(hits.map(e => e.target)).toEqual([near.id, undefined]);
+		expect(near.hp).toBe(0);
+		expect(far.hp).toBe(specs.vanguard.hp);
+		const wall = hits[1];
+		const depot = battle.terrain.covers.find(o => o.site === 'depot' && o.x === 76);
+		if (!wall || !depot) throw new Error('Missing depot or second impact');
+		expect(range(wall, depot)).toBeCloseTo(depot.r);
+	});
+});
+
 test('a forward observer enables indirect missile fire over solid cover', async function () {
 	await exercise(function (world) {
 		const { battle } = world;

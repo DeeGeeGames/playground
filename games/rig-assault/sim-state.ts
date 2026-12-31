@@ -1,4 +1,5 @@
 import type { NavGrid } from 'ecspresso/plugins/ai/pathfinding';
+import type { indexFootprints } from './footprints';
 import type { Route } from './sim-space';
 import type { Battle, Control, Point, Setup, Shot, Unit, Weapon } from './types';
 
@@ -35,6 +36,7 @@ export type Round = Shot & {
 export type Field = {
 	battle: Battle;
 	grid: NavGrid;
+	targets: ReturnType<typeof indexFootprints<Unit>>;
 	setup: Setup;
 	crew: Driver[];
 	rounds: Round[];
