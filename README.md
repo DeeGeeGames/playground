@@ -43,7 +43,7 @@ by ECSpresso inside that game's world.
 ## Available setup
 
 - Bun, strict TypeScript, tests, development and production servers.
-- ECSpresso **0.30.0**, including its input, assets, screens, scripting,
+- ECSpresso **0.30.1**, including its input, assets, screens, scripting,
   spatial, physics, collision, health, and rendering plugins.
 - PixiJS **8.23.0** for 2D rendering and Three.js **r187** for 3D rendering.
 - `lit-html` for DOM menus and HUDs; Howler for browser audio.
