@@ -47,3 +47,7 @@ export const specs: Record<Kind, Spec> = {
 export const isRig = function(kind: Kind): boolean {
 	return kind === 'vanguard' || kind === 'lancer' || kind === 'bastion' || kind === 'hound';
 };
+
+export const guided = function (weapon: Weapon) {
+	return weapon.kind === 'lrm' || weapon.kind === 'missile';
+};

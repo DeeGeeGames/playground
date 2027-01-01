@@ -150,7 +150,7 @@ test('both infantry sights stay open and register their muzzles with the shot wh
 
 test.each([
 	{ kind: 'turret', distance: 110, yaw: .04, above: 0, ticks: 9 },
-	{ kind: 'soldier', distance: 15, yaw: 0, above: .1, ticks: 4 },
+	{ kind: 'tank', distance: 15, yaw: 0, above: .1, ticks: 4 },
 ] as const)('an off-center lock launches up the tube and guides the missile onto a $kind at $distance m', async function ({
 	kind, distance, yaw, above, ticks,
 }) {
