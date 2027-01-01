@@ -69,7 +69,9 @@ const frame = function(now: number) {
 		for (const e of b.effects) {
 			if (e.type === 'capture') {
 				const s = b.sectors.find(s => s.x === e.x && s.z === e.z);
-				if (s) c.say(s.name + (e.team ? ' lost' : ' secured'));
+				const next = b.sectors[b.stage];
+				if (b.mode === 'Breakthrough' && e.team === 0 && next) c.say('+90s   /   Take ' + next.name);
+				else if (s) c.say(s.name + (e.team ? ' lost' : ' secured'));
 			}
 			if (e.unit !== b.pilot) continue;
 			if (e.type === 'impact' && e.target !== undefined) c.hitTime = b.time;
