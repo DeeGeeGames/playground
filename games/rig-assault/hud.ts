@@ -1,5 +1,5 @@
 import { isRig, specs } from './armory';
-import { bindingLabel, movementKeys, type Action } from './bindings';
+import { bindingLabel, mapPanLabel, type Action } from './bindings';
 import { letters, orderInfo, squads, type Command } from './command';
 import type { Input } from './input';
 import { drawVisor } from './visor';
@@ -155,7 +155,7 @@ const tactical = function(g: Graphics) {
 			] : [
 				'Hold ' + key('pick') + ' + drag   Box select',
 				key('add') + '   Add to group',
-				movementKeys('command') + '   Pan     Wheel   Zoom',
+				mapPanLabel() + '   Pan     Wheel   Zoom',
 			];
 			help.push(key('prev') + '  ' + key('next') + '   Cycle unit', key('secure') + '   Secure sector',
 				key('hold') + '   Hold position', key('auto') + '   Free orders');

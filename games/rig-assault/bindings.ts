@@ -4,8 +4,8 @@ export const layouts = {
 	pilot: [
 		['primary', 'Primary fire', 'Mouse0', 'RT', 'fire', 'Fire the primary weapon or the weapon in your hands. Hold for sustained fire.'],
 		['secondary', 'Secondary / sights', 'Mouse2', 'LT', 'salvo', 'Fire the secondary weapon. On foot, hold to aim down sights and acquire a launcher lock.'],
-		['optics', 'Zoom optics', 'Shift', 'RB', 'optics', 'Hold to magnify the sight. On foot, this also aims down sights.'],
-		['view', 'Switch camera', 'V', 'X', 'camera', 'Switch between cockpit and chase views.'],
+		['optics', 'Zoom optics', 'Shift', 'X', 'optics', 'Cycle through two zoom levels and normal vision. Scroll to zoom in or out. On foot, zoom also aims down sights.'],
+		['view', 'Switch camera', 'V', 'RB', 'camera', 'Switch between cockpit and chase views.'],
 		['brake', 'Brake', 'F', 'LB', 'brake', 'Hold to bring the vehicle to a stop.'],
 		['align', 'Align chassis', 'E', 'A', 'align', 'Turn the chassis toward your aim. In a gunship, hold to climb.'],
 		['center', 'Recenter / swap', 'Q', 'B', 'center', 'Face the front of the chassis. In a gunship, hold to descend. On foot, swap weapons.'],
@@ -37,7 +37,7 @@ export const layouts = {
 		['out', 'Zoom out', '-', 'D↓', 'optics', 'Zoom out around the cursor. The mouse wheel also zooms.'],
 		['left', 'Previous squad', '', 'D←', 'left', 'Select the previous squad.'],
 		['right', 'Next squad', '', 'D→', 'right', 'Select the next squad.'],
-		['order', 'Force order', 'Mouse2', '', 'order', 'Give an order without selecting a friendly unit.'],
+		['order', 'Force order', 'Mouse2', '', 'order', 'Give an order without selecting a friendly unit. With a mouse button, drag to pan.'],
 		['add', 'Add to group', 'Shift', '', 'group', 'Hold while selecting to add units to the group.'],
 		['one', 'Select Alpha', '1', '', 'group', 'Select every available unit in Alpha squad.'],
 		['two', 'Select Bravo', '2', '', 'group', 'Select every available unit in Bravo squad.'],
@@ -175,4 +175,11 @@ export const movementKeys = function(mode: Mode) {
 	const ids: Action[] = mode === 'pilot' ? ['forward', 'turnLeft', 'reverse', 'turnRight'] : ['panUp', 'panLeft', 'panDown', 'panRight'];
 	const names = ids.map(id => bindingLabel(mode, id, false));
 	return names.join(names.every(name => name.length === 1) ? '' : ' ');
+};
+
+export const mapPanLabel = function() {
+	const order = tokenFor(bindings, 'command', 'order', 'keys');
+	const drag = order.startsWith('Mouse') ? labelFor(order) :
+		actionFor(bindings, 'command', 'keys', 'Mouse1') ? '' : 'MMB';
+	return movementKeys('command') + (drag ? ' / ' + drag + ' drag' : '');
 };
