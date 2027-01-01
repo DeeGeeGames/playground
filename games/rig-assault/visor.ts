@@ -215,7 +215,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		text(letters[i] ?? '', p.x, marker, small, tint, 'center');
 		text(Math.floor(range(u, s)) + ' m', p.x, marker - 22, small - 1, tint, 'center');
 	}
-	if (isRig(u.kind) || u.kind === 'heli') turnTarget(g, view, u, depth, x, y);
+	if (u.kind !== 'soldier') turnTarget(g, view, u, depth, x, y);
 	const main = b.time - c.hitTime < .19 ? gold : '#edfff7';
 	if (aiming) {
 		circle(x, y, 3.5, ink);
