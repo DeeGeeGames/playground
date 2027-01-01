@@ -326,3 +326,66 @@ test('a cross-map order beyond the old perimeter takes the rig around the blocki
 		expect(range(rig, goal)).toBeLessThan(10);
 	}, redMesa);
 });
+
+test('Breakthrough locks later lines, keeps captured ground and advances replacement waves', async function () {
+	const world = await createBattle({ mode: 'Breakthrough', seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+	try {
+		const b = world.battle;
+		const [a, next] = b.sectors;
+		if (!a || !next) throw new Error('Missing lines');
+		const scout = getUnit(b, 'hound');
+		const tank = getUnit(b, 'tank');
+		const lost = getUnit(b, 'vanguard');
+		lost.hp = 0;
+		place(scout, next.x, next.z);
+		place(tank, a.x, a.z);
+		a.progress = .999;
+		a.owner = null;
+		const deadline = b.deadline;
+		advance(world, 1);
+		expect(next.progress).toBe(-1);
+		expect(b.stage).toBe(1);
+		expect(b.deadline).toBe(deadline + 90);
+		place(tank, next.x + 15, next.z);
+		place(getUnit(b, 'tank', 1), a.x, a.z);
+		b.time = 36;
+		advance(world, 1);
+		expect(a.progress).toBe(1);
+		expect(next.progress).toBeGreaterThan(-1);
+		expect(range(getUnit(b, 'vanguard'), a)).toBeLessThan(100);
+		b.time = b.deadline;
+		advance(world, 1);
+		expect(b.winner).toBe(1);
+	} finally {
+		await world.dispose();
+	}
+});
+
+test('Last Battalion repairs only in safe stations and forces surrender despite surviving turrets', async function () {
+	const world = await createBattle({ mode: 'Last Battalion', seed: 42, difficulty: 'Regular', formation: 'Balanced' });
+	try {
+		const b = world.battle;
+		const station = b.sectors[0];
+		if (!station) throw new Error('Missing station');
+		station.owner = 0;
+		station.progress = 1;
+		const tank = getUnit(b, 'tank');
+		place(tank, station.x, station.z);
+		tank.hp = 500;
+		const lost = getUnit(b, 'hound');
+		lost.hp = 0;
+		advance(world, 1);
+		expect(tank.hp).toBeGreaterThan(500);
+		const repaired = tank.hp;
+		place(getUnit(b, 'soldier', 1), station.x + 25, station.z);
+		b.time = 54;
+		advance(world, 1);
+		expect(tank.hp).toBe(repaired);
+		expect(getUnit(b, 'hound').hp).toBe(0);
+		for (const u of b.units) if (u.team === 1 && u.kind !== 'turret') u.hp = 0;
+		advance(world, 1);
+		expect(b.winner).toBe(0);
+	} finally {
+		await world.dispose();
+	}
+});

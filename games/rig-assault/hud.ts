@@ -76,7 +76,8 @@ const tactical = function(g: Graphics) {
 	}
 	c.markers();
 	for (const [i, s] of b.sectors.entries()) {
-		const p = c.project(s), tint = teamColor(s.owner), r = c.scale * 65;
+		const active = b.mode === 'Breakthrough' && i === b.stage;
+		const p = c.project(s), tint = active ? gold : teamColor(s.owner), r = c.scale * 65;
 		circle(p.x, p.y, r, tint + '20');
 		circle(p.x, p.y, r, tint, 1.5);
 		const badge = Math.min(16, Math.max(11, r - 2));
@@ -92,7 +93,8 @@ const tactical = function(g: Graphics) {
 				!c.icons.some(o => Math.abs(o.x - at.x) < size / 2 + 11 && Math.abs(o.y - at.y) < 23));
 		if (!label) continue;
 		panel(label.x - size / 2, label.y - 12, size, 24, '#071523f2', tint);
-		text(s.contested ? 'Contested' : s.name, label.x, label.y, small, s.contested ? gold : tint, 'center', size - 10);
+		const labelText = active ? 'Take ' + letters[i] : b.mode === 'Breakthrough' && i > b.stage ? 'Locked' : s.name;
+		text(s.contested ? 'Contested' : labelText, label.x, label.y, small, s.contested ? gold : tint, 'center', size - 10);
 	}
 	// Surface the exchange of fire at full map scale.
 	for (const shot of b.shots) {
@@ -164,7 +166,8 @@ const tactical = function(g: Graphics) {
 	}
 	if (c.box) rect(c.box.x, c.box.y, c.cursor.x - c.box.x, c.cursor.y - c.box.y, '#9cefff48');
 	const hover = c.hover;
-	const context = hover ? hover.team ? 'Attack' : 'Select' : c.sector >= 0 ? 'Secure ' + letters[c.sector] : 'Advance';
+	const verb = b.mode === 'Breakthrough' && c.sector !== b.stage ? 'Stage at ' : 'Secure ';
+	const context = hover ? hover.team ? 'Attack' : 'Select' : c.sector >= 0 ? verb + letters[c.sector] : 'Advance';
 	if (!touch) {
 		const p = c.cursor;
 		if (pad) {
@@ -204,20 +207,34 @@ const status = function(g: Graphics) {
 	const top = narrow ? 5 : 12;
 	const mid = w * .5, size = compact ? 32 : 40;
 	panel(mid - 2.5 * cw, top, cw * 5, size);
-	for (const team of [0, 1] as const) {
+	const assault = b.mode === 'Breakthrough';
+	const attrition = b.mode === 'Last Battalion';
+	const clockHeight = attrition ? size * .42 : 0;
+	if (assault || attrition) {
+		const seconds = Math.max(0, Math.ceil(b.deadline - b.time));
+		const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+		const color = seconds <= 30 ? red : white;
+		if (assault) {
+			text(b.stage + '/3', mid - 1.81 * cw, top + size * .47, small + 5, cyan, 'center', cw);
+			text(clock, mid + 1.81 * cw, top + size * .47, small + 5, color, 'center', cw * 1.15);
+		} else text(clock, mid, top + clockHeight / 2, clockHeight, color, 'center');
+	}
+	if (!assault) for (const team of [0, 1] as const) {
 		const x = mid + (team ? 1.81 : -1.81) * cw;
 		text(String(Math.floor(b.scores[team])), x, top + size * .47, small + 9, teamColor(team), 'center');
+		if (attrition) continue;
 		rect(x - cw / 2, top + size - 4, cw, 2, '#506575');
 		rect(x - cw / 2, top + size - 4, cw * b.scores[team] / 500, 2, teamColor(team));
 	}
 	for (const [i, s] of b.sectors.entries()) {
 		const x = mid + (i - 1) * cw * .8;
-		const tint = teamColor(s.owner);
+		const tint = assault && i === b.stage ? gold : teamColor(s.owner);
 		const letter = letters[i];
 		if (!unit && letter) c.hits.push({ key: letter.toLowerCase(), x: x - cw * .4, y: top, w: cw * .8, h: size });
-		rect(x - cw * .33, top + 4, cw * .66, size - 8, s.contested ? '#80501e' : tint + '22');
-		text(letters[i] ?? '', x, top + size * .49, small + 3, tint, 'center');
-		rect(x - cw * .33, top + size - 6, cw * .66 * Math.abs(s.progress), 2, s.progress > 0 ? cyan : red);
+		const inset = attrition ? 2 : 4;
+		rect(x - cw * .33, top + clockHeight + inset, cw * .66, size - clockHeight - 2 * inset, s.contested ? '#80501e' : tint + '22');
+		text(letter ?? '', x, top + size * .49 + clockHeight / 2, attrition ? clockHeight : small + 3, tint, 'center');
+		rect(x - cw * .33, top + size - inset - 2, cw * .66 * Math.abs(s.progress), 2, s.progress > 0 ? cyan : red);
 	}
 	const span = narrow ? (w - 5 * cw - 18) / 2 : compact ? 92 : 112;
 	const left = narrow ? 4 : 12;

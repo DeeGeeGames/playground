@@ -106,13 +106,19 @@ export type Effect = Position & {
 	tracerEnd?: Position;
 	target?: number;
 };
+export const modes = ['Conquest', 'Breakthrough', 'Last Battalion'] as const;
+export type Mode = typeof modes[number];
 export type Setup = {
+	mode?: Mode;
 	map?: Battlefield;
 	seed: number;
 	difficulty: 'Recruit' | 'Regular' | 'Veteran';
 	formation: 'Balanced' | 'Siege' | 'Rapid';
 };
 export type Battle = {
+	readonly mode: Mode;
+	deadline: number;
+	stage: number;
 	readonly terrain: Terrain;
 	time: number;
 	units: Unit[];

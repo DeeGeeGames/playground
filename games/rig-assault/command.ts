@@ -13,7 +13,8 @@ export const orderInfo = function(b: Battle, order: Order): { title: string; at?
 		case 'hold': return { title: 'Hold position', at: order.point };
 		case 'capture': {
 			const sector = b.sectors[order.sector];
-			return { title: 'Secure ' + (sector?.name ?? ''), at: sector };
+			const staging = b.mode === 'Breakthrough' && order.sector !== b.stage;
+			return { title: (staging ? 'Stage at ' : 'Secure ') + (sector?.name ?? ''), at: sector };
 		}
 		case 'attack': {
 			const target = b.units.find(u => u.id === order.target && u.hp > 0);

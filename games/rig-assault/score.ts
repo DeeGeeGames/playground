@@ -17,7 +17,8 @@ type Voice = { cue: Cue; source: AudioBufferSourceNode; gain: GainNode };
 export const musicCue = function(command: Command | undefined, outcome: Team | null): Cue {
 	if (outcome !== null) return outcome === 0 ? 'victory' : 'last-light';
 	if (!command) return 'kestrel-pass';
-	if (Math.max(...command.battle.scores) >= 400) return 'redline';
+	const b = command.battle;
+	if (b.mode === 'Conquest' ? Math.max(...b.scores) >= 400 : b.deadline - b.time <= 45) return 'redline';
 	return command.pilot ? 'linebreaker' : 'watchtower';
 };
 

@@ -100,13 +100,14 @@ const destination = function (field: Field, d: Driver, priority: Unit | undefine
 		if (d.target === priority && range(u, priority) < standOff) return { x: u.x, z: u.z };
 		return priority;
 	}
-	const sectors = field.battle.sectors;
-	let sector = sectors[order.type === 'capture' ? order.sector : d.lane];
+	const { sectors, mode, stage } = field.battle;
+	const lane = mode === 'Breakthrough' ? (u.team === 0 ? stage : Math.max(stage, d.lane)) : d.lane;
+	let sector = sectors[order.type === 'capture' ? order.sector : lane];
 	if (!sector) return d.spawn;
 
 	// Fast reserves cross lanes if their own sector is safe. Commanded
 	// captures take precedence over this local autonomy.
-	if (order.type === 'auto' && sector.owner === u.team && !sector.contested &&
+	if (mode !== 'Breakthrough' && order.type === 'auto' && sector.owner === u.team && !sector.contested &&
 		(u.kind === 'hound' || u.kind === 'heli' || u.kind === 'tank')) {
 		const home = sector;
 		sector = sectors.filter(s => s.owner !== u.team || s.contested)
@@ -115,7 +116,8 @@ const destination = function (field: Field, d: Driver, priority: Unit | undefine
 
 	const support = order.type === 'auto';
 	const side = u.team === 0 ? 1 : -1;
-	const phase = d.index * 2.4 + (u.team === 0 ? 0 : Math.PI);
+	const spread = mode === 'Breakthrough' ? d.lane * .7 : 0;
+	const phase = d.index * 2.4 + spread + (u.team === 0 ? 0 : Math.PI);
 	const r = 17 + d.index * 3;
 	const rear = support && u.kind === 'lancer' ? 174 : support && u.kind === 'tank' ? 70 : 0;
 	if (u.kind === 'heli' && support) {

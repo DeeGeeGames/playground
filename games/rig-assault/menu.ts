@@ -1,8 +1,8 @@
 import { battlefields, redMesa } from './battlefields';
 import { createControls } from './controls';
-import { briefing, chapters } from './guide';
+import { briefing, chapters, objectives } from './guide';
 import { drawSurvey } from './survey';
-import type { Battle, Setup, Team } from './types';
+import { modes, type Mode, type Battle, type Setup, type Team } from './types';
 
 export type Device = 'pad' | 'keys' | 'touch';
 type Page = 'controls' | 'title' | 'brief' | 'guide' | 'settings' | 'pause' | 'abandon' | 'result' | 'loading' | 'failure';
@@ -29,6 +29,17 @@ const save = function() {
 	} catch { /* Storage can be unavailable in a private session. */ }
 };
 
+const outcomeSummary = function(b: Battle) {
+	if (b.mode === 'Breakthrough') return 'Lines secured   <strong>' + b.stage + ' / 3</strong>';
+	const score = '   <strong>' + b.scores.map(Math.floor).join(' — ') + '</strong>';
+	if (b.mode === 'Conquest') return 'Sector points' + score;
+	if (!b.units.some(u => u.team !== b.winner && u.hp > 0 && u.kind !== 'turret')) {
+		return b.winner === 0 ? 'Enemy surrendered' : 'Your battalion surrendered';
+	}
+	const tie = b.scores[0] === b.scores[1] ? '<br>Tiebreak · Mobile HP, then fewest losses' : '';
+	return 'Final strength' + score + tie;
+};
+
 const formations = ['Balanced', 'Siege', 'Rapid'] as const;
 const difficulties = ['Recruit', 'Regular', 'Veteran'] as const;
 const rotate = function<T>(values: readonly T[], value: T, step: number): T {
@@ -46,6 +57,7 @@ export const createMenu = function(
 	let rows: Item[] = [];
 	let difficulty: Setup['difficulty'] = 'Regular';
 	let map = redMesa;
+	let mode: Mode = 'Conquest';
 	let formation: Setup['formation'] = 'Balanced';
 	let report = '';
 	let winner: Team | null = null;
@@ -79,7 +91,7 @@ export const createMenu = function(
 	};
 	const launch = function() {
 		open('loading');
-		start({ map, difficulty, formation, seed: Math.floor(Math.random() * 1000000) });
+		start({ map, mode, difficulty, formation, seed: Math.floor(Math.random() * 1000000) });
 	};
 	const render = function() {
 		if (page === 'controls') {
@@ -110,10 +122,11 @@ export const createMenu = function(
 				button('Experiments', function() { location.href = '../../'; }, '↗');
 				break;
 			case 'brief':
-				heading('Instant action   /   Sector control', map.name,
+				heading('Instant action   /   ' + mode, map.name,
 					'<canvas class="survey" width="384" height="384"></canvas>' +
-					'<span class="terrain">' + (map.boundary / 500).toFixed(1) + ' km across   /   ' + map.description + '</span>' + briefing(device));
+					'<span class="terrain">' + (map.boundary / 500).toFixed(1) + ' km across   /   ' + map.description + '</span>' + briefing(device, mode));
 				button('Deploy', launch, '30 vs 30');
+				choice('Mode', mode, function(d) { mode = rotate(modes, mode, d); });
 				choice('Map', map.name, function(d) { map = rotate(battlefields, map, d); });
 				choice('Task force', formation, function(d) { formation = rotate(formations, formation, d); });
 				choice('Enemy', difficulty, function(d) { difficulty = rotate(difficulties, difficulty, d); });
@@ -123,7 +136,7 @@ export const createMenu = function(
 					: 'A second Hound replaces each Bastion. Reach the flanks early at the cost of armor.';
 				break;
 			case 'pause':
-				heading(map.name, 'Battle paused');
+				heading(map.name + '   /   ' + mode, 'Battle paused', objectives[mode]);
 				button('Resume', resume);
 				button('Field manual', function() { more('guide'); });
 				button('Settings', function() { more('settings'); });
@@ -229,8 +242,8 @@ export const createMenu = function(
 		},
 		result(b: Battle, kills: number, orders: number) {
 			winner = b.winner;
-			report = '<div class="tag">' + b.terrain.map.name + '   /   After action</div><h2>' + (b.winner === 0 ? 'Victory' : 'Defeat') +
-				'</h2><p>Sector points   <strong>' + b.scores.map(Math.floor).join(' — ') + '</strong><br>Friendly losses   ' + b.losses[0] +
+			report = '<div class="tag">' + b.terrain.map.name + '   /   ' + b.mode + '   /   After action</div><h2>' + (b.winner === 0 ? 'Victory' : 'Defeat') +
+				'</h2><p>' + outcomeSummary(b) + '<br>Friendly losses   ' + b.losses[0] +
 				'   /   Enemy losses   ' + b.losses[1] + '<br>Orders issued   ' + orders + '   /   Personal kills   ' + kills + '</p>';
 			open('result');
 		},

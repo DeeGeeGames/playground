@@ -205,7 +205,7 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 		const p = view.project({ ...s, y: u.terrain.ground(s.x, s.z) + 28 });
 		if (!p || p.y < compassY + 69 || p.y > h * .77 || p.x < 22 || p.x > w - 22) continue;
 		if (aiming && Math.hypot(p.x - middle, p.y - h / 2) < h * .17) continue;
-		const tint = at === s ? gold : teamColor(s.owner);
+		const tint = at === s || b.mode === 'Breakthrough' && i === b.stage ? gold : teamColor(s.owner);
 		// A long approach can put the sector exactly behind the gun or its readout.
 		const overlap = Math.abs(p.x - x) < (closest ? 87 : 33) && p.y > y - 33 && p.y < y + (closest ? 110 : 51);
 		const marker = overlap ? Math.max(compassY + 69, y - 46) : p.y;
@@ -247,7 +247,10 @@ const sight = function(g: Graphics, u: Unit, view: View) {
 	const site = sectors.findIndex(s => range(s, u) <= 65);
 	const sector = sectors[site];
 	if (sector && u.kind !== 'turret') {
-		const state = sector.contested ? 'Contested' : sector.owner === 0 ? 'Holding' : sector.progress < 0 ? 'Neutralizing' : 'Capturing';
+		const repair = b.mode === 'Last Battalion' && u.kind !== 'soldier' && u.hp < specs[u.kind].hp;
+		const state = b.mode === 'Breakthrough' && site !== b.stage ? site < b.stage ? 'Secured' : 'Locked'
+			: sector.contested ? 'Contested' : sector.owner === 0 ? repair ? 'Repairing' : 'Holding'
+			: sector.progress < 0 ? 'Neutralizing' : 'Capturing';
 		const value = state + '   /   ' + letters[site];
 		const chase = c.chase;
 		const pos = chase && !g.touch && !compact ? h - 33 : compact ? h * .7 : Math.min(h * .706, h - Math.min(154, h * .178) - 72);
