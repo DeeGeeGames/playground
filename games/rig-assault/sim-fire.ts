@@ -205,7 +205,7 @@ export const weapons = function (field: Field, driver: Driver, input: Control, d
 		if (guided(weapon) && !homing) continue;
 		fire(field, u, slot, homing);
 		u.cool[slot] = weapon.delay;
-		u.heat = Math.min(100, u.heat + weapon.heat);
+		u.heat = Math.min(100, u.heat + weapon.heat * (isRig(u.kind) ? 2 : 1));
 		if (u.heat >= 100) u.overheated = true;
 		if (weapon.burst > 1) driver.salvos[slot] = { left: weapon.burst - 1, time: .078, target: homing };
 	}
