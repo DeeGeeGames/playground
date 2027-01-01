@@ -1,13 +1,9 @@
 import { firstHit3D, type Segment3D } from 'ecspresso/plugins/physics/collision3D';
-import { isRig, specs } from './armory';
+import { guided, isRig, specs } from './armory';
 import { canEngage } from './sim-orders';
 import { angle, bearing, center, clamp, gunOrigin, infantrySights, obstruction, range, sightOrigin } from './sim-space';
 import { random, type Driver, type Field, type Round } from './sim-state';
 import type { Control, InfantryAim, Position, Unit, Weapon } from './types';
-
-const guided = function (weapon: Weapon) {
-	return weapon.kind === 'lrm' || weapon.kind === 'missile';
-};
 
 const readyWeapon = function (u: Unit, input: InfantryAim, dt: number) {
 	if (u.kind !== 'soldier') return;
@@ -35,7 +31,7 @@ const acquire = function (field: Field, driver: Driver, dt: number) {
 	const manual = field.battle.pilot === u.id;
 	const contacts = manual ? field.targets.near(origin, seeker.range) : [driver.target];
 	for (const contact of contacts) {
-		if (!contact || contact.hp <= 0 || contact.team === u.team) continue;
+		if (!contact || contact.hp <= 0 || contact.team === u.team || contact.kind === 'soldier') continue;
 		const distance = range(origin, contact);
 		if (distance > seeker.range) continue;
 		const yaw = angle(bearing(origin, contact) - u.yaw);
@@ -235,9 +231,16 @@ const home = function (shot: Round, target: Unit, dt: number) {
 	// correct for the angle between the tube and an off-center lock.
 	const response = shouldered ? Math.max(8, 3 / shot.convergenceTime) : age < .35 && loft ? 1 : 8;
 	const blend = Math.min(1, dt * response);
-	shot.vx += (dx * speed / length - shot.vx) * blend;
+	// Limit banking independently of the climb and terminal dive.
+	const heading = Math.atan2(shot.vx, -shot.vz);
+	const bank = .32 * dt;
+	const turn = angle(Math.atan2(dx, -dz) - heading) * blend;
+	const yaw = heading + clamp(turn, -bank, bank);
+	const horizontal = Math.hypot(shot.vx, shot.vz);
+	const next = horizontal + (Math.hypot(dx, dz) * speed / length - horizontal) * blend;
+	shot.vx = Math.sin(yaw) * next;
+	shot.vz = -Math.cos(yaw) * next;
 	shot.vy += ((dy + rise) * speed / length - shot.vy) * blend;
-	shot.vz += (dz * speed / length - shot.vz) * blend;
 };
 
 export const advanceRounds = function (field: Field, dt: number) {

@@ -58,6 +58,28 @@ test('taking the controls suspends the crew but retains its destination and the 
 	});
 });
 
+test('neither piloted nor autonomous riflemen can lock infantry, but crews still fire rifles', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const pilot = getUnit(battle, 'soldier');
+		const enemy = getUnit(battle, 'soldier', 1);
+		for (const u of battle.units) if (u !== pilot && u !== enemy) u.hp = 0;
+		place(pilot, 0, 190);
+		place(enemy, 0, 110);
+		enemy.order = { type: 'hold', point: { x: enemy.x, z: enemy.z } };
+		battle.pilot = pilot.id;
+		battle.control.pitch = Math.atan2(center(enemy).y - sightOrigin(pilot).y, range(pilot, enemy));
+		battle.control.weapon = 1;
+		battle.control.sights = true;
+		battle.control.fire[1] = true;
+		advance(world, 150);
+		expect(pilot.lockId).toBeNull();
+		expect(enemy.lockId).toBeNull();
+		expect(battle.effects.some(e => e.type === 'fire' && e.kind === 'missile')).toBe(false);
+		expect(battle.effects.some(e => e.type === 'fire' && e.unit === enemy.id && e.kind === 'rifle')).toBe(true);
+	});
+});
+
 test('infantry only lock through the raised launcher and cannot fire the weapon on the pack', async function () {
 	await exercise(function (world) {
 		const { battle } = world;
@@ -137,6 +159,34 @@ test('a beam passes a friendly, hits the nearest enemy, then stops at the depot 
 		if (!wall || !depot) throw new Error('Missing depot or second impact');
 		expect(range(wall, depot)).toBeCloseTo(depot.r);
 	});
+});
+
+test.each(['turret', 'lancer'] as const)('%s missiles hit a hover but a fast crossing can evade fire', async function (kind) {
+	const damage = async function (speed: number) {
+		let loss = 0;
+		await exercise(function (world) {
+			const { battle } = world;
+			const shooter = getUnit(battle, kind);
+			const heli = getUnit(battle, 'heli', 1);
+			for (const u of battle.units) if (u !== shooter && u !== heli) u.hp = 0;
+			place(shooter, 0, 190);
+			shooter.order = { type: 'hold', point: { x: 0, z: 190 } };
+			shooter.cool = kind === 'turret' ? [20, 0] : [0, 20];
+			place(heli, 0, 40);
+			heli.y = 45;
+			heli.vx = speed;
+			battle.pilot = heli.id;
+			battle.control.yaw = heli.hull = heli.yaw = Math.PI;
+			battle.control.steer = -speed / specs.heli.speed;
+			advance(world, 345);
+			expect(battle.effects.some(e => e.type === 'fire' && e.unit === shooter.id)).toBe(true);
+			loss = specs.heli.hp - heli.hp;
+		});
+		return loss;
+	};
+	const hovering = await damage(0);
+	expect(hovering).toBeGreaterThan(0);
+	expect(await damage(specs.heli.speed)).toBeLessThan(hovering);
 });
 
 test('a forward observer enables indirect missile fire over solid cover', async function () {

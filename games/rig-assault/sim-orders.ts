@@ -1,4 +1,4 @@
-import { specs } from './armory';
+import { guided, specs } from './armory';
 import { angle, bearing, center, clamp, clearPoint, maxPitch, minPitch, range, sightOrigin, visible, waypoint } from './sim-space';
 import { random, type Driver, type Field } from './sim-state';
 import type { Order, Point, Unit } from './types';
@@ -29,7 +29,7 @@ export const command = function (field: Field, ids: readonly number[], order: Or
 // A missile crew can use a forward spotter to lob rounds over cover.
 export const canEngage = function (field: Field, u: Unit, target: Unit) {
 	if (visible(sightOrigin(u), target)) return true;
-	return u.kind === 'lancer' && field.battle.units.some(ally =>
+	return target.kind !== 'soldier' && u.kind === 'lancer' && field.battle.units.some(ally =>
 		ally !== u && ally.team === u.team && ally.hp > 0 && range(ally, target) < 220 && visible(sightOrigin(ally), target));
 };
 
@@ -39,13 +39,17 @@ const minimumRange = function (u: Unit, target: Unit) {
 	return rise / Math.tan(rise > 0 ? maxPitch : minPitch);
 };
 
+const engagementRange = function (u: Unit, target: Unit) {
+	const [a, b] = specs[u.kind].guns;
+	const infantry = target.kind === 'soldier';
+	return Math.max(infantry && guided(a) ? 0 : a.range, infantry && guided(b) ? 0 : b.range);
+};
+
 const chooseTarget = function (field: Field, d: Driver, priority: Unit | undefined) {
 	const u = d.unit;
-	const [primary, secondary] = specs[u.kind].guns;
-	const limit = Math.max(primary.range, secondary.range);
 	if (priority) {
 		const distance = range(u, priority);
-		if (distance < limit && distance >= minimumRange(u, priority) && canEngage(field, u, priority)) return priority;
+		if (distance < engagementRange(u, priority) && distance >= minimumRange(u, priority) && canEngage(field, u, priority)) return priority;
 	}
 	// Avoid emptying an entire platoon into a single scout. A deliberate
 	// focus-fire order overrides this local distribution of targets.
@@ -59,7 +63,7 @@ const chooseTarget = function (field: Field, d: Driver, priority: Unit | undefin
 	for (const enemy of field.battle.units) {
 		if (enemy.team === u.team || enemy.hp <= 0) continue;
 		const distance = range(u, enemy);
-		if (distance >= limit || distance < minimumRange(u, enemy)) continue;
+		if (distance >= engagementRange(u, enemy) || distance < minimumRange(u, enemy)) continue;
 		const wound = enemy.hp / specs[enemy.kind].hp;
 		const crowded = assigned.get(enemy) ?? 0;
 		const value = distance + wound * 45 + (enemy.kind === 'soldier' ? 36 : 0) + crowded * 106
@@ -78,8 +82,7 @@ const destination = function (field: Field, d: Driver, priority: Unit | undefine
 	if (u.kind === 'turret') return u;
 	if (order.type === 'move' || order.type === 'hold') return order.point;
 	if (priority) {
-		const [a, b] = specs[u.kind].guns;
-		const standOff = .72 * Math.max(a.range, b.range);
+		const standOff = .72 * engagementRange(u, priority);
 		const clearance = minimumRange(u, priority);
 		if (range(u, priority) < clearance) {
 			// Don't chase an aircraft straight into the blind spot overhead.
@@ -161,7 +164,7 @@ const aim = function (d: Driver, now: number) {
 		// Keep the tube shouldered through launch. Use the rifle during
 		// reloads when the target is close enough to hit with it.
 		input.sights = true;
-		input.weapon = !u.cool[1] || u.recoil[1] || distance >= primary.range ? 1 : 0;
+		input.weapon = target.kind !== 'soldier' && (!u.cool[1] || u.recoil[1] || distance >= primary.range) ? 1 : 0;
 	}
 	const leadTime = primary.speed > 0 && primary.kind !== 'lrm' ? d.lead * distance / primary.speed : 0;
 	aimPoint.x += target.vx * leadTime;
