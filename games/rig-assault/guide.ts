@@ -1,5 +1,5 @@
 import type { Mode } from './types';
-import { bindingLabel, movementKeys, type Action } from './bindings';
+import { bindingLabel, mapPanLabel, movementKeys, type Action } from './bindings';
 import type { Device } from './menu';
 
 const strong = function(label: string) { return '<strong>' + label + '</strong>'; };
@@ -27,15 +27,15 @@ export const chapters = function(device: Device): readonly (readonly [string, st
 	const pad = device === 'pad', touch = device === 'touch';
 	const command = function(action: Action) { return bindingLabel('command', action, pad); };
 	const pilot = function(action: Action) { return bindingLabel('pilot', action, pad); };
-	const pan = pad ? `LS cursor · RS pan · ${command('in')} / ${command('out')} zoom` : `${movementKeys('command')} pan · Wheel zoom`;
+	const pan = pad ? `LS cursor · RS pan · ${command('in')} / ${command('out')} zoom` : `${mapPanLabel()} to pan · Wheel zoom`;
 	const select = `${command('pick')} selects · Hold ${command('pick')} and move ${pad ? 'LS' : 'the mouse'} for a group · ${command('prev')} / ${command('next')} cycle` +
 		(pad ? '' : ` · ${command('add')} adds · ${squads(false)} squads`);
 	const handoff = `Map · ${command('toggle')} to pilot · ${command('pause')} pause · ${command('slow')} slow<br>` +
 		`Pilot · ${pilot('toggle')} to map · ${pilot('pause')} pause · ${pilot('slow')} slow`;
-	const fire = `${pad ? 'RS' : 'Mouse'} aim · ${pilot('primary')} / ${pilot('secondary')} fire · ${pilot('optics')} optics · ${pilot('view')} camera`;
+	const fire = `${pad ? 'RS' : 'Mouse'} aim · ${pilot('primary')} / ${pilot('secondary')} fire · ${pilot('optics')}${pad ? '' : ' / wheel'} zoom · ${pilot('view')} camera`;
 	const drive = `${pad ? 'LS' : movementKeys('pilot')} drive · ${pilot('brake')} brake · ${pilot('align')} align · ${pilot('center')} recenter`;
 	return [
-		['Orders', strong(touch ? 'Drag to pan · + / − zoom' : pan) + '<br><br>' +
+		['Orders', strong(touch ? 'Drag to pan · Pinch or + / − to zoom' : pan) + '<br><br>' +
 			strong(touch ? 'Tap to select · Next cycles · Squad selects group' : select) +
 			'. Pick a unit, then ' + strong(touch ? 'tap' : 'press ' + command(pad ? 'pick' : 'order')) +
 			' on ground to advance, red to attack or A/B/C to capture. In a crowd, ' + strong(touch ? 'the top sector buttons' : command('secure')) +
@@ -46,7 +46,7 @@ export const chapters = function(device: Device): readonly (readonly [string, st
 		['Breakthrough', objectives.Breakthrough + '<br><br>Gold marks the active sector. You can send troops ahead to stage an attack.'],
 		['Last Battalion', objectives['Last Battalion'] + '<br><br>Keep damaged vehicles inside a friendly ring to restore 2% of their maximum health each second. Losing all mobile units forces surrender.'],
 		['Fire control', strong(touch ? 'Drag right to aim · 1 / 2 fire · Zoom · View' : fire) + '<br><br>' +
-			'Fire through the gun reticle. Lead moving targets and wait for guided lock. Missiles can’t lock onto infantry. Fast crossing turns can shake them. Lancers can loft missiles over cover using allied spotters. At maximum heat both weapons shut down until heat falls to 40%.'],
+			'Tap zoom to cycle low, high and normal. Fire through the gun reticle. Lead moving targets and wait for guided lock. Missiles can’t lock onto infantry. Fast crossing turns can shake them. Lancers can loft missiles over cover using allied spotters. At maximum heat both weapons shut down until heat falls to 40%.'],
 		['Rifleman', strong(touch ? 'Fire · Tap Sights to aim · Swap weapons' :
 			`${pilot('primary')} fire · Hold ${pilot('secondary')} for sights · ${pilot('center')} swap weapons`) + '<br><br>' +
 			'Fire the rifle from the hip or look through its sight. Switch to the launcher and keep a vehicle, rig or turret in the sights until the red diamond closes. Fire to launch. Lowering the sights or swapping weapons breaks the lock.'],

@@ -12,7 +12,7 @@ const nav: Record<string, string> = {
 // Held-only controls are sampled each frame. Only these presses issue
 // a command (with its associated audio cue).
 const commands = new Set<Action>([
-	'toggle', 'pause', 'slow', 'view', 'align', 'center', 'clear', 'group', 'prev', 'next',
+	'toggle', 'pause', 'slow', 'optics', 'view', 'align', 'center', 'clear', 'group', 'prev', 'next',
 	'secure', 'hold', 'auto', 'in', 'out', 'left', 'right', 'one', 'two', 'three',
 ]);
 const padMenu = ['accept', 'back', '', '', '', '', '', '', '', 'menu', '', '', 'up', 'down', 'left', 'right'];
@@ -38,16 +38,18 @@ export const createInput = function(
 	const pointers = new Map<number, Pointer>();
 	const aim = screen(0, 0);
 	let locked = false;
+	let wheelDelta = 0, wheelTime = 0;
 	// A short click or tap can begin and end between fixed steps. Snapshot
 	// the weapon and sights before a subsequent swap or release can cancel it.
 	const pressTrigger = function(cmd: Command) {
 		if (cmd.pilot?.kind !== 'soldier' || cmd.paused) return;
 		const input = cmd.battle.control;
-		const sights = device === 'touch' ? cmd.optics : down('optics') || down('secondary');
+		const sights = cmd.combatZoom > 0 || down('secondary');
 		input.triggerPress ??= { weapon: input.weapon, sights };
 	};
 	const reset = function() {
 		aim.x = aim.y = 0;
+		wheelDelta = 0;
 		held.keys.clear();
 		held.pad.clear();
 		pointers.clear();
@@ -151,7 +153,20 @@ export const createInput = function(
 	canvas.oncontextmenu = e => e.preventDefault();
 	canvas.onwheel = function(e) {
 		const cmd = current();
-		if (cmd && !menu.active && !cmd.pilot && !cmd.inFlight) cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
+		if (!cmd || menu.active || cmd.inFlight || !e.deltaY) return;
+		e.preventDefault();
+		setDevice('keys');
+		if (cmd.pilot) {
+			// Smooth wheels can emit many tiny pixel deltas for a single notch.
+			if (e.timeStamp - wheelTime > 180 || wheelDelta * e.deltaY < 0) wheelDelta = 0;
+			wheelTime = e.timeStamp;
+			wheelDelta += e.deltaY;
+			if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(wheelDelta) < 40) return;
+			wheelDelta = 0;
+			cmd.combatZoom = clamp(cmd.combatZoom - Math.sign(e.deltaY), 0, 2);
+		} else {
+			cmd.magnify(Math.exp(-clamp(e.deltaY * .002, -.45, .45)), screen(e.clientX, e.clientY));
+		}
 	};
 	canvas.onpointerdown = function(e) {
 		const cmd = current();
@@ -160,7 +175,8 @@ export const createInput = function(
 		const touch = e.pointerType === 'touch';
 		if (!touch) {
 			if (!locked) canvas.setPointerCapture(e.pointerId);
-			if (!cmd.pilot && e.button === 1 && !actionFor(bindings, 'command', 'keys', 'Mouse1')) {
+			const action = actionFor(bindings, 'command', 'keys', 'Mouse' + e.button);
+			if (!cmd.pilot && (action === 'order' || (e.button === 1 && !action))) {
 				pointers.set(e.pointerId, { from, last: from, moved: false, key: 'pan' });
 			}
 			return;
@@ -176,11 +192,15 @@ export const createInput = function(
 		} else if (cmd.pilot) {
 			key = from.x < cmd.width * .45 ? 'drive' : 'aim';
 		} else {
+			const fingers = [...pointers.values()].filter(p => p.key === 'finger');
+			if (fingers.length >= 2) return;
+			const first = fingers[0];
+			if (first) first.moved = true;
 			cmd.cursor = from;
-			key = 'pan';
+			key = 'finger';
 		}
 		canvas.setPointerCapture(e.pointerId);
-		pointers.set(e.pointerId, { from, last: from, moved: false, key });
+		pointers.set(e.pointerId, { from, last: from, moved: key === 'finger' && pointers.size > 0, key });
 	};
 	// Mouse events, unlike pointerdown, report a second button while the
 	// first is still held (for example, firing both weapons together).
@@ -212,7 +232,17 @@ export const createInput = function(
 			cmd.cursor = next;
 			if (orderStart && distance(next, orderStart) > 6) orderStart = undefined;
 			if (p && distance(next, p.from) > 6) p.moved = true;
-			if (p?.key === 'pan' && p.moved) cmd.pan(p.last.x - next.x, p.last.y - next.y);
+			if (p?.moved && (p.key === 'finger' || p.key === 'pan')) {
+				const other = p.key === 'finger' && [...pointers.values()].find(q => q !== p && q.key === 'finger');
+				if (other) {
+					// Keep the world point under the old midpoint at the new midpoint.
+					const before = distance(p.last, other.last);
+					const after = distance(next, other.last);
+					const midpoint = screen((p.last.x + other.last.x) / 2, (p.last.y + other.last.y) / 2);
+					if (before > 0 && after > 0) cmd.magnify(after / before, midpoint);
+					cmd.pan((p.last.x - next.x) / 2, (p.last.y - next.y) / 2);
+				} else cmd.pan(p.last.x - next.x, p.last.y - next.y);
+			}
 			if (selection && distance(next, selection.from) > 6) cmd.box = selection.from;
 		} else if (p?.key === 'aim') {
 			aim.x += (next.x - p.last.x) * .005;
@@ -227,7 +257,7 @@ export const createInput = function(
 		const cmd = current();
 		const p = pointers.get(e.pointerId);
 		pointers.delete(e.pointerId);
-		if (cmd && !cmd.pilot && !menu.active && p?.key === 'pan' && !p.moved && e.pointerType === 'touch') cmd.click(false, false);
+		if (cmd && !cmd.pilot && !menu.active && p?.key === 'finger' && !p.moved) cmd.click(false, false);
 	});
 	canvas.onpointercancel = function(e) {
 		pointers.delete(e.pointerId);
@@ -319,10 +349,11 @@ export const createInput = function(
 		const fire = down('primary') || touching('primary');
 		const secondary = down('secondary') || touching('secondary');
 		const onFoot = u.kind === 'soldier';
-		if (device !== 'touch') cmd.optics = down('optics') || (onFoot && secondary);
-		input.sights = onFoot && cmd.optics;
+		input.sights = onFoot && (cmd.combatZoom > 0 || secondary);
 		input.fire = onFoot ? [fire && input.weapon === 0, fire && input.weapon === 1] : [fire, secondary];
-		const zoom = onFoot && !cmd.chase ? 1 - u.sights * (u.equipped ? .55 : .35) : cmd.optics ? .4 : 1;
+		const zoom = onFoot && !cmd.chase
+			? (1 - u.sights * (u.equipped ? .55 : .35)) / (1 + (cmd.combatZoom === 2 ? u.sights : 0))
+			: cmd.opticsScale;
 		const scale = (.6 + options.sensitivity * .1) * zoom;
 		const horizontal = rx * Math.abs(rx) + Number(down('aimRight')) - Number(down('aimLeft'));
 		const vertical = ry * Math.abs(ry) + Number(down('aimDown')) - Number(down('aimUp'));

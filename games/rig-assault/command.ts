@@ -51,7 +51,9 @@ export class Command {
 	// Conceal the exterior/interior swap as the camera passes through the hull.
 	get hullFade() { return clamp(1.25 - Math.abs(this.boarding - .72) * 6, 0, 1); }
 	get inFlight() { return this.flightTime > 0 && this.flightTime < this.arrival; }
-	optics = false;
+	combatZoom = 0;
+	get optics() { return this.combatZoom > 0 || this.battle.control.sights; }
+	get opticsScale() { return this.combatZoom === 2 ? .2 : this.optics ? .4 : 1; }
 	align = false;
 	kills = 0;
 	orders = 0;
@@ -187,7 +189,7 @@ export class Command {
 		const old = this.pilot;
 		this.hitTime = -1;
 		this.align = false;
-		this.optics = false;
+		this.combatZoom = 0;
 		b.control.sights = false;
 		this.box = null;
 		if (b.pilot !== null) {
@@ -230,7 +232,7 @@ export class Command {
 				this.chase = !this.chase;
 				if (settled) this.flightTime = this.arrival;
 			}
-			if (key === 'scope') this.optics = !this.optics;
+			if (key === 'optics') this.combatZoom = (this.combatZoom + 1) % 3;
 			if (key === 'center' && unit.kind === 'soldier') {
 				const input = this.battle.control;
 				input.weapon = input.weapon === 0 ? 1 : 0;

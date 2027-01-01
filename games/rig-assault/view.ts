@@ -12,6 +12,10 @@ import { angle, clamp, obstruction, sightOrigin } from './sim-space';
 import { screen, type Command } from './command';
 import type { Position, Unit } from './types';
 
+const magnifiedFov = function(degrees: number, factor: number) {
+	return Math.atan(Math.tan(degrees * Math.PI / 360) / factor) * 360 / Math.PI;
+};
+
 export const createView = function(canvas: HTMLCanvasElement) {
 	const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.shadowMap.type = T.PCFShadowMap;
@@ -64,7 +68,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		const kick = Math.max(u.recoil[0], u.recoil[1] * .65) ** 2;
 		const shock = Math.max(0, 1 - (t - u.lastHit) * 2.5);
 		const sights = u.kind === 'soldier' && !c.chase ? u.sights : 0;
-		const pitch = u.pitch + (kick * .009 + Math.sin(t * 72) * shock * .012) * (c.optics ? .4 : 1);
+		const pitch = u.pitch + (kick * .009 + Math.sin(t * 72) * shock * .012) * c.opticsScale;
 		forward.set(Math.sin(u.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(u.yaw) * Math.cos(pitch));
 		const chase = 1 - T.MathUtils.smoothstep(c.boarding, 0, 1);
 		const magnitude = chase ? Math.max(6, spec.height * 2.85, spec.radius * 6.3) : 0;
@@ -76,7 +80,10 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		eye.y += -Math.cos(stride * 2) * effort * spec.height * .011 * (1 - sights) + Math.sin(t * 49) * shock * .08;
 		camera.aspect = c.width / c.height;
 		camera.fov = (66 - 9 * chase) + Math.max(0, 1 - camera.aspect) * 21;
-		if (u.kind === 'soldier') camera.fov -= (u.equipped ? 32 : 21) * sights * (1 - chase);
+		if (u.kind === 'soldier') {
+			camera.fov -= (u.equipped ? 32 : 21) * sights * (1 - chase);
+			if (c.combatZoom === 2) camera.fov = magnifiedFov(camera.fov, 1 + sights * (1 - chase));
+		}
 		const roll = (effort * Math.sin(stride) * .008 - u.turnRate * .014) * (1 - sights);
 		camera.rotation.set(pitch - .145 * chase, -u.yaw, roll, 'YXZ');
 		camera.updateProjectionMatrix();
@@ -85,9 +92,9 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			const height = Math.min(c.height * .41, c.width * .56);
 			const width = Math.min(height * 1.7, c.width * .68);
 			// Match the former sight magnification in pixels despite the smaller viewport.
-			const fullFov = 25 + Math.max(0, 1 - camera.aspect) * 21;
+			const fullFov = magnifiedFov(25 + Math.max(0, 1 - camera.aspect) * 21, c.combatZoom === 2 ? 2 : 1);
 			inset = { x: (c.width - width) / 2, y: (c.height - height) / 2, width, height, fullFov };
-			scope.fov = Math.atan(Math.tan(fullFov * Math.PI / 360) * height / c.height) * 360 / Math.PI;
+			scope.fov = magnifiedFov(fullFov, c.height / height);
 			scope.aspect = width / height;
 			scope.position.copy(sight);
 			scope.rotation.set(pitch, -u.yaw, camera.rotation.z, 'YXZ');
@@ -143,7 +150,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 		}
 		// Slow motion and high refresh rates can present the same fixed step more than once.
 		const sameStep = previousBattle === b && lastTime === b.time && lastId === (c.cameraUnit?.id ?? null) && !b.effects.length;
-		const state = [c.descent, c.boarding, c.center.x, c.center.z, c.scale, c.chase, c.optics, c.width, c.height, devicePixelRatio, options.detail];
+		const state = [c.descent, c.boarding, c.center.x, c.center.z, c.scale, c.chase, c.combatZoom, c.optics, c.width, c.height, devicePixelRatio, options.detail];
 		if (sameStep && state.every((value, i) => value === previousCamera[i])) return;
 		const pilot = c.cameraUnit;
 		const ratio = Math.min(devicePixelRatio, options.detail ? 1.55 : 1, (options.detail ? 1800 : 1080) / Math.max(c.width, c.height));

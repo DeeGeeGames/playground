@@ -293,7 +293,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 			g.line(a, b, a, b - dy * 13, cyan, 3);
 		}
 		rect(x + 3, y + 3, 53, 18, ink);
-		text('OPTICS', x + 29, y + 12, 12, cyan, 'center');
+		text(c.combatZoom === 2 ? 'HIGH' : 'LOW', x + 29, y + 12, 12, cyan, 'center');
 	}
 	sight(g, u, view);
 	radar(g, u);
@@ -347,7 +347,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 		button('toggle', 'Map', mid - 40, h - 43, 80, 36);
 		button('view', 'View', mid - 40, h - 82, 80, 34);
 		const infantry = u.kind === 'soldier';
-		button('scope', infantry ? 'Sights' : 'Zoom', w - 68, y - 123, 60, 36, c.optics);
+		button('optics', c.combatZoom === 2 ? 'High' : c.combatZoom ? 'Low' : infantry ? 'Sights' : 'Zoom', w - 68, y - 123, 60, 36, c.optics);
 		button('primary', infantry ? 'Fire' : '1', w - 76, y - 78, 68, 65, true);
 		button(infantry ? 'center' : 'secondary', infantry ? 'Swap' : '2', w - 135, y - 66, 52, 53);
 		if (u.kind === 'heli') {
@@ -368,7 +368,7 @@ export const drawVisor = function(g: Graphics, u: Unit, view: View) {
 		panel(margin, y - 29, width, 25);
 		text((u.kind === 'turret' ? 'Fixed position' : movement + (u.kind === 'soldier' ? '   Move' : '   Drive')) + '     ' + drive, left, y - 17, small - 1, dim, 'left', width - 18);
 		panel(right, y - 29, width, 25);
-		const sight = u.kind === 'soldier' ? key('secondary') + '   Sights' : key('optics') + '   Optics';
+		const sight = u.kind === 'soldier' ? key('secondary') + '   Sights' : key('optics') + (pad ? '' : '/Wheel') + '   Zoom';
 		text((pad ? 'RS' : 'Mouse') + '   Aim     ' + sight + '     ' + key('view') + '   View', right + 10, y - 17, small - 1, dim, 'left', width - 18);
 	}
 };
