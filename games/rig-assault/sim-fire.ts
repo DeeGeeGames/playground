@@ -1,9 +1,10 @@
+import { damageWreck, leaveWreck } from './wrecks';
 import { firstHit3D, type Segment3D } from 'ecspresso/plugins/physics/collision3D';
 import { guided, isRig, specs } from './armory';
 import { canEngage } from './sim-orders';
-import { angle, bearing, center, clamp, gunOrigin, infantrySights, obstruction, range, sightOrigin } from './sim-space';
+import { angle, bearing, center, clamp, gunOrigin, infantrySights, obstruction, traceCover, range, sightOrigin } from './sim-space';
 import { random, type Driver, type Field, type Round } from './sim-state';
-import type { Control, InfantryAim, Position, Unit, Weapon } from './types';
+import type { Control, InfantryAim, Position, Unit, Weapon, Wreck } from './types';
 
 const readyWeapon = function (u: Unit, input: InfantryAim, dt: number) {
 	if (u.kind !== 'soldier') return;
@@ -57,6 +58,7 @@ const hurt = function (field: Field, shooter: Unit, weapon: Weapon, victim: Unit
 	victim.incoming = { yaw, rear };
 	if (victim.hp > 0) return;
 	victim.speed = victim.vx = victim.vz = 0;
+	if (victim.kind !== 'heli') leaveWreck(victim);
 	shooter.kills++;
 	field.battle.losses[victim.team]++;
 	field.battle.effects.push({
@@ -68,9 +70,13 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 	const { kind, damage } = weapon;
 	field.battle.effects.push({ x: p.x, y: p.y, z: p.z, type: 'impact', kind, unit: u.id, team: u.team,
 		...(hit ? { target: hit.id } : {}) });
-	if (hit) hurt(field, u, weapon, hit, damage);
 	const radius = kind === 'cannon' ? 10 : guided(weapon) ? 7 : kind === 'rockets' ? 8 : 0;
-	if (!radius) return;
+	if (!radius) {
+		if (hit) hurt(field, u, weapon, hit, damage);
+		return;
+	}
+	// Resolve all blast rays before any casualties create new cover.
+	const splash: { victim: Unit; amount: number }[] = [];
 	for (const nearby of field.targets.near(p, radius)) {
 		if (nearby === hit || nearby.hp <= 0 || nearby.team === u.team) continue;
 		const distance = range(p, nearby);
@@ -78,9 +84,20 @@ const impact = function (field: Field, u: Unit, weapon: Weapon, p: Position, hit
 		const height = center(nearby).y - p.y;
 		const fraction = 1 - Math.hypot(distance, height) / radius;
 		if (fraction > 0 && obstruction(field.battle.terrain, p, nearby.x - p.x, height, nearby.z - p.z) === Infinity) {
-			hurt(field, u, weapon, nearby, damage * .7 * fraction);
+			splash.push({ victim: nearby, amount: damage * .7 * fraction });
 		}
 	}
+	if (hit) hurt(field, u, weapon, hit, damage);
+	for (const { victim, amount } of splash) hurt(field, u, weapon, victim, amount);
+};
+
+// Start blast rays just outside the struck surface. The breaking hit
+// still shields the far side, but troops on the exposed side take splash.
+const strikeWreck = function (field: Field, u: Unit, weapon: Weapon, wreck: Wreck, from: Position, point: Position) {
+	const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
+	const back = .001 / Math.max(.001, Math.hypot(dx, dy, dz));
+	impact(field, u, weapon, { x: point.x - dx * back, y: point.y - dy * back, z: point.z - dz * back });
+	damageWreck(field.battle, wreck, weapon);
 };
 
 const firstEnemy = function (field: Field, shooter: Unit, path: Segment3D) {
@@ -97,13 +114,14 @@ const firstEnemy = function (field: Field, shooter: Unit, path: Segment3D) {
 // entire reach. Impact location and damage come from the same nearest hit.
 const trace = function (field: Field, u: Unit, weapon: Weapon, from: Position, dx: number, dy: number, dz: number) {
 	const to = { x: from.x + dx, y: from.y + dy, z: from.z + dz };
-	const wall = obstruction(field.battle.terrain, from, dx, dy, dz);
+	const { time: wall, wreck } = traceCover(field.battle.terrain, from, dx, dy, dz);
 	const contact = firstEnemy(field, u, { from, to });
 	// Cover wins an exact tie. Equal unit hits retain roster order.
 	const hit = contact && contact.fraction < wall ? contact : undefined;
 	if (!hit && wall === Infinity) return;
 	const point = hit?.point ?? { x: from.x + dx * wall, y: from.y + dy * wall, z: from.z + dz * wall };
-	impact(field, u, weapon, point, hit?.id);
+	if (!hit && wreck) strikeWreck(field, u, weapon, wreck, from, point);
+	else impact(field, u, weapon, point, hit?.id);
 	return point;
 };
 
@@ -141,11 +159,12 @@ const fire = function (field: Field, u: Unit, slot: 0 | 1, target: Unit | null) 
 	const effect = { ...from, type: 'fire', slot, kind, unit: u.id, team: u.team } as const;
 	u.recoil[slot] = 1;
 	// Don't allow projecting the muzzle through a building or hillside.
-	const wall = obstruction(field.battle.terrain, eye, from.x - eye.x, from.y - eye.y, from.z - eye.z);
+	const { time: wall, wreck } = traceCover(field.battle.terrain, eye, from.x - eye.x, from.y - eye.y, from.z - eye.z);
 	if (wall <= 1) {
 		const p = { x: eye.x + (from.x - eye.x) * wall, y: eye.y + (from.y - eye.y) * wall, z: eye.z + (from.z - eye.z) * wall };
 		field.battle.effects.push({ ...effect, ...p, end: p });
-		impact(field, u, weapon, p);
+		if (wreck) strikeWreck(field, u, weapon, wreck, eye, p);
+		else impact(field, u, weapon, p);
 		return;
 	}
 	const aim = target ? center(target) : convergence(field, u, weapon);

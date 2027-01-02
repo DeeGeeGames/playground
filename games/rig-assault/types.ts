@@ -66,6 +66,13 @@ export type Unit = Position & Loadout & {
 	order: Order;
 	kills: number;
 };
+export type WreckPart = Point & { r: number; top: number };
+export type Wreck = WreckPart & {
+	unit: Unit;
+	parts: WreckPart[];
+	integrity: number;
+	collapsedAt: number | null;
+};
 export type InfantryAim = { weapon: 0 | 1; sights: boolean };
 export type Control = InfantryAim & {
 	throttle: number;
@@ -97,7 +104,7 @@ export type Shot = Position & {
 	vz: number;
 };
 export type Effect = Position & {
-	type: 'fire' | 'impact' | 'kill' | 'capture';
+	type: 'collapse' | 'fire' | 'impact' | 'kill' | 'capture';
 	kind: WeaponKind;
 	unit: number;
 	team: Team;

@@ -1,6 +1,6 @@
 import {
 	CanvasTexture, DynamicDrawUsage, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry,
-	type BufferGeometry, type Material, type Scene, type Vector3,
+	type BufferGeometry, type Material, type MeshPhongMaterial, type Scene, type Vector3,
 } from 'three';
 import { specs } from './armory';
 import { uploadInstances } from './instances';
@@ -9,7 +9,7 @@ import { makeRig, rigFrame } from './model-rigs';
 import { makeDistantSoldier, makeSoldier } from './model-soldier';
 import { makeArmor, makeHeli } from './model-support';
 import { mounts } from './sim-space';
-import type { Kind, Unit } from './types';
+import type { Battle, Kind, Unit } from './types';
 
 type ModelView = { pilot: Unit | undefined; body: 'exterior' | 'hidden' | 'cockpit'; detailScale: number };
 
@@ -111,7 +111,10 @@ const makeContacts = function () {
 	return { mesh, place };
 };
 
-export const createModels = function (scene: Scene, paint: Material, charred: Material) {
+export const createModels = function (scene: Scene, paint: Material, charred: MeshPhongMaterial) {
+	const scorched = charred.clone();
+	scorched.onBeforeCompile = charred.onBeforeCompile;
+	scorched.color.setHex(0x493930);
 	const contacts = makeContacts();
 	contacts.mesh.count = 0;
 	scene.add(contacts.mesh);
@@ -151,12 +154,12 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 	};
 	const pool = new Map<number, ReturnType<typeof build>>();
 	let last = 0, generation = 0;
-	const update = function (units: readonly Unit[], eye: Vector3, time: number, { pilot, body, detailScale }: ModelView) {
+	const update = function ({ units, terrain, time }: Battle, eye: Vector3, { pilot, body, detailScale }: ModelView) {
 		const tactical = !pilot;
 		const dt = Math.max(0, time - last);
 		generation++;
 		contacts.mesh.count = 0;
-		for (const u of units) {
+		const place = function (u: Unit, integrity = 1) {
 			let actor = pool.get(u.id);
 			const distance = (eye.x - u.x) ** 2 + (eye.y - u.y) ** 2 + (eye.z - u.z) ** 2;
 			// Preserve silhouette detail at the same apparent size through zoom optics.
@@ -186,7 +189,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			frame.rotation.set(0, -u.hull, 0, 'YXZ');
 			if (u.hp > 0) actor.pose(u, time, dt, pilot === u, !!seat);
 			else {
-				if (!Number.isFinite(actor.death)) actor.death = actor.rig ? u.lastHit : time;
+				if (!Number.isFinite(actor.death)) actor.death = u.lastHit;
 				// The tactical map caches static shadows between camera changes.
 				if (actor.rig) for (const piece of actor.pieces) piece.castShadow = !tactical;
 				const age = time - actor.death;
@@ -194,7 +197,10 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 				if (!actor.wreck && (!actor.rig || age >= .84)) {
 					if (!actor.rig) actor.pose(u, time, 0, false);
 					actor.wreck = true;
-					for (const piece of actor.pieces) piece.material = charred;
+				}
+				const finish = integrity <= .5 ? scorched : charred;
+				if (actor.wreck && actor.pieces[0]?.material !== finish) {
+					for (const piece of actor.pieces) piece.material = finish;
 				}
 				const drop = Math.min(1, (time - actor.death) / (u.kind === 'soldier' ? .4 : 1.18)) ** 2;
 				if (u.kind === 'soldier') {
@@ -207,6 +213,14 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 			}
 			if (seat) seat.place(frame, eye, u.kind === 'soldier' ? [actor.muzzles[u.equipped]] : actor.muzzles, u.terrain);
 			else if (frame.visible) contacts.place(u);
+		};
+		// The same vehicle can still occupy a dead roster slot until reinforcement.
+		for (const u of units) {
+			if (u.hp > 0 || u.kind === 'soldier' || u.kind === 'turret'
+				|| u.kind === 'heli' && u.y > terrain.ground(u.x, u.z)) place(u);
+		}
+		for (const wreck of terrain.wrecks) {
+			if (wreck.collapsedAt === null) place(wreck.unit, wreck.integrity);
 		}
 		uploadInstances(contacts.mesh.instanceMatrix, contacts.mesh.count);
 		for (const [id, actor] of pool) {
@@ -223,6 +237,7 @@ export const createModels = function (scene: Scene, paint: Material, charred: Ma
 		geometry.clear();
 		paint.dispose();
 		charred.dispose();
+		scorched.dispose();
 		contacts.mesh.removeFromParent();
 		contacts.mesh.geometry.dispose();
 		contacts.mesh.material.dispose();
