@@ -1,3 +1,4 @@
+import { structure } from './structure';
 import { indexFootprints } from './footprints';
 import { outcrop } from './outcrop';
 import type { Point } from './types';
@@ -131,10 +132,12 @@ export const createTerrain = function (map: Battlefield) {
 	const extent = map.boundary + 104, segments = extent / 4;
 	const ground = map === kestrel ? passHeight : heightfield(map, extent, segments);
 	const covers = map.obstacles.map(function (o) {
-		const rock = o.site === 'bluff' ? outcrop(map.biome, ground, o) : undefined;
-		return { ...o, rock, top: rock?.summit ?? ground(o.x, o.z) + o.h, traceRadius: rock?.radius ?? o.r };
+		const y = ground(o.x, o.z);
+		const model = o.site === 'bluff' ? outcrop(map.biome, ground, o) : structure(o, y);
+		// Keep flight clearance independent of the precise projectile bounds.
+		return { ...o, model, top: o.site === 'bluff' ? model.summit : y + o.h };
 	});
-	const coverIndex = indexFootprints(covers, cover => cover.traceRadius);
+	const coverIndex = indexFootprints(covers, cover => cover.model.radius);
 	return { map, ground, covers, coverIndex, extent, segments };
 };
 export type Terrain = ReturnType<typeof createTerrain>;

@@ -26,14 +26,15 @@ export const obstruction = function ({ ground, coverIndex }: Terrain, from: Posi
 	const to = { x: from.x + dx, y: from.y + dy, z: from.z + dz };
 	const low = Math.min(from.y, to.y);
 	let time = Infinity;
-	for (const { x, z, top, traceRadius, rock } of coverIndex.along(from, to)) {
+	for (const { x, z, model } of coverIndex.along(from, to)) {
+		const { summit: top, radius } = model;
 		if (low > top) continue;
 		const height = top - low + 1;
 		const entry = castShape3D({ from, to }, {
-			position: { x, y: top - height / 2, z }, shape: { radius: traceRadius, height },
+			position: { x, y: top - height / 2, z }, shape: { radius, height },
 		});
 		if (!entry || entry.fraction >= time) continue;
-		time = rock ? Math.min(time, rock.trace(from, dx, dy, dz)) : entry.fraction;
+		time = Math.min(time, model.trace(from, dx, dy, dz));
 	}
 	// Single sample for most moving projectiles, multiple samples for beams.
 	const steps = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dz * dz) / 8));

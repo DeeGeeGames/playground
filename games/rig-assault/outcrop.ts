@@ -1,13 +1,12 @@
-import { CylinderGeometry, DodecahedronGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3, type BufferGeometry, type Intersection } from 'three';
+import { CylinderGeometry, DodecahedronGeometry } from 'three';
 import { palettes } from './land-biomes';
 import type { Biome, Cover, Elevation } from './terrain';
-import type { Position } from './types';
+import { coverModel } from './cover-model';
 
 const stone = new DodecahedronGeometry(1, 0);
 const basalt = new CylinderGeometry(.86, 1, 1, 6);
 const crystal = new CylinderGeometry(.18, 1, 1, 6);
 const slab = new CylinderGeometry(.86, 1, 1, 8);
-const rock = new MeshBasicMaterial();
 
 // The silhouettes are irregular. Use the same solids for the landscape batch
 // and the narrow phase of line-of-sight, muzzle, camera and projectile traces.
@@ -19,24 +18,7 @@ export const outcrop = function (biome: Biome, ground: Elevation, { x, z, r, h }
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 		return seed / 4294967296;
 	};
-	const pieces: { mesh: Mesh; colour: number }[] = [];
-	const point = new Vector3();
-	let radius = 0, summit = y;
-	const part = function (shape: BufferGeometry, colour: number, px: number, py: number, pz: number,
-		w: number, height: number, depth: number, pitch: number, yaw: number, bank: number) {
-		const mesh = new Mesh(shape, rock);
-		mesh.position.set(px, py, pz);
-		mesh.scale.set(w, height, depth);
-		mesh.rotation.set(pitch, yaw, bank);
-		mesh.updateMatrixWorld();
-		pieces.push({ mesh, colour });
-		const positions = shape.getAttribute('position');
-		for (let i = 0; i < positions.count; i++) {
-			point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
-			radius = Math.max(radius, Math.hypot(point.x - x, point.z - z));
-			summit = Math.max(summit, point.y);
-		}
-	};
+	const { part, finish } = coverModel(x, y, z);
 
 	if (biome === 'mesa') {
 		// A broken crown with narrower fins peeling away from the core.
@@ -79,19 +61,5 @@ export const outcrop = function (biome: Biome, ground: Elevation, { x, z, r, h }
 			size * 1.14, Math.min(h, size * (.74 + random())), size, .32, a, .21);
 	}
 
-	const caster = new Raycaster();
-	const hits: Intersection[] = [];
-	const trace = function (from: Position, dx: number, dy: number, dz: number) {
-		const length = Math.hypot(dx, dy, dz);
-		if (!length) return Infinity;
-		caster.ray.origin.set(from.x, from.y, from.z);
-		caster.ray.direction.set(dx, dy, dz).divideScalar(length);
-		caster.far = length;
-		hits.length = 0;
-		for (const { mesh } of pieces) mesh.raycast(caster, hits);
-		let time = Infinity;
-		for (const hit of hits) time = Math.min(time, hit.distance / length);
-		return time;
-	};
-	return { pieces, radius, summit, trace };
+	return finish();
 };

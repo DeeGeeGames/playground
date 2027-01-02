@@ -157,7 +157,8 @@ test('a beam passes a friendly, hits the nearest enemy, then stops at the depot 
 		const wall = hits[1];
 		const depot = battle.terrain.covers.find(o => o.site === 'depot' && o.x === 76);
 		if (!wall || !depot) throw new Error('Missing depot or second impact');
-		expect(range(wall, depot)).toBeCloseTo(depot.r);
+		// The enamel panel sits 24 cm proud of the front wall.
+		expect(wall.z).toBeCloseTo(depot.z + depot.r * .66 + .24);
 	});
 });
 
@@ -388,4 +389,15 @@ test('Last Battalion repairs only in safe stations and forces surrender despite 
 	} finally {
 		await world.dispose();
 	}
+});
+
+test('a shot can skim the Red Mesa stack but still hits its wider footing and narrow body', function () {
+	const terrain = createTerrain(redMesa);
+	const base = terrain.ground(-466, 77);
+	const shoot = function (offset: number, height: number) {
+		return obstruction(terrain, { x: -466 - offset, y: base + height, z: 57 }, 0, 0, 40);
+	};
+	expect(shoot(17, 2)).toBe(Infinity);
+	expect(shoot(17, 1.4)).toBeLessThan(.5);
+	expect(shoot(14, 2)).toBeCloseTo(19.35 / 40, 4);
 });
