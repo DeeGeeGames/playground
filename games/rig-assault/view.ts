@@ -4,6 +4,7 @@ import { createCockpit } from './cockpit';
 import { finish } from './model-foundry';
 import { createModels } from './models';
 import { battlefieldEffects } from './effects';
+import { wreckDebris } from './wreck-debris';
 import { rigGait } from './model-rigs';
 import { soldierGait } from './model-soldier';
 import { specs, isRig } from './armory';
@@ -31,6 +32,7 @@ export const createView = function(canvas: HTMLCanvasElement) {
 	const models = createModels(scene, paint, charred);
 	const cockpit = createCockpit(camera, interior, models.muzzle);
 	const effects = battlefieldEffects(scene);
+	const debris = wreckDebris(scene, paint.map);
 	const vector = new T.Vector3();
 	const up = new T.Vector3(0, 1, 0);
 	const forward = new T.Vector3();
@@ -190,7 +192,8 @@ export const createView = function(canvas: HTMLCanvasElement) {
 			// Switch the weapons with the hull under the boarding fade. Only
 			// the instrument panel continues to move as the camera settles.
 			const body = entry > 0 ? 'cockpit' : hideHull ? 'hidden' : 'exterior';
-			models.update(b.units, eye.position, b.time, { pilot, body, detailScale });
+			models.update(b, eye.position, { pilot, body, detailScale });
+			debris(b);
 			cockpit(entry > 0 ? pilot : undefined, b.time, entry);
 			effects(b, hideHull ? pilot : undefined, models.torso, models.muzzle, inset ? pilot : undefined);
 		}

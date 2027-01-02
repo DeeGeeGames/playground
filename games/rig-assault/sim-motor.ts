@@ -1,7 +1,8 @@
+import { canCrush, collapse } from './wrecks';
 import { specs } from './armory';
 import { angle, clamp, maxPitch, minPitch } from './sim-space';
 import type { Driver } from './sim-state';
-import type { Control, Kind, Unit } from './types';
+import type { Battle, Control, Kind, Unit } from './types';
 
 // Seconds from rest to full rotation under continuous pilot input.
 // Crew steering keeps its existing tuning for navigation and targeting.
@@ -114,7 +115,7 @@ const separate = function (a: Unit, b: Unit) {
 	b.z += z * gap * (1 - share);
 };
 
-const constrain = function (driver: Driver, dt: number) {
+const constrain = function (battle: Battle, driver: Driver, dt: number) {
 	const u = driver.unit;
 	const radius = specs[u.kind].radius;
 	const { ground, covers, map } = u.terrain;
@@ -123,12 +124,12 @@ const constrain = function (driver: Driver, dt: number) {
 	const z = u.z;
 	u.x = clamp(u.x, -boundary, boundary);
 	u.z = clamp(u.z, -boundary, boundary);
-	for (const cover of covers) {
-		if (u.kind === 'heli' && u.y >= cover.top) continue;
+	const resolve = function (cover: { x: number; z: number; top: number; r: number }) {
+		if (u.kind === 'heli' && u.y >= cover.top) return;
 		const dx = u.x - cover.x;
 		const dz = u.z - cover.z;
 		const r = radius + cover.r;
-		if (dx * dx + dz * dz >= r * r) continue;
+		if (dx * dx + dz * dz >= r * r) return;
 		if (u.kind === 'heli' && u.y - dt * driver.climb >= cover.top) {
 			u.y = cover.top;
 			driver.climb = 0;
@@ -137,6 +138,22 @@ const constrain = function (driver: Driver, dt: number) {
 			const scale = distance ? r / distance : 0;
 			u.x = cover.x + (distance ? dx * scale : r);
 			u.z = cover.z + dz * scale;
+		}
+	};
+	for (const cover of covers) resolve(cover);
+	if (u.kind !== 'heli' && u.kind !== 'turret') {
+		for (const wreck of u.terrain.wreckIndex.near(u, radius)) {
+			if (!wreck.integrity) continue;
+			if (canCrush(u.kind) && wreck.parts.some(p =>
+				(p.x - u.x) * u.vx + (p.z - u.z) * u.vz > 0 &&
+				(u.x - p.x) ** 2 + (u.z - p.z) ** 2 < (radius + p.r) ** 2)) {
+				collapse(battle, wreck, u);
+				u.speed *= .7;
+				u.vx *= .7;
+				u.vz *= .7;
+			} else {
+				for (const part of wreck.parts) resolve(part);
+			}
 		}
 	}
 	if (x !== u.x || z !== u.z) {
@@ -155,7 +172,7 @@ const constrain = function (driver: Driver, dt: number) {
 	}
 };
 
-export const settle = function (drivers: readonly Driver[], dt: number) {
+export const settle = function (battle: Battle, drivers: readonly Driver[], dt: number) {
 	for (const driver of drivers) {
 		const a = driver.unit;
 		if (a.hp <= 0) continue;
@@ -163,6 +180,6 @@ export const settle = function (drivers: readonly Driver[], dt: number) {
 			const b = other.unit;
 			if (b.hp > 0 && b.id > a.id) separate(a, b);
 		}
-		constrain(driver, dt);
+		constrain(battle, driver, dt);
 	}
 };

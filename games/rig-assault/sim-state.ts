@@ -1,7 +1,7 @@
 import type { NavGrid } from 'ecspresso/plugins/ai/pathfinding';
 import type { indexFootprints } from './footprints';
 import type { Route } from './sim-space';
-import type { Battle, Control, Point, Setup, Shot, Unit, Weapon } from './types';
+import type { Battle, Control, Point, Setup, Shot, Unit, Weapon, Wreck } from './types';
 
 export type Lane = 0 | 1 | 2;
 
@@ -17,6 +17,9 @@ export type Driver = {
 	climb: number;
 	target: Unit | null;
 	goal: Point;
+	shelter?: { wreck: Wreck; threat: Unit; until: number } | { escape: Point; until: number };
+	seekAfter?: number;
+	preciseMove?: boolean;
 	retreat: boolean;
 	route: Route;
 	command: Control;

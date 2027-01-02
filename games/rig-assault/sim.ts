@@ -1,3 +1,4 @@
+import { decayWrecks, leaveWreck } from './wrecks';
 import ECSpresso from 'ecspresso';
 import { specs } from './armory';
 import { redMesa } from './battlefields';
@@ -98,7 +99,13 @@ const reinforce = function (field: Field, dt: number) {
 	for (const [i, d] of field.crew.entries()) {
 		const u = d.unit;
 		if (u.hp > 0 || u.kind === 'turret') continue;
-		if (u.kind === 'heli') u.y = Math.max(b.terrain.ground(u.x, u.z), u.y - dt * 28);
+		if (u.kind === 'heli') {
+			const ground = b.terrain.ground(u.x, u.z);
+			if (u.y > ground) {
+				u.y = Math.max(ground, u.y - dt * 28);
+				if (u.y === ground) leaveWreck(u);
+			}
+		}
 		if (b.mode === 'Last Battalion') continue;
 		if (!d.replaceAt) d.replaceAt = Math.ceil((b.time + 20) / 18) * 18;
 		if (b.time < d.replaceAt) continue;
@@ -107,11 +114,14 @@ const reinforce = function (field: Field, dt: number) {
 			const rally = u.team === 0 ? b.sectors[b.stage - 1]
 				: d.lane < b.stage ? b.terrain.map.fronts[b.stage]?.north : undefined;
 			if (rally) {
-				spawn = clearPoint(b.terrain, {
+				spawn = {
 					x: rally.x + (d.index % 3 - 1) * 19,
 					z: rally.z + (d.lane - 1) * 62 + (Math.floor(d.index / 3) - 1) * 18,
-				}, specs[u.kind].radius + 2);
+				};
 			}
+		}
+		if (spawn !== d.spawn || b.terrain.wrecks.length) {
+			spawn = clearPoint(b.terrain, spawn, specs[u.kind].radius + 2, u.kind === 'heli');
 		}
 		deploy(field, u.kind, u.team, d.lane, d.index, spawn, i);
 	}
@@ -185,13 +195,14 @@ const advance = function (field: Field, dt: number) {
 	const { battle, crew } = field;
 	if (battle.winner !== null) return;
 	battle.time += dt;
+	decayWrecks(battle, dt);
 	reinforce(field, dt);
 	for (const d of crew) {
 		if (d.unit.hp <= 0) continue;
 		const piloted = d.unit.id === battle.pilot;
 		drive(d, piloted ? battle.control : orders(field, d), dt, piloted);
 	}
-	settle(crew, dt);
+	settle(battle, crew, dt);
 	// No more movement this tick. Weapons can still kill indexed units.
 	field.targets.rebuild();
 	for (const d of crew) {

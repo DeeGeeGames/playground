@@ -1,8 +1,9 @@
+import { canCrush, traceWreck } from './wrecks';
 import { createNavGrid, findPath, type NavGrid } from 'ecspresso/plugins/ai/pathfinding';
 import { castShape3D } from 'ecspresso/plugins/physics/collision3D';
 import { specs } from './armory';
 import type { Terrain } from './terrain';
-import type { Kind, Point, Position, Unit } from './types';
+import type { Kind, Point, Position, Unit, Wreck } from './types';
 
 export const minPitch = -.82;
 export const maxPitch = .85;
@@ -22,7 +23,7 @@ export const bearing = function (a: Point, b: Point) {
 
 // Cover extends downward indefinitely. A finite cylinder reaching below
 // both endpoints covers the whole segment, including steep roof hits.
-export const obstruction = function ({ ground, coverIndex }: Terrain, from: Position, dx: number, dy: number, dz: number) {
+export const traceCover = function ({ ground, coverIndex, wreckIndex }: Terrain, from: Position, dx: number, dy: number, dz: number) {
 	const to = { x: from.x + dx, y: from.y + dy, z: from.z + dz };
 	const low = Math.min(from.y, to.y);
 	let time = Infinity;
@@ -51,7 +52,18 @@ export const obstruction = function ({ ground, coverIndex }: Terrain, from: Posi
 		}
 		break;
 	}
-	return time;
+	let wreck: Wreck | undefined;
+	for (const candidate of wreckIndex.along(from, to)) {
+		const fraction = traceWreck(candidate, from, to);
+		if (fraction >= time) continue;
+		time = fraction;
+		wreck = candidate;
+	}
+	return { time, wreck };
+};
+
+export const obstruction = function (terrain: Terrain, from: Position, dx: number, dy: number, dz: number) {
+	return traceCover(terrain, from, dx, dy, dz).time;
 };
 
 export const navigation = function ({ map, covers }: Terrain) {
@@ -64,11 +76,12 @@ export const navigation = function ({ map, covers }: Terrain) {
 	return grid;
 };
 
-export const clearPoint = function ({ map, covers }: Terrain, point: Point, radius: number): Point {
+export const clearPoint = function ({ map, covers, wrecks }: Terrain, point: Point, radius: number, ignoreWrecks = false): Point {
 	const edge = map.boundary - radius;
 	let x = clamp(point.x, -edge, edge);
 	let z = clamp(point.z, -edge, edge);
-	for (const o of covers) {
+	const obstacles = ignoreWrecks || !wrecks.length ? covers : [...covers, ...wrecks.filter(w => w.integrity).flatMap(w => w.parts)];
+	for (const o of obstacles) {
 		const dx = x - o.x;
 		const dz = z - o.z;
 		const r = o.r + radius;
@@ -80,22 +93,70 @@ export const clearPoint = function ({ map, covers }: Terrain, point: Point, radi
 	return { x, z };
 };
 
-const clearRoute = function (unit: Unit, goal: Point) {
-	const dx = goal.x - unit.x;
-	const dz = goal.z - unit.z;
-	const padding = specs[unit.kind].radius + 2;
+const clearRoute = function (unit: Unit, goal: Point, start: Point = unit) {
+	const dx = goal.x - start.x;
+	const dz = goal.z - start.z;
+	const blocked = function (o: Point & { r: number }, padding: number) {
+		const dot = (o.x - start.x) * dx + (o.z - start.z) * dz;
+		// Let a unit that has brushed a wall drive away from it.
+		if (dot <= 0) return false;
+		const t = Math.min(1, dot / (dx * dx + dz * dz));
+		return (start.x + t * dx - o.x) ** 2 + (start.z + t * dz - o.z) ** 2 < (o.r + padding) ** 2;
+	};
+	const radius = specs[unit.kind].radius;
 	for (const o of unit.terrain.covers) {
 		if (unit.kind === 'heli' && unit.y > o.top + 5) continue;
-		const dot = (o.x - unit.x) * dx + (o.z - unit.z) * dz;
-		// Let a unit that has brushed a wall drive away from it.
-		if (dot <= 0) continue;
-		const t = Math.min(1, dot / (dx * dx + dz * dz));
-		if ((unit.x + t * dx - o.x) ** 2 + (unit.z + t * dz - o.z) ** 2 < (o.r + padding) ** 2) return false;
+		if (blocked(o, radius + 2)) return false;
+	}
+	if (unit.kind === 'heli' || canCrush(unit.kind)) return true;
+	for (const wreck of unit.terrain.wrecks) {
+		if (wreck.integrity && wreck.parts.some(p => blocked(p, radius + .15))) return false;
 	}
 	return true;
 };
 
-export type Route = { destination: Point; via: Point[] };
+export type Route = { destination: Point; via: Point[]; revision?: number };
+
+const nearbyCells = function (grid: NavGrid, index: number, span: number, visit: (cell: number, point: Point) => void) {
+	const center = grid.cellToXY(index);
+	for (let y = Math.max(0, center.y - span); y <= Math.min(grid.height - 1, center.y + span); y++) {
+		for (let x = Math.max(0, center.x - span); x <= Math.min(grid.width - 1, center.x + span); x++) {
+			const cell = grid.cellFromXY(x, y);
+			const point = grid.cellToWorld(cell);
+			visit(cell, { x: point.x, z: point.y });
+		}
+	}
+};
+
+// Stamp temporary obstacles onto a copy only when planning a detour.
+// Keep the start traversable for a unit already brushing a wreck.
+const detourGrid = function (grid: NavGrid, unit: Unit, from: number) {
+	if (unit.kind === 'heli' || canCrush(unit.kind) || !unit.terrain.wrecks.length) return grid;
+	const cells = grid.cells.slice();
+	for (const wreck of unit.terrain.wrecks) {
+		if (!wreck.integrity) continue;
+		const pad = wreck.r + specs[unit.kind].radius + grid.cellSize / 2;
+		const center = grid.worldToCell(wreck.x, wreck.z);
+		nearbyCells(grid, center, Math.ceil(pad / grid.cellSize), function (cell, point) {
+			if (cell !== from && range(point, wreck) < pad) cells[cell] = 0;
+		});
+	}
+	return { ...grid, cells };
+};
+
+// A shelter point can share a blocked 10 m cell with the wreck. Route
+// to a clear approach on the requested side, then walk the final metres.
+const approachCell = function (grid: NavGrid, unit: Unit, goal: Point, to: number) {
+	let best = Infinity, approach = to;
+	nearbyCells(grid, to, 2, function (cell, start) {
+		if (!grid.cells[cell]) return;
+		const distance = range(start, goal);
+		if (distance >= best || !clearRoute(unit, goal, start)) return;
+		best = distance;
+		approach = cell;
+	});
+	return approach;
+};
 
 // Cut across clear terrain, and use ECSpresso's A* only when a direct
 // approach is blocked. A cached corridor can serve a moving attack target.
@@ -104,14 +165,17 @@ export const waypoint = function (grid: NavGrid, unit: Unit, goal: Point, route:
 		route.via.length = 0;
 		return goal;
 	}
-	if (!route.via.length || range(route.destination, goal) > 22) {
+	if (!route.via.length || range(route.destination, goal) > 22 || route.revision !== unit.terrain.wreckRevision) {
+		route.revision = unit.terrain.wreckRevision;
 		route.destination = { x: goal.x, z: goal.z };
 		const from = grid.worldToCell(unit.x, unit.z);
 		const to = grid.worldToCell(goal.x, goal.z);
 		// Long diagonal moves can exhaust the default 10,000-node limit.
-		const path = findPath(grid, from, to, {
+		const detour = detourGrid(grid, unit, from);
+		const approach = detour !== grid && !detour.cells[to] ? approachCell(detour, unit, goal, to) : to;
+		const path = findPath(detour, from, approach, {
 			maxNodesExpanded: grid.cells.length,
-			goalTolerance: grid.cells[to] ? 0 : 2,
+			goalTolerance: detour.cells[approach] ? 0 : 2,
 		});
 		route.via = path?.slice(1).map(function (cell) {
 			const p = grid.cellToWorld(cell);

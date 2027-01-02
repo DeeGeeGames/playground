@@ -58,6 +58,9 @@ const samples = function (ctx: AudioContext) {
 			['tone', .012, .46, 2355, 174, .15], ['air', .05, .69, 721, 167, .33]),
 		impact: clip(['air', 0, .31, 6300, 250, .5], ['tone', .001, .33, 652, 474, .093],
 			['tone', .004, .27, 135, 51, .4], ['air', .073, .53, 1230, 87, .23]),
+		collapse: clip(['air', 0, .36, 2650, 232, .48], ['tone', .01, .38, 689, 214, .14],
+			['air', .075, .66, 5820, 410, .38], ['tone', .09, .52, 210, 88, .23],
+			['air', .19, 1.03, 919, 67, .43], ['tone', .24, .55, 458, 341, .078]),
 		kill: clip(['air', 0, .48, 2790, 139, .74], ['tone', 0, .67, 106, 29, .6], ['air', .034, 2.22, 360, 59, .65],
 			['air', .144, .64, 3230, 170, .32], ['air', .305, .67, 2240, 150, .22], ['air', .58, .61, 3360, 62, .16]),
 	};
@@ -152,6 +155,7 @@ const mixer = function (ctx: AudioContext, initial: number) {
 			const pan = own ? 0 : pilot ? side(e, pilot) * .79 : clamp(e.x / (b.terrain.map.boundary * .9));
 			const rate = key === 'impact' && e.kind === 'rifle' ? 1.35 : key === 'impact' && e.kind === 'cannon' ? .63 : 1;
 			play(key, loudness, pan, rate, own ? 0 : far);
+			if (key === 'collapse' && e.unit !== e.target) play('step', loudness, pan, .73, far);
 		}
 	};
 	const phases = new WeakMap<Unit, number>();

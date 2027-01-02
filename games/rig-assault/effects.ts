@@ -76,6 +76,15 @@ export const battlefieldEffects = function(scene: T.Scene) {
 	scene.add(bolts, smoke);
 	const burst = function(time: number, e: Effect, from: Position, own: boolean) {
 		if (e.type === 'capture') return;
+		if (e.type === 'collapse') {
+			for (let i = 0; i < 21; i++) {
+				const direction = i * 2.4, speed = 3 + Math.random() * 7;
+				clouds.push({ x: e.x, y: e.y, z: e.z, time, hot: false, size: 2 + Math.random() * 3,
+					life: 1 + Math.random(), dx: Math.cos(direction) * speed, dy: Math.random() * 3,
+					dz: Math.sin(direction) * speed });
+			}
+			return;
+		}
 		if (e.end) streaks.push({ at: time, event: e });
 		if (own && e.type === 'fire') return;
 		const kill = e.type === 'kill', firing = e.type === 'fire';
@@ -186,12 +195,24 @@ export const battlefieldEffects = function(scene: T.Scene) {
 		if (t > next) {
 			next = t + .033;
 			for (const u of b.units) {
-				const size = specs[u.kind].height;
-				if (u.kind === 'soldier' || u.kind === 'heli' || u.hp > 0 && Math.abs(u.speed) < 6) continue;
+				if (u.kind === 'soldier' || u.kind === 'heli' || (u.hp > 0 ? Math.abs(u.speed) < 6 : u.kind !== 'turret')) continue;
 				if (Math.random() > .34) continue;
-				const vent = u.hp <= 0 ? torso(u.id)?.getWorldPosition(tip) : undefined;
-				clouds.push({ x: vent?.x ?? u.x, y: vent?.y ?? b.terrain.ground(u.x, u.z) + 1, z: vent?.z ?? u.z, time: t,
-					hot: false, size: Math.max(1.6, size * .28), life: u.hp ? .8 : 4, dx: 2, dy: u.hp ? 1.8 : 6, dz: 0 });
+				clouds.push({ x: u.x, y: b.terrain.ground(u.x, u.z) + 1, z: u.z, time: t, hot: false,
+					size: Math.max(1.6, specs[u.kind].height * .28), life: u.hp ? .8 : 4, dx: 2, dy: u.hp ? 1.8 : 6, dz: 0 });
+			}
+			for (const wreck of b.terrain.wrecks) {
+				if (wreck.collapsedAt !== null) continue;
+				const { integrity, parts } = wreck;
+				const critical = integrity <= .2;
+				if (Math.random() < (critical ? .24 : .12)) {
+					const { x, z, top } = parts.find(p => p.top === wreck.top) ?? wreck;
+					clouds.push({ x, y: top - 1, z, time: t, hot: false, size: Math.max(1.6, wreck.r * .65),
+						life: 3, dx: 2, dy: 5, dz: 0 });
+				}
+				if (integrity <= .5 && Math.random() < (critical ? .19 : .025)) {
+					const { x, z, top } = parts[Math.floor(Math.random() * parts.length)] ?? wreck;
+					particles(t, { x, y: top, z }, critical ? 2.5 : 1.25);
+				}
 			}
 		}
 		while (streaks[0] && t - streaks[0].at > .14) streaks.shift();

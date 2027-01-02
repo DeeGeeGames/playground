@@ -1,3 +1,4 @@
+import { leaveWreck } from './wrecks';
 import { expect, test } from 'bun:test';
 import { frostline, redMesa } from './battlefields';
 import { specs } from './armory';
@@ -400,4 +401,82 @@ test('a shot can skim the Red Mesa stack but still hits its wider footing and na
 	expect(shoot(17, 2)).toBe(Infinity);
 	expect(shoot(17, 1.4)).toBeLessThan(.5);
 	expect(shoot(14, 2)).toBeCloseTo(19.35 / 40, 4);
+});
+
+test('a rifleman can get around a tank wreck to a close move order on its far side', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const soldier = getUnit(battle, 'soldier');
+		const tank = getUnit(battle, 'tank');
+		for (const u of battle.units) u.hp = 0;
+		soldier.hp = specs.soldier.hp;
+		place(tank, 0, 100);
+		leaveWreck(tank);
+		place(soldier, 0, 110);
+		const point = { x: 0, z: 94.5 };
+		world.issue([soldier.id], { type: 'move', point });
+		let closest = Infinity;
+		for (let i = 0; i < 600; i++) {
+			advance(world, 1);
+			closest = Math.min(closest, range(tank, soldier));
+		}
+		expect(closest).toBeGreaterThan(3);
+		expect(range(soldier, point)).toBeLessThan(1);
+	});
+});
+
+test('a heavy rig can start against a wreck and crush it, leaving only temporary debris', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const heavy = getUnit(battle, 'bastion');
+		const tank = getUnit(battle, 'tank');
+		for (const u of battle.units) if (u !== heavy) u.hp = 0;
+		place(tank, 0, 100);
+		leaveWreck(tank);
+		place(heavy, 0, 109.12);
+		battle.pilot = heavy.id;
+		advance(world, 2);
+		expect(battle.terrain.wrecks[0]?.collapsedAt).toBeNull();
+		battle.control.throttle = 1;
+		advance(world, 60);
+		expect(heavy.z).toBeLessThan(109);
+		expect(battle.effects.filter(e => e.type === 'collapse' && e.unit === heavy.id)).toHaveLength(1);
+		expect(battle.terrain.wrecks[0]?.integrity).toBe(0);
+		advance(world, 600);
+		expect(battle.terrain.wrecks.some(w => w.unit === tank)).toBe(false);
+	});
+});
+
+test('the final cannon hit still screens a soldier behind the wreck while exposed troops take splash', async function () {
+	await exercise(function (world) {
+		const { battle } = world;
+		const gun = getUnit(battle, 'tank');
+		const hull = getUnit(battle, 'tank', 1);
+		const [hidden, exposed] = battle.units.filter(u => u.kind === 'soldier' && u.team === 1);
+		if (!hidden || !exposed) throw new Error('Missing riflemen');
+		for (const u of battle.units) if (![hidden, exposed, gun].includes(u)) u.hp = 0;
+		place(hull, 0, 100);
+		hull.hull = 0;
+		leaveWreck(hull);
+		place(gun, 0, 125);
+		place(hidden, 0, 94.9);
+		place(exposed, 4, 106);
+		for (const u of [hidden, exposed]) {
+			u.order = { type: 'hold', point: { x: u.x, z: u.z } };
+			u.cool = [10, 10];
+		}
+		battle.pilot = gun.id;
+		gun.pitch = battle.control.pitch = Math.atan2(hull.y + 1.1 - sightOrigin(gun).y, 25);
+		battle.control.fire[0] = true;
+		advance(world, 15);
+		const wreck = battle.terrain.wrecks[0];
+		expect(wreck?.integrity).toBeGreaterThan(.4);
+		expect(wreck?.integrity).toBeLessThan(.5);
+		expect(exposed.hp).toBeLessThan(specs.soldier.hp);
+		advance(world, 200);
+		expect(wreck?.integrity).toBe(0);
+		expect(hidden.hp).toBe(specs.soldier.hp);
+		advance(world, 200);
+		expect(hidden.hp).toBe(0);
+	});
 });

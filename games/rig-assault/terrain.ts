@@ -1,7 +1,7 @@
 import { structure } from './structure';
 import { indexFootprints } from './footprints';
 import { outcrop } from './outcrop';
-import type { Point } from './types';
+import type { Point, Wreck } from './types';
 
 export type Biome = 'pass' | 'mesa' | 'alpine' | 'woodland' | 'caldera';
 export type Elevation = (x: number, z: number) => number;
@@ -138,6 +138,8 @@ export const createTerrain = function (map: Battlefield) {
 		return { ...o, model, top: o.site === 'bluff' ? model.summit : y + o.h };
 	});
 	const coverIndex = indexFootprints(covers, cover => cover.model.radius);
-	return { map, ground, covers, coverIndex, extent, segments };
+	const wrecks: Wreck[] = [];
+	const wreckIndex = indexFootprints(wrecks, wreck => wreck.r);
+	return { map, ground, covers, coverIndex, extent, segments, wrecks, wreckIndex, wreckRevision: 0 };
 };
 export type Terrain = ReturnType<typeof createTerrain>;

@@ -1,7 +1,8 @@
 import { guided, specs } from './armory';
 import { angle, bearing, center, clamp, clearPoint, maxPitch, minPitch, range, sightOrigin, visible, waypoint } from './sim-space';
 import { random, type Driver, type Field } from './sim-state';
-import type { Order, Point, Unit } from './types';
+import { canCrush, traceWreck } from './wrecks';
+import type { Order, Point, Unit, Wreck } from './types';
 
 export const command = function (field: Field, ids: readonly number[], order: Order) {
 	const group = field.crew.filter(({ unit: u }) => u.team === 0 && u.hp > 0 && ids.includes(u.id));
@@ -11,16 +12,25 @@ export const command = function (field: Field, ids: readonly number[], order: Or
 	for (const [i, d] of group.entries()) {
 		const u = d.unit;
 		if (u.kind === 'turret' && (order.type === 'move' || order.type === 'capture')) continue;
+		d.preciseMove = false;
 		if (order.type === 'move' || order.type === 'hold') {
 			const row = Math.floor(i / width);
 			const rows = Math.ceil(group.length / width);
 			const slot = Math.min(width, group.length - row * width);
-			const point = u.kind === 'turret' || order.type === 'hold' ? { x: u.x, z: u.z } : clearPoint(u.terrain, {
+			const goal = {
 				x: order.point.x + (i % width - (slot - 1) / 2) * 15,
 				z: order.point.z + (row - (rows - 1) / 2) * 15,
-			}, 10);
+			};
+			// The ordinary formation margin would stop a rifleman short of
+			// cover or a heavy rig short of the wreck it was sent to crush.
+			d.preciseMove = order.type === 'move' && (u.kind === 'soldier' || canCrush(u.kind))
+				&& u.terrain.wrecks.some(w => w.integrity && range(goal, w) < w.r + 10);
+			const margin = d.preciseMove && u.kind === 'soldier' ? 1 : 10;
+			const point = u.kind === 'turret' || order.type === 'hold' ? { x: u.x, z: u.z }
+				: clearPoint(u.terrain, goal, margin, canCrush(u.kind) || u.kind === 'heli');
 			u.order = { type: order.type, point };
 		} else u.order = order;
+		delete d.shelter;
 		d.thinkAt = 0;
 		d.route.via.length = 0;
 	}
@@ -127,6 +137,72 @@ const destination = function (field: Field, d: Driver, priority: Unit | undefine
 	return { x: sector.x + Math.cos(phase) * r, z: sector.z + Math.sin(phase) * r + rear * side };
 };
 
+// Pick the sheltered side of the hull. High ground and aircraft can see
+// over a low wreck, so check the actual shot to the rifleman's torso.
+const shelteredPoint = function (wreck: Wreck, threat: Unit) {
+	const { terrain } = wreck.unit;
+	const away = bearing(threat, wreck);
+	const offset = wreck.r + specs.soldier.radius + .5;
+	const x = wreck.x + Math.sin(away) * offset;
+	const z = wreck.z - Math.cos(away) * offset;
+	const point = clearPoint(terrain, { x, z }, specs.soldier.radius + .2);
+	const y = terrain.ground(point.x, point.z) + specs.soldier.height * .55;
+	return traceWreck(wreck, sightOrigin(threat), { ...point, y }) < 1 ? point : undefined;
+};
+
+const threatenedByCrusher = function (field: Field, u: Unit, wreck: Wreck) {
+	return field.battle.units.some(function (enemy) {
+		if (enemy.team === u.team || enemy.hp <= 0 || !canCrush(enemy.kind)) return false;
+		const gap = range(enemy, wreck) - wreck.r - specs[enemy.kind].radius;
+		return gap < 5 || gap < 28 && (wreck.x - enemy.x) * enemy.vx + (wreck.z - enemy.z) * enemy.vz > 0;
+	});
+};
+
+const takeCover = function (field: Field, d: Driver) {
+	const { time, terrain } = field.battle;
+	const u = d.unit;
+	// Remember the threat while hidden, even after both sides lose sight.
+	if (d.shelter && 'escape' in d.shelter) {
+		if (time < d.shelter.until) return d.shelter.escape;
+		delete d.shelter;
+	}
+	if (d.shelter) {
+		const { wreck, threat, until } = d.shelter;
+		const unsafe = wreck.integrity <= .2 || threatenedByCrusher(field, u, wreck);
+		if (!unsafe && time < until && threat.hp > 0) {
+			const point = shelteredPoint(wreck, threat);
+			if (point) return point;
+		}
+		delete d.shelter;
+		// Resume the advance between bounds instead of camping indefinitely.
+		d.seekAfter = time + 5;
+		if (unsafe && range(u, wreck) < wreck.r + 5) {
+			// Scatter to the sides, clear of a charging rig's path.
+			const yaw = bearing(wreck, u) + (u.id % 2 ? 1 : -1);
+			const escape = clearPoint(terrain, { x: u.x + Math.sin(yaw) * 14, z: u.z - Math.cos(yaw) * 14 }, 1);
+			d.shelter = { escape, until: time + 2.5 };
+			return escape;
+		}
+	}
+	if (time < (d.seekAfter ?? 0) || !terrain.wrecks.length) return;
+	const threat = field.crew.find(other => other.target === u && other.unit.hp > 0)?.unit ?? d.target;
+	if (!threat || range(threat, u) > engagementRange(threat, u)) return;
+	let best = Infinity;
+	let choice: Point | undefined;
+	for (const wreck of terrain.wrecks) {
+		if (wreck.integrity <= .2 || range(u, wreck) > 26 || threatenedByCrusher(field, u, wreck)) continue;
+		const point = shelteredPoint(wreck, threat);
+		if (!point) continue;
+		const distance = range(u, point);
+		const score = distance + (1 - wreck.integrity) * 12;
+		if (score >= best) continue;
+		best = score;
+		choice = point;
+		d.shelter = { wreck, threat, until: time + distance / specs.soldier.speed + 4 };
+	}
+	return choice;
+};
+
 const think = function (field: Field, d: Driver) {
 	const u = d.unit;
 	const { order } = u;
@@ -135,7 +211,8 @@ const think = function (field: Field, d: Driver) {
 	const target = chooseTarget(field, d, priority);
 	if (target !== d.target) d.engageAt = field.battle.time + .38 + random(field) * .55;
 	d.target = target;
-	const point = destination(field, d, priority);
+	const cover = u.kind === 'soldier' && u.order.type === 'auto' ? takeCover(field, d) : undefined;
+	const point = cover ?? destination(field, d, priority);
 	d.goal = waypoint(field.grid, u, point, d.route);
 	d.thinkAt = field.battle.time + .33 + random(field) * .22;
 	// Predict motion with limited precision. A lead estimate lasts through a
@@ -189,7 +266,7 @@ export const orders = function (field: Field, d: Driver) {
 	const distance = range(u, d.goal);
 	const heading = bearing(u, d.goal);
 	const error = angle(heading - u.hull);
-	const stop = d.route.via.length > 0 ? 2 : 6;
+	const stop = d.route.via.length > 0 ? 2 : d.shelter || d.preciseMove ? .25 : 6;
 	const speed = Math.sqrt(Math.max(0, distance - stop) * 2 * spec.accel * 1.4);
 	const demand = Math.min(1, speed / spec.speed);
 	const halt = distance <= stop + .25;

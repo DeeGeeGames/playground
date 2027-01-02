@@ -50,6 +50,7 @@ export const chapters = function(device: Device): readonly (readonly [string, st
 		['Rifleman', strong(touch ? 'Fire · Tap Sights to aim · Swap weapons' :
 			`${pilot('primary')} fire · Hold ${pilot('secondary')} for sights · ${pilot('center')} swap weapons`) + '<br><br>' +
 			'Fire the rifle from the hip or look through its sight. Switch to the launcher and keep a vehicle, rig or turret in the sights until the red diamond closes. Fire to launch. Lowering the sights or swapping weapons breaks the lock.'],
+		['Wreckage', 'Shelter behind fallen rigs, tanks and downed gunships. Watch for flying scraps as the hull fails. Wrecks last up to 90 seconds. Heavy fire breaks them apart sooner. Vanguards and Bastions can walk through them at a cost in speed. Scattered debris offers no protection.'],
 		['Movement', strong(touch ? 'Left stick drives · Align turns chassis' : drive) + '<br><br>' +
 			'Rigs and tanks turn under an independent sight. Align to walk where you aim. Hit their thinner rear armor. Soldiers and gunships strafe. Gunships climb or dive with ' +
 			strong(touch ? '↑ / ↓' : pilot('align') + ' / ' + pilot('center')) + '. Turrets only rotate.'],
